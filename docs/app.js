@@ -276,6 +276,7 @@ function disegnaBarraCombattimento() {
         ? `Partita ${inc.numero} finita pari (non conta). Incontro ${inc.vittorie["Tu"]}-${inc.vittorie["Avversaria"]}.`
         : `Partita ${inc.numero} vinta da ${partita.vincitore}. Incontro ${inc.vittorie["Tu"]}-${inc.vittorie["Avversaria"]}.`;
     barra.replaceChildren(el("span", { textContent: fine }),
+      bottone("🥋 Dove ho sbagliato?", analisiDojo),
       ...(inc.prossima_possibile ? [bottone("Consiglio sideboard", mostraConsiglio), bottone("Sideboard", apriSideboard),
         bottone(`Partita ${inc.numero + 1}`, prossimaPartita)] : []),
       ...(inc.torneo && inc.vincitore ? [bottone("Torna al torneo", () => { location.href = `torneo.html?id=${inc.torneo}`; })] : []));
@@ -707,6 +708,34 @@ function apriPannello(id) {
   if (id === "pannello-giudice" && !$(id).hidden) $("domanda").focus();
 }
 $("apri-giudice").onclick = () => apriPannello("pannello-giudice");
+// «Dove ho sbagliato?»: a fine partita il Dojo rigioca le tue decisioni e ti dice dove potevi fare meglio
+async function analisiDojo() {
+  const pannello = $("pannello-maestro");
+  for (const altro of ["pannello-giudice", "pannello-registro"]) $(altro).hidden = true;
+  pannello.hidden = false;
+  $("situazione-maestro").textContent = "Il Maestro sta rigiocando le tue decisioni… (qualche secondo, sull'iPad anche un minuto)";
+  $("opzioni-maestro").replaceChildren();
+  try {
+    const r = await api(`/api/partite/${partita.id}/analisi`, { method: "POST" });
+    const n = r.errori.length;
+    $("situazione-maestro").textContent = r.messaggio || (n
+      ? `Ho rigiocato ${r.decisioni} tue decisioni: in ${n} c'era una mossa chiaramente migliore. Il Dojo se lo ricorderà.`
+      : `Ho rigiocato ${r.decisioni} tue decisioni: nessun errore chiaro. Bravo, Marco-san.`)
+      + (r.non_analizzate ? ` (${r.non_analizzate} decisioni non analizzate per mancanza di tempo)` : "");
+    $("opzioni-maestro").replaceChildren(...r.errori.map((e) => {
+      const voce = el("li", { className: "opzione-maestro" });
+      voce.append(el("strong", { textContent: `Turno ${e.turno} (${e.fase}): hai fatto «${e.fatto}»` }),
+        el("div", { textContent: `Era meglio: ${e.meglio} (+${e.perdita} punti nelle prove).` }));
+      if (e.mano && e.mano.length) voce.append(el("div", { className: "dettaglio", textContent: "Avevi in mano: " + e.mano.join(", ") }));
+      if (e.lezione) voce.append(el("div", { className: "lezione", textContent: "📜 " + e.lezione }));
+      return voce;
+    }));
+    $("opzioni-maestro").append(el("li", { className: "opzione-maestro" }, el("a", { href: "dojo.html", textContent: "Apri il Dojo: la tua strada e i tuoi errori ricorrenti" })));
+  } catch (e) {
+    $("situazione-maestro").textContent = `Il Maestro non risponde: ${e.message}`;
+  }
+}
+
 // «Maestro»: cosa farebbe l'avversaria (con le sue regole da esperta) al posto tuo, con il tuo mazzo, e perché
 $("maestro").onclick = async () => {
   if (!partita || inAttesa) return;
@@ -728,6 +757,7 @@ $("maestro").onclick = async () => {
       if (o.perche) voce.append(el("div", { textContent: o.perche }));
       if (o.comando === "passa") voce.append(el("div", { className: "lezione", textContent: "«Passa» vuol dire rimandare: nelle prove la mossa giusta si fa comunque più tardi, quindi un punteggio vicino al migliore è normale." }));
       if (o.lezione) voce.append(el("div", { className: "lezione", textContent: "📜 " + o.lezione }));
+      if (o.ricordo) voce.append(el("div", { className: "lezione ricordo", textContent: o.ricordo }));
       if (o.comando) voce.append(bottone("Fai questa mossa", () => { pannello.hidden = true; invia(o.comando); }));
       return voce;
     }));

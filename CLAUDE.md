@@ -165,6 +165,16 @@ contro un'avversaria AI, con un giudice che risponde sulle regole e comandi scri
   ognuna dice vita tra 3 turni, vittorie/sconfitte nelle prove, cosa gioca l'avversaria, la lezione studiata
   (`LEZIONI` per carta), le carte che l'avversaria ha mostrato nelle partite precedenti (`Incontro.viste`) e il
   comando per il pulsante «Fai questa mossa».
+- Dojo = Maestro Miyagi, tutto in uno (2026-12-09): pulsante «🥋 Dojo» nel tavolo (pannello «Maestro Miyagi» con
+  l'allenatore, anche terre e scelte/mulligan con il loro comando), pagina `app/web/dojo.html` (i kata + «La tua
+  strada»: `/api/dojo`), analisi a fine partita «🥋 Dove ho sbagliato?» (`/api/partite/{id}/analisi`,
+  `maestro.analizza_partita`): `main.diario` tiene prima di ogni decisione dell'umano (gioca/attiva/attacca/blocca/
+  passa/fine turno) la partita in pickle; l'analisi rigioca la mossa scritta (opzione «comando», via
+  `regia.esegui_comando` sulla copia) e le alternative, errore se la migliore rende ≥ `SOGLIA_ERRORE` punti in più.
+  Memoria in `data/dojo.json` (`app/dojo.py`): partite analizzate, errori per chiave (carta o attacco/blocco/
+  passare), carte giocate da Marco. Il Maestro ricorda gli errori ricorrenti accanto ai consigli (`_ricordo`);
+  l'avversaria usa le carte frequenti di Marco in `avversaria._viste` (impara il suo stile). Il Dojo artifact
+  (`dojo/`) resta come copia; la pagina del gioco è generata da quella (`dojo.html` va aggiornata insieme).
 - Studio di un mazzo (`strumenti/banco/studio.py mazzo.txt N`, rivedi.py, mani.py, debug.py): fa giocare il mazzo
   contro i mazzi del banco e lo confronta con la versione vecchia (VECCHIA=1). Sul mazzo Millstone Dreams di prova ha
   trovato: mulligan che ignorava Mox/Sol Ring/Fellwar (ora contano come fonti, serve una terra), Fellwar Stone non

@@ -360,3 +360,4 @@ main.editor, main.torneo { display: grid; align-items: start; gap: 1rem; padding
 .opzione-maestro .punteggio { opacity: .8; font-variant-numeric: tabular-nums; }
 .opzione-maestro .lezione { opacity: .85; font-style: italic; margin-top: .2rem; }
 .opzione-maestro button { margin-top: .3rem; }
+.pannello-laterale a { color: var(--accento); }

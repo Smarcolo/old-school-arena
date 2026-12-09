@@ -359,9 +359,17 @@ CONTROMAGIE_VISTE = {"Counterspell", "Mana Drain", "Power Sink", "Spell Blast", 
 
 
 def _viste(partita: Partita, chi: str) -> set[str]:
-    """Le carte di `chi` che si conoscono: in campo e nel cimitero."""
+    """Le carte di `chi` che si conoscono: in campo e nel cimitero. Se `chi` è Marco (l'umano), anche quelle che
+    gioca di solito, ricordate dal Dojo partita dopo partita (app/dojo.py): l'avversaria impara il suo stile."""
     g = partita.giocatore(chi)
-    return {c.nome for c in [*g[Zona.CAMPO], *g[Zona.CIMITERO]]}
+    viste = {c.nome for c in [*g[Zona.CAMPO], *g[Zona.CIMITERO]]}
+    if chi in partita.scelte_manuali:
+        try:
+            from app import dojo
+            viste |= dojo.carte_frequenti()
+        except Exception:
+            pass
+    return viste
 
 
 def _fonti_stappate(partita: Partita, chi: str, colore: str) -> int:

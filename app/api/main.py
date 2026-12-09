@@ -339,12 +339,48 @@ def leggi_partita(id_partita: str) -> dict:
     return vista_incontro(_incontro(id_partita))
 
 
+# Diario delle decisioni dell'umano (per l'analisi del Dojo a fine partita): (id incontro, numero partita) ->
+# [(partita prima della mossa, comando)]. Solo in memoria; le analisi fatte vanno in data/dojo.json.
+DECISIONI = ("gioca", "attiva", "attacca", "blocca", "nessun blocco", "non blocco", "non attacco", "passa", "fine turno")
+MAX_DECISIONI = 150
+diario: dict[tuple[str, int], list[tuple[bytes, str]]] = {}
+analisi_fatte: dict[tuple[str, int], dict] = {}
+carte_registrate: set[tuple[str, int]] = set()
+
+
+def _registra_decisione(inc: Incontro, prima_partita: bytes, testo: str, numero: int) -> None:
+    if testo.strip().lower().startswith(DECISIONI):
+        voci = diario.setdefault((inc.id, numero), [])
+        if len(voci) < MAX_DECISIONI:
+            voci.append((prima_partita, testo.strip()))
+
+
+def _carte_giocate_da_marco(inc: Incontro, numero: int) -> None:
+    """A fine partita il Dojo si ricorda le carte che Marco ha giocato (anche l'avversaria le userà)."""
+    p = inc.partita
+    if not p or not p.vincitore or (inc.id, numero) in carte_registrate:
+        return
+    carte_registrate.add((inc.id, numero))
+    g = p.giocatore(UMANO)
+    try:
+        from app import dojo
+        dojo.registra_carte(Counter(c.nome for z in (Zona.CAMPO, Zona.CIMITERO, Zona.RIMOSSE) for c in g[z]
+                                    if not c.is_terra and c.proprietario in ("", UMANO)))
+    except OSError:
+        pass
+
+
 @app.post("/api/partite/{id_partita}/comando")
 def comando(id_partita: str, richiesta: RichiestaComando) -> dict:
     inc = _incontro(id_partita)
     prima = pickle.dumps(inc)
+    numero = inc.numero
+    prima_partita = pickle.dumps(inc.partita) if inc.partita and not inc.partita.vincitore else None
     messaggio = esegui_comando(inc.partita, UMANO, AI, richiesta.testo, giudice)
     inc.registra_esito()
+    _carte_giocate_da_marco(inc, numero)
+    if prima_partita and pickle.dumps(inc) != prima:
+        _registra_decisione(inc, prima_partita, richiesta.testo, numero)
     if pickle.dumps(inc) != prima:  # le mosse non valide o le domande («mano», «giudice») non si annullano
         storia.setdefault(inc.id, []).append(prima)
         del storia[inc.id][:-MOSSE_ANNULLABILI]
@@ -361,6 +397,38 @@ def consiglio_del_maestro(id_partita: str) -> dict:
     """Cosa farebbe l'avversaria al posto dell'umano, e perché (app/ai/maestro.py). Non cambia la partita."""
     from app.ai import maestro
     return maestro.consiglio(_incontro(id_partita).partita, UMANO)
+
+
+@app.post("/api/partite/{id_partita}/analisi")
+def analisi_partita(id_partita: str) -> dict:
+    """Il Dojo a fine partita: rigioca le decisioni di Marco e dice dove poteva giocare meglio (maestro.analizza_partita).
+    Il risultato si salva in data/dojo.json: gli errori che si ripetono il Maestro li ricorderà."""
+    from app import dojo
+    from app.ai import maestro
+    inc = _incontro(id_partita)
+    chiave = (inc.id, inc.numero)
+    if chiave in analisi_fatte:
+        return analisi_fatte[chiave]
+    voci = [(pickle.loads(p), testo) for p, testo in diario.get(chiave, [])]
+    if not voci:
+        return {"decisioni": 0, "errori": [], "messaggio": "Non ho decisioni da analizzare per questa partita."}
+    risultato = maestro.analizza_partita(voci, UMANO)
+    p = inc.partita
+    esito = "in corso" if not p or not p.vincitore else ("vinta" if p.vincitore == UMANO else "persa" if p.vincitore == AI else "pari")
+    info = {"incontro": inc.id, "partita": inc.numero, "esito": esito,
+            "mazzo": getattr(inc, "nome_mazzo", {}).get(UMANO, "") if isinstance(getattr(inc, "nome_mazzo", None), dict) else ""}
+    if esito != "in corso":
+        dojo.salva_analisi(risultato, info)
+        diario.pop(chiave, None)
+        analisi_fatte[chiave] = risultato
+    return risultato
+
+
+@app.get("/api/dojo")
+def stato_dojo() -> dict:
+    """La strada di Marco nel Dojo: partite analizzate, errori ricorrenti, carte giocate."""
+    from app import dojo
+    return dojo.riassunto()
 
 
 @app.get("/api/partite/{id_partita}/allenatore")

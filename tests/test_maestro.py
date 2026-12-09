@@ -69,3 +69,55 @@ def test_l_allenatore_negli_attacchi():
     mosse = [o["mossa"] for o in r["opzioni"]]
     assert any("Attacca con Grizzly Bears" in m for m in mosse) and "Non attaccare" in mosse
     assert r["opzioni"][0]["comando"] in ("attacca con " + orso.id, "non attacco")
+
+
+def test_l_analisi_trova_l_errore_e_il_dojo_lo_ricorda(tmp_path, monkeypatch):
+    """Bolt sull'elfo quando l'avversaria era a 3 vita: l'analisi dice che era meglio in faccia, e il Dojo se lo
+    ricorda (la volta dopo lo segnala accanto al consiglio)."""
+    from app import dojo
+    monkeypatch.setattr(dojo, "DATI", tmp_path)
+    dojo.dimentica_cache()
+    p = nuova_partita({"Tu": [terra("Mountain", "R") for _ in range(30)],
+                       "AI": [terra("Island", "U") for _ in range(30)]}, seed=5)
+    p.turno = 5
+    tu, ai = p.giocatore("Tu"), p.giocatore("AI")
+    tu[Zona.CAMPO][:] = [terra("Mountain", "R")]
+    bolt = Carta("Lightning Bolt", "Instant", "{R}", None, None, "Lightning Bolt deals 3 damage to any target.")
+    tu[Zona.MANO][:] = [bolt]
+    tu.terre_giocate_nel_turno = 1
+    elfo = Carta("Llanowar Elves", "Creature — Elf", "{G}", 1, 1)
+    ai[Zona.CAMPO][:] = [elfo]
+    ai.vita = 3
+    risultato = maestro.analizza_partita([(p, f"gioca lightning bolt su {elfo.id}")], "Tu")
+    assert risultato["decisioni"] == 1 and risultato["errori"]
+    errore = risultato["errori"][0]
+    assert "Lightning Bolt" in errore["meglio"] and "avversaria" in errore["meglio"]
+    assert errore["chiave"] == "Lightning Bolt" and "Llanowar Elves" in errore["fatto"]
+    for _ in range(2):
+        dojo.salva_analisi(risultato, {"esito": "persa"})
+    dojo.dimentica_cache()
+    assert dojo.riassunto()["errori_ricorrenti"][0]["chiave"] == "Lightning Bolt"
+    assert "hai già sbagliato 2 volte" in maestro._ricordo("Lightning Bolt")
+    dojo.registra_carte({"Wrath of God": 3})
+    assert "Wrath of God" in dojo.carte_frequenti()
+    dojo.dimentica_cache()
+
+
+def test_una_mossa_buona_non_e_un_errore():
+    p = nuova_partita({"Tu": [terra("Mountain", "R") for _ in range(30)],
+                       "AI": [terra("Island", "U") for _ in range(30)]}, seed=5)
+    p.turno = 5
+    tu = p.giocatore("Tu")
+    tu[Zona.CAMPO][:] = [terra("Mountain", "R")]
+    tu[Zona.MANO][:] = [Carta("Lightning Bolt", "Instant", "{R}", None, None, "Lightning Bolt deals 3 damage to any target.")]
+    tu.terre_giocate_nel_turno = 1
+    p.giocatore("AI").vita = 3
+    assert maestro.analizza_partita([(p, "gioca lightning bolt su avversaria")], "Tu")["errori"] == []
+
+
+def test_il_maestro_da_il_comando_anche_nel_mulligan():
+    p = nuova_partita({"Tu": [terra("Mountain", "R") for _ in range(30)],
+                       "AI": [terra("Island", "U") for _ in range(30)]}, seed=5, mulligan=True)
+    r = maestro.allenatore(p, "Tu")
+    assert r["opzioni"][0]["comando"] in ("tengo", "mulligan")  # 7 terre: mulligan
+    assert r["opzioni"][0]["comando"] == "mulligan"

@@ -1,0 +1,479 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Il Dojo Old School</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Shippori+Mincho+B1:wght@500;700;800&family=Source+Sans+3:wght@400;600;700&display=swap">
+<style>
+/* Layout: un rotolo di carta di riso che scende; ogni lezione è un «kata» con il sigillo del maestro a sinistra */
+:root {
+  --carta: #eef0e4;
+  --carta-scura: #e2e5d4;
+  --inchiostro: #1d2420;
+  --inchiostro-tenue: #4e5a52;
+  --bambu: #4f7a3a;
+  --sigillo: #b8352b;
+  --filo: #c9cdb8;
+  --display: "Shippori Mincho B1", "Hiragino Mincho ProN", Georgia, serif;
+  --testo: "Source Sans 3", "Segoe UI", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --carta: #171b19; --carta-scura: #1f2522; --inchiostro: #e6e8dc; --inchiostro-tenue: #a9b2a6;
+    --bambu: #8fbf6e; --sigillo: #e0675b; --filo: #343c37; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --carta: #171b19; --carta-scura: #1f2522; --inchiostro: #e6e8dc; --inchiostro-tenue: #a9b2a6;
+  --bambu: #8fbf6e; --sigillo: #e0675b; --filo: #343c37; color-scheme: dark;
+}
+body {
+  background: var(--carta); color: var(--inchiostro); font: 17px/1.6 var(--testo);
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 40px 64px;
+}
+main { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 44px; }
+header { display: flex; flex-direction: column; gap: 14px; border-bottom: 2px solid var(--inchiostro); padding-bottom: 28px; }
+.occhiello { font-size: 13px; letter-spacing: .14em; text-transform: uppercase; color: var(--bambu); font-weight: 700; }
+h1 { font-family: var(--display); font-weight: 800; font-size: clamp(38px, 7vw, 60px); line-height: 1.05; margin: 0; text-wrap: balance; }
+.intro { font-size: 19px; color: var(--inchiostro-tenue); margin: 0; max-width: 62ch; }
+.maestro { font-family: var(--display); font-size: 21px; margin: 0; border-left: 4px solid var(--sigillo); padding-left: 16px; }
+.kata { display: grid; grid-template-columns: 64px 1fr; gap: 20px; }
+.sigillo {
+  width: 56px; height: 56px; border: 2.5px solid var(--sigillo); color: var(--sigillo); border-radius: 6px;
+  display: grid; place-items: center; font-family: var(--display); font-weight: 800; font-size: 26px; transform: rotate(-4deg);
+}
+.corpo { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+h2 { font-family: var(--display); font-size: clamp(24px, 4vw, 30px); line-height: 1.2; margin: 0; text-wrap: balance; }
+.detto { font-family: var(--display); font-style: italic; color: var(--bambu); margin: 0; font-size: 18px; }
+.corpo p { margin: 0; max-width: 66ch; }
+.esempio { background: var(--carta-scura); border-radius: 6px; padding: 12px 16px; font-size: 16px; }
+.esempio strong, .esercizio strong { color: var(--inchiostro); }
+.esercizio { border-top: 1px dashed var(--filo); padding-top: 10px; font-size: 16px; color: var(--inchiostro-tenue); }
+.stato { align-self: flex-start; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; font-weight: 700;
+  padding: 3px 10px; border-radius: 999px; border: 1.5px solid currentColor; }
+.stato.fatto { color: var(--bambu); }
+.stato.prossimo { color: var(--inchiostro-tenue); }
+.carta { font-weight: 600; font-style: normal; }
+footer { border-top: 2px solid var(--inchiostro); padding-top: 22px; display: flex; flex-direction: column; gap: 10px; font-size: 15px; color: var(--inchiostro-tenue); }
+footer h3 { font-family: var(--display); font-size: 20px; color: var(--inchiostro); margin: 0; }
+footer ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
+footer a { color: var(--bambu); overflow-wrap: anywhere; }
+@media (max-width: 480px) { .kata { grid-template-columns: 1fr; gap: 10px; } }
+</style>
+
+<style>
+.torna { display: inline-block; margin-bottom: 10px; color: var(--bambu); text-decoration: none; font-weight: 600; }
+.strada { border-top: 1px solid var(--filo); padding-top: 18px; margin-top: 8px; }
+.strada h2 { font-family: var(--display); margin: 0 0 6px; }
+.strada .cifre { display: flex; flex-wrap: wrap; gap: 18px; margin: 10px 0 14px; }
+.strada .cifra { background: var(--carta-scura); border-radius: 8px; padding: 8px 14px; }
+.strada .cifra b { display: block; font-size: 1.5em; font-family: var(--display); }
+.strada ol, .strada ul { padding-left: 1.2em; }
+.strada li { margin: 6px 0; }
+.strada .tenue { color: var(--inchiostro-tenue); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <a class="torna" href="index.html">← Torna al tavolo</a><br><span class="occhiello">Old School 93/94 · Swedish</span>
+    <h1>Il Dojo Old School</h1>
+    <p class="intro">Sedici kata e una mappa degli avversari per giocare come un maestro. Ogni lezione viene dagli articoli dei giocatori più esperti del formato e da come ho insegnato a giocare all'avversaria del tuo gioco. Leggine una alla volta, poi falla in partita finché non diventa automatica.</p>
+    <p class="maestro">«Marco-san, prima impara a capire chi sei in questa partita. Poi impara a colpire.»</p>
+  </header>
+
+  <section class="strada" id="la-tua-strada">
+    <h2>La tua strada</h2>
+    <p class="tenue">A fine partita premi «🥋 Dove ho sbagliato?»: il Maestro rigioca le tue decisioni e qui si ricorda gli errori che si ripetono. In partita, il pulsante 🥋 Dojo ti suggerisce le mosse e ti avvisa dove hai già sbagliato.</p>
+    <div id="strada-contenuto" class="tenue">Carico la tua strada…</div>
+  </section>
+
+  <section class="kata">
+    <div class="sigillo" aria-hidden="true">一</div>
+    <div class="corpo">
+      <h2>Chi picchia e chi si difende</h2>
+      <p class="detto">«Due mazzi aggressivi: uno deve diventare la parete.»</p>
+      <p>In ogni partita un giocatore deve essere l'aggressore e l'altro il controllo. Lo decidi guardando i due mazzi: chi ha più danni e creature attacca; chi ha più rimozioni, contromagie e pescate controlla. Sbagliare ruolo è il modo più comune di perdere una partita già vinta.</p>
+      <p class="esempio"><strong>Esempio:</strong> con Zoo contro The Deck sei l'aggressore: devi vincere prima che Library of Alexandria e le contromagie ti seppelliscano. Con lo stesso Zoo contro un mono rosso più veloce, diventi tu il controllo: blocca, scambia, sopravvivi.</p>
+      <p class="esercizio"><strong>Esercizio:</strong> prima di tenere la mano, di' ad alta voce «oggi attacco» oppure «oggi resisto». A fine partita chiediti se avevi ragione.</p>
+      <span class="stato prossimo">Provato sull'avversaria: su 300 partite nessun miglioramento, è una lezione per te</span>
+    </div>
+  </section>
+
+  <section class="kata">
+    <div class="sigillo" aria-hidden="true">二</div>
+    <div class="corpo">
+      <h2>Metti la cera: prima l'esca</h2>
+      <p class="detto">«Contro chi ha due isole stappate, lancia prima quello che puoi permetterti di perdere.»</p>
+      <p>Il giocatore di controllo vince scambiando una carta per una minaccia. Se lanci subito la minaccia migliore, la neutralizza. Se lanci prima una minaccia minore, spesso la neutralizza lo stesso; a quel punto è tappato e la tua minaccia vera arriva sul tavolo.</p>
+      <p class="esempio"><strong>Esempio:</strong> hai <span class="carta">Erhnam Djinn</span> e <span class="carta">Serendib Efreet</span>, lui ha {U}{U} aperti e ha già mostrato <span class="carta">Counterspell</span>. Lancia prima l'Efreet. Se lo neutralizza, l'Erhnam passa al turno dopo o nello stesso turno se hai mana.</p>
+      <p class="esercizio"><strong>Esercizio:</strong> per una settimana, contro i mazzi blu, conta quante volte la tua seconda magia del turno è arrivata in campo.</p>
+      <span class="stato fatto">L'avversaria lo fa già</span>
+    </div>
+  </section>
+
+  <section class="kata">
+    <div class="sigillo" aria-hidden="true">三</div>
+    <div class="corpo">
+      <h2>Togli la cera: non scoprirti</h2>
+      <p class="detto">«Chi mette tutto sul tavolo, perde tutto con un solo Wrath.»</p>
+      <p>Contro un mazzo bianco che può avere <span class="carta">Wrath of God</span> o <span class="carta">Balance</span>, se hai già abbastanza pressione in campo tieni le altre creature in mano. Dopo la spazzata le rimetti giù e la pressione riparte. Fai eccezione solo quando stai per vincere.</p>
+      <p class="esempio"><strong>Esempio:</strong> hai due <span class="carta">Savannah Lions</span> e un <span class="carta">White Knight</span> in campo, lui è a 14 vita con una pianura stappata e quattro carte in mano. Il terzo Lions resta in mano.</p>
+      <p class="esercizio"><strong>Esercizio:</strong> prima di lanciare una creatura chiediti: «se adesso arriva Wrath, quante carte perdo?»</p>
+      <span class="stato fatto">L'avversaria lo fa già</span>
+    </div>
+  </section>
+
+  <section class="kata">
+    <div class="sigillo" aria-hidden="true">四</div>
+    <div class="corpo">
+      <h2>Il mana rubato</h2>
+      <p class="detto">«Il controllo non aspetta soltanto: quando prende, restituisce il doppio.»</p>
+      <p>La mossa classica di The Deck è proattiva: neutralizzi una magia con <span class="carta">Mana Drain</span> e al turno dopo usi il mana rubato per <span class="carta">Mind Twist</span> o <span class="carta">Braingeyser</span> grandi. L'avversario resta senza mano, oppure tu hai cinque carte in più.</p>
+      <p class="esempio"><strong>Esempio:</strong> neutralizzi un Juzám Djinn (4 mana) con Mana Drain: al tuo turno hai 4 mana in più per un Mind Twist da 6.</p>
+      <p class="esercizio"><strong>Esercizio:</strong> quando giochi Millstone Dreams, tieni Mana Drain per la magia più costosa dell'avversario, non per la prima che arriva.</p>
+      <span class="stato fatto">L'avversaria usa il mana rubato in automatico</span>
+    </div>
+  </section>
+
+  <section class="kata">
+    <div class="sigillo" aria-hidden="true">五</div>
+    <div class="corpo">
+      <h2>Rispondere costa meno</h2>
+      <p class="detto">«Una carta piccola che ferma una carta grande è una vittoria.»</p>
+      <p>Il controllo vince in quattro modi: risponde alle minacce con carte più economiche, non dà bersagli alle tue rimozioni, ignora le minacce che da sole non fanno niente, e allunga la partita finché le sue carte potenti prendono il sopravvento.</p>
+      <p class="esempio"><strong>Esempio:</strong> <span class="carta">Swords to Plowshares</span> (1 mana) su un <span class="carta">Juzám Djinn</span> (4 mana). Oppure: non disincantare <span class="carta">Crusade</span> se hai appena tolto tutte le creature bianche.</p>
+      <p class="esercizio"><strong>Esercizio:</strong> a fine partita conta: quanto mana hai speso tu per rispondere, e quanto ha speso lui per le minacce?</p>
+      <span class="stato fatto">L'avversaria lo valuta nella previsione</span>
+    </div>
+  </section>
+
+  <section class="kata">
+    <div class="sigillo" aria-hidden="true">六</div>
+    <div class="corpo">
+      <h2>Le terre da rompere</h2>
+      <p class="detto">«Non rompere la terra più bella. Rompi quella che gli serve.»</p>
+      <p>Con <span class="carta">Strip Mine</span>, <span class="carta">Sinkhole</span> o <span class="carta">Stone Rain</span>: prima <span class="carta">Maze of Ith</span> se hai creature, poi <span class="carta">Library of Alexandria</span> se ha 6-7 carte in mano, poi l'ultima fonte di un colore che usa. Togliere l'ultima isola vuol dire niente Counterspell; togliere l'ultima pianura, niente Swords sulla tua creatura.</p>
+      <p class="esempio"><strong>Esempio:</strong> contro The Deck con una creatura in campo: lui ha due Plains, un'Island e una Tundra. Rompi la Tundra o l'Island, quella che lascia il blu più scoperto.</p>
+      <p class="esercizio"><strong>Esercizio:</strong> prima di usare Strip Mine, conta le sue fonti di ogni colore. Rompi solo se cambia qualcosa.</p>
+      <span class="stato fatto">L'avversaria lo fa già</span>
+    </div>
+  </section>
+
+  <section class="kata">
+    <div class="sigillo" aria-hidden="true">七</div>
+    <div class="corpo">
+      <h2>La fabbrica che osserva</h2>
+      <p class="detto">«Una terra stappata può essere un muro. Guarda prima di attaccare.»</p>
+      <p>Una <span class="carta">Mishra's Factory</span> stappata con un altro mana disponibile è un bloccante 2/2 che si pompa a 3/3. Non attaccare con creature che ci morirebbero contro, a meno che tu non abbia in mano Swords, Disenchant, Shatter o Bolt per toglierla quando si anima.</p>
+      <p class="esempio"><strong>Esempio:</strong> il tuo <span class="carta">Kird Ape</span> 2/3 contro una Factory pronta: resta a casa. Lo stesso Ape con <span class="carta">Lightning Bolt</span> e una montagna stappata: attacca, e se la Factory blocca, Bolt.</p>
+      <p class="esercizio"><strong>Esercizio:</strong> in difesa fai il contrario: tieni la tua Factory stappata e un mana libero, e guarda l'avversaria che non attacca.</p>
+      <span class="stato fatto">L'avversaria lo fa già</span>
+    </div>
+  </section>
+
+  <section class="kata">
+    <div class="sigillo" aria-hidden="true">八</div>
+    <div class="corpo">
+      <h2>Orb contro Orb</h2>
+      <p class="detto">«Quando il suo Orb vola, il tuo deve già essere in aria.»</p>
+      <p><span class="carta">Chaos Orb</span> funziona solo se è ancora in campo quando si risolve. Se l'avversario lo lancia sulla tua carta migliore, rispondi con il tuo Orb sul suo: il suo non cade su niente.</p>
+      <p class="esercizio"><strong>Esercizio:</strong> tieni sempre un mana libero quando entrambi avete un Chaos Orb in campo.</p>
+      <span class="stato fatto">L'avversaria lo fa già</span>
+    </div>
+  </section>
+
+  <section class="kata">
+    <div class="sigillo" aria-hidden="true">九</div>
+    <div class="corpo">
+      <h2>Il tempo delle giocate</h2>
+      <p class="detto">«Il maestro agisce alla fine del giorno dell'altro.»</p>
+      <p>Gli istantanei che non devono rispondere a niente si giocano alla fine del turno avversario: <span class="carta">Ancestral Recall</span>, <span class="carta">Library of Alexandria</span>, <span class="carta">Jayemdae Tome</span>, Millstone. Così tieni il mana aperto per le contromagie durante il suo turno e non gli mostri niente in anticipo.</p>
+      <p class="esercizio"><strong>Esercizio:</strong> per una partita intera, non lanciare mai un istantaneo nel tuo turno se non è necessario.</p>
+      <span class="stato fatto">L'avversaria lo fa già</span>
+    </div>
+  </section>
+
+  <section class="kata">
+    <div class="sigillo" aria-hidden="true">十</div>
+    <div class="corpo">
+      <h2>La sideboard guarda avanti</h2>
+      <p class="detto">«Non prepararti all'avversario di ieri. Preparati a quello di domani.»</p>
+      <p>Tra una partita e l'altra non reagire a quello che hai visto in gara 1: anticipa cosa farà lui con la sua sideboard. Cambia carte una per una, tieni la curva di mana e le terre come sono, e non esagerare se stai già vincendo il confronto. Togli prima le carte che funzionano solo insieme ad altre; tieni quelle che stanno in piedi da sole.</p>
+      <p class="esempio"><strong>Esempio:</strong> hai vinto gara 1 con Moat contro le sue creature terrestri. Lui metterà Disenchant: aggiungi un secondo modo di vincere invece di un altro Moat.</p>
+      <p class="esercizio"><strong>Esercizio:</strong> prima di aprire il consiglio di sideboard del gioco, scrivi tu i tuoi tre cambi. Poi confronta.</p>
+      <span class="stato prossimo">Prossimo passo per l'avversaria</span>
+    </div>
+  </section>
+
+  <section class="kata">
+    <div class="sigillo" aria-hidden="true">十一</div>
+    <div class="corpo">
+      <h2>Chi inizia e chi pesca</h2>
+      <p class="detto">«Chi parte secondo ha una carta in più: usala per rispondere.»</p>
+      <p>Se inizi tu sei avanti di un tempo: spingi. Se peschi per primo hai una carta in più ma sei indietro: dopo la sideboard puoi togliere una terra e qualche minaccia economica, e mettere risposte efficienti per recuperare.</p>
+      <span class="stato prossimo">Prossimo passo per l'avversaria</span>
+    </div>
+  </section>
+
+  <section class="kata">
+    <div class="sigillo" aria-hidden="true">十二</div>
+    <div class="corpo">
+      <h2>Il grimorio è una risorsa</h2>
+      <p class="detto">«Se sai cosa c'è in cima e non ti serve, toglilo.»</p>
+      <p>Con <span class="carta">Sylvan Library</span> vedi le prime carte. Se non ti servono, <span class="carta">Millstone</span> può macinare il tuo grimorio invece del suo, e pescherai qualcosa di meglio.</p>
+      <p class="esercizio"><strong>Esercizio:</strong> nel gioco tocca Millstone e scegli «Macina il tuo grimorio» quando la cima è inutile.</p>
+      <span class="stato fatto">Nel gioco dalla versione 2026.10.28-5</span>
+    </div>
+  </section>
+
+  <section class="kata">
+    <div class="sigillo" aria-hidden="true">十三</div>
+    <div class="corpo">
+      <h2>Due per uno</h2>
+      <p class="detto">«Un solo colpo, due avversari a terra.»</p>
+      <p>Il vantaggio carte non viene solo dal pescare di più. Viene anche dal far valere una tua carta due delle sue. Il momento classico: l'avversario lancia <span class="carta">Giant Growth</span> sulla sua creatura e tu rispondi con <span class="carta">Lightning Bolt</span> prima che si risolva. Muore la creatura e il Giant Growth va sprecato: due carte sue per una tua. Lo stesso con <span class="carta">Wrath of God</span> o <span class="carta">Balance</span> su più creature.</p>
+      <p class="esempio"><strong>Esempio:</strong> lui ha un Kird Ape 2/3 e lancia Giant Growth per vincere il combattimento. Tu Bolt in risposta: l'Ape ha ancora 3 di costituzione, muore, e il Giant Growth non trova più il bersaglio.</p>
+      <p class="esercizio"><strong>Esercizio:</strong> quando hai Bolt in mano, non usarlo subito sulla creatura: aspetta che lui ci investa sopra un'altra carta.</p>
+      <span class="stato fatto">L'avversaria lo fa già</span>
+    </div>
+  </section>
+
+  <section class="kata">
+    <div class="sigillo" aria-hidden="true">十四</div>
+    <div class="corpo">
+      <h2>Il ritmo</h2>
+      <p class="detto">«Chi gioca due magie mentre l'altro ne gioca una, detta il ritmo.»</p>
+      <p>Il tempo è la velocità con cui metti minacce in campo. Resti indietro ogni volta che salti una giocata, non puoi attaccare o non puoi bloccare. Vai avanti quando lanci due magie in un turno, o quando una carta economica annulla una carta costosa dell'avversario: <span class="carta">Unsummon</span> su un <span class="carta">Shivan Dragon</span> fa sprecare all'avversario sei mana e un turno intero.</p>
+      <p class="esempio"><strong>Esempio:</strong> al quarto turno, invece di una creatura da 4, lancia una da 2 e tieni un trucco da 2: vinci il combattimento e resti con due creature in campo.</p>
+      <p class="esercizio"><strong>Esercizio:</strong> a ogni turno, prima di passare, controlla se hai lasciato del mana inutilizzato. Ogni mana sprecato è ritmo perso.</p>
+      <span class="stato fatto">L'avversaria usa Unsummon sugli attaccanti grossi</span>
+    </div>
+  </section>
+
+  <section class="kata">
+    <div class="sigillo" aria-hidden="true">十五</div>
+    <div class="corpo">
+      <h2>Il mulino dei sogni</h2>
+      <p class="detto">«Chi vede la carta prima che venga pescata decide il destino.»</p>
+      <p>Il tuo Millstone Dreams è l'archetipo che Wak Wak chiama <em>Conceding Dreams</em>. Con <span class="carta">Field of Dreams</span> in campo la prima carta dei grimori è scoperta, e <span class="carta">Millstone</span> diventa un timone: macini l'avversario solo quando in cima ha una carta che gli serve, e quando in cima c'è una carta inutile la lasci lì, così la pesca. Se è a corto di terre, macina via le terre e tienilo bloccato. <span class="carta">Sylvan Library</span> completa il quadro: ogni turno scegli la carta migliore fra tre, e Millstone toglie dalla tua cima quelle che non vuoi.</p>
+      <p class="esempio"><strong>Esempio:</strong> alla fine del suo turno, in cima al suo grimorio c'è un Juzám Djinn e lui ha quattro terre: macina. Se invece c'è la sua sesta terra, lasciala: la pescherà al posto di una minaccia.</p>
+      <p class="esercizio"><strong>Esercizio:</strong> ogni volta che usi Millstone con Field of Dreams in campo, prima di toccarla di' ad alta voce che carta c'è in cima e se gli serve.</p>
+      <span class="stato fatto">L'avversaria lo fa già</span>
+    </div>
+  </section>
+
+  <section class="kata">
+    <div class="sigillo" aria-hidden="true">十六</div>
+    <div class="corpo">
+      <h2>La mossa disperata</h2>
+      <p class="detto">«Quando il nemico ti schiaccia, scava fino a trovare la spada.»</p>
+      <p>Una creatura avversaria ti sta distruggendo e in mano non hai niente per fermarla. Con <span class="carta">Sylvan Library</span> guardi le carte: tieni quelle utili e rimetti in cima le due che non ti servono. Poi, alla fine del turno dell'avversario, usi <span class="carta">Millstone</span> su <em>te stesso</em> e macini proprio quelle due carte. Al tuo turno peschi una carta nuova, sperando che sia <span class="carta">Swords to Plowshares</span>.</p>
+      <p class="esempio"><strong>Esempio:</strong> un Juzám Djinn ti toglie 5 vita a turno. Sylvan ti mostra un'Island e una Plains: rimettile in cima, poi macinale con Millstone nel suo turno. La tua prossima pescata è una carta che non hai ancora visto.</p>
+      <p class="esercizio"><strong>Esercizio:</strong> nel gioco, alla fine del turno avversario, tocca Millstone e scegli «Macina il tuo grimorio».</p>
+      <span class="stato fatto">L'avversaria lo fa già: me l'hai insegnato tu</span>
+    </div>
+  </section>
+
+  <section class="kata">
+    <div class="sigillo" aria-hidden="true">十七</div>
+    <div class="corpo">
+      <h2>Sacrifica la tua terra</h2>
+      <p class="detto">«Per far cadere il nemico, a volte devi prima inginocchiarti tu.»</p>
+      <p>Contro <span class="carta">The Deck</span>, che vive di terre e di carte in mano, usi <span class="carta">Strip Mine</span> sulla <em>tua</em> terra e resti senza terre. Subito dopo lanci <span class="carta">Balance</span>, pagato con Mox e Sol Ring. Ora l'avversario deve sacrificare terre fino ad averne quante te, cioè zero, e scartare carte fino ad averne quante te. Tu riparti con il mana degli artefatti, lui da capo.</p>
+      <p class="esempio"><strong>Esempio:</strong> hai Strip Mine, una Plains, Mox Pearl e Sol Ring, e in mano Balance. Lui ha sei terre e sei carte. Strip Mine sulla tua Plains, poi Balance: lui resta senza terre e quasi senza mano.</p>
+      <p class="esercizio"><strong>Esercizio:</strong> prima di farlo, conta il mana che ti resta senza terre. Se non paghi Balance, o se lui ha più artefatti di mana di te, la mossa ti si ritorce contro.</p>
+      <span class="stato fatto">L'avversaria lo fa già: me l'hai insegnato tu</span>
+    </div>
+  </section>
+
+  <section class="kata">
+    <div class="sigillo" aria-hidden="true">十八</div>
+    <div class="corpo">
+      <h2>Para, poi colpisci</h2>
+      <p class="detto">«Lo scudo che para il colpo può anche spezzare la spada.»</p>
+      <p>Con <span class="carta">Scavenger Folk</span> blocchi una creatura avversaria. Poi, <em>dopo</em> il blocco ma <em>prima</em> dei danni, paghi {G}, lo tappi e lo sacrifichi per distruggere un artefatto. È legale: una creatura bloccata resta bloccata anche se il bloccante sparisce, quindi non ti fa danni (salvo che abbia travolgere). Con una carta da 1/1 hai fermato un attacco e tolto un artefatto: due per uno.</p>
+      <p class="esempio"><strong>Esempio:</strong> ti attacca un Erhnam Djinn 4/5 e l'avversario ha un Sol Ring. Blocchi con Scavenger Folk, poi lo sacrifichi sul Sol Ring. Il Djinn non ti colpisce e il Sol Ring va al cimitero.</p>
+      <p class="esercizio"><strong>Esercizio:</strong> nel gioco, dopo aver bloccato con Scavenger Folk, tocca la carta e usa la sua abilità prima di passare ai danni. Funziona anche con altre creature che si sacrificano.</p>
+      <span class="stato fatto">L'avversaria lo fa già: me l'hai insegnato tu</span>
+    </div>
+  </section>
+
+  <section class="kata">
+    <div class="sigillo" aria-hidden="true">十九</div>
+    <div class="corpo">
+      <h2>Cambia la mira</h2>
+      <p class="detto">«Quando il nemico cambia, cambia anche il tuo colpo.»</p>
+      <p>Con <span class="carta">Field of Dreams</span> e <span class="carta">Millstone</span> di solito lasci all'avversario le terre in cima e macini le magie pericolose. Ma se con <span class="carta">Strip Mine</span> e <span class="carta">Disenchant</span> gli hai tolto tutte le terre, i Mox e la Mishra's Factory, la mira si capovolge. Ora devi macinare le terre e le fonti di mana, e lasciargli in cima le magie: le pesca, ma non le può lanciare.</p>
+      <p class="esempio"><strong>Esempio:</strong> l'avversario non ha più fonti di mana. In cima al suo grimorio c'è una Serra Angel: lasciala lì, sarà una carta morta in mano. Se in cima c'è una Plains o un Mox, macinala subito.</p>
+      <p class="esercizio"><strong>Esercizio:</strong> prima di usare Millstone chiediti: «Questa carta gli serve <em>adesso</em>?». Senza mana gli serve solo il mana.</p>
+      <span class="stato fatto">L'avversaria lo fa già: me l'hai insegnato tu</span>
+    </div>
+  </section>
+
+  <section class="kata">
+    <div class="sigillo" aria-hidden="true">二十</div>
+    <div class="corpo">
+      <h2>Le lezioni dei campioni</h2>
+      <p class="detto">«Il maestro saggio impara anche dagli errori degli altri.»</p>
+      <p>Dai report dei tornei sul blog Old School MTG: errori ammessi e giocate vincenti di chi arriva in finale.</p>
+      <p class="esempio"><strong>Conta il mana, non le carte.</strong> Valerio Gregori, secondo al Mondiale 2022: con due <span class="carta">Lightning Bolt</span> in mano ma una sola fonte rossa, contro un avversario a 6, ha tirato il Bolt in faccia. L'avversario si è stabilizzato con <span class="carta">Serra Angel</span> e ha vinto. Se non è letale in questo turno, il Bolt va sulla minaccia.</p>
+      <p class="esempio"><strong>La contromagia è per la carta decisiva.</strong> A n00bcon un giocatore ha usato <span class="carta">Counterspell</span> su Greed e il turno dopo gli è passato <span class="carta">Underworld Dreams</span>. Con una sola contromagia in mano, lascia passare le carte piccole.</p>
+      <p class="esempio"><strong>Con la spazzata in mano, aspetta.</strong> Con <span class="carta">Earthquake</span> in mano non calare il tuo Savannah Lions: lascia che l'avversario esponga le sue creature, poi spazzi e fai due per uno.</p>
+      <p class="esempio"><strong>Contro Mirror Universe, un colpo solo.</strong> Alex Rutten ha perso due partite portando l'avversario a 1 e a 3 vita: <span class="carta">Mirror Universe</span> ha scambiato le vite. O lo uccidi in un colpo, o rompi prima lo specchio.</p>
+      <p class="esempio"><strong>Mai uccidere in risposta a Balance.</strong> Se hai più creature dell'avversario e lui lancia <span class="carta">Balance</span>, bruciare le sue creature in risposta ti fa solo sacrificare di più.</p>
+      <p class="esempio"><strong>Disenchant sulla carta che fa vincere.</strong> Contro Underworld Dreams non aspettare: un Wheel of Fortune fa 7 danni in un colpo. E tieni i Disenchant per le Ivory Tower, lasciando vivere i motori lenti.</p>
+      <p class="esercizio"><strong>Esercizio:</strong> prima di lanciare una magia di danno, conta quanto mana rosso hai <em>adesso</em> e quanta vita ha l'avversario.</p>
+      <span class="stato fatto">L'avversaria le conosce già</span>
+    </div>
+  </section>
+
+  <section class="kata">
+    <div class="sigillo" aria-hidden="true">廿一</div>
+    <div class="corpo">
+      <h2>Il labirinto e il mana tenuto aperto</h2>
+      <p class="detto">«Il colpo che non arriva non fa male. Il mana che non usi è perso.»</p>
+      <p class="esempio"><strong>Maze of Ith dopo i blocchi.</strong> Quando ti attaccano, aspetta che siano dichiarati i bloccanti. Poi usa <span class="carta">Maze of Ith</span> sull'attaccante non bloccato più forte, oppure su quello che ucciderebbe il tuo bloccante. Non fa né subisce danni da combattimento.</p>
+      <p class="esempio"><strong>Draw-go.</strong> Se hai tenuto mana aperto per <span class="carta">Counterspell</span> e l'avversario non ha lanciato niente, alla fine del suo turno spendilo: <span class="carta">Lightning Bolt</span> in faccia contro un mazzo senza creature, Ancestral Recall, abilità.</p>
+      <p class="esempio"><strong>Prima chi ruba carte, e la creatura con l'aura.</strong> <span class="carta">Hypnotic Specter</span> va tolto prima di un Hill Giant più grosso. Una creatura con Holy Strength addosso vale due carte: rimuoverla è un due per uno.</p>
+      <p class="esempio"><strong>Swords to Plowshares per salvarti.</strong> A 3 vita con un Bolt in arrivo, Swords sulla <em>tua</em> creatura ti fa guadagnare vita pari alla sua forza (n00bfest 2023).</p>
+      <p class="esempio"><strong>Mind Twist quando è tappato.</strong> Se l'avversario ha poche carte e {U}{U} aperti, aspetta che si tappi. Dopo un suo Timetwister o Wheel of Fortune, con la mano piena, lancialo subito.</p>
+      <p class="esempio"><strong>Le creature dopo il combattimento.</strong> Una creatura nuova non attacca comunque: giocala nella seconda fase principale, così l'avversario blocca senza sapere cosa hai (Arvika).</p>
+      <p class="esempio"><strong>Mulligan senza colori.</strong> Due Mox, Sol Ring e un'isola con Mind Twist ma nessuna fonte nera: mulligan (n00bfest 2023).</p>
+      <p class="esempio"><strong>Underworld Dreams.</strong> Ogni carta pescata dall'avversario gli fa un danno: con Dreams in campo, <span class="carta">Ancestral Recall</span> su di lui a 3 vita è letale, e Wheel of Fortune ne fa 7. Se ce l'ha lui, Disenchant subito.</p>
+      <p class="esempio"><strong>Shatterstorm si aspetta, Twiddle chiude.</strong> <span class="carta">Shatterstorm</span> si lancia quando prende più artefatti a lui che a te. <span class="carta">Twiddle</span> sul suo unico bloccante, prima di attaccare, per il colpo finale.</p>
+      <p class="esercizio"><strong>Esercizio:</strong> nel turno dell'avversario, prima di passare alla fine, chiediti: «ho mana aperto che sto per perdere?»</p>
+      <span class="stato fatto">L'avversaria le conosce già</span>
+    </div>
+  </section>
+
+  <section class="kata">
+    <div class="sigillo" aria-hidden="true">夢</div>
+    <div class="corpo">
+      <h2>Dreams of the Sea</h2>
+      <p class="detto">«Conosci il tuo mazzo come le tue tasche, e il nemico non ti sorprenderà.»</p>
+      <p>Il tuo mazzo, studiato al banco: migliaia di partite contro The Deck, Zoo, Nero e Robots, le partite perse riviste mossa per mossa, e ogni configurazione della tua sideboard provata sulle stesse partite.</p>
+      <p class="esempio"><strong>Come va il mazzo base:</strong> The Deck 80% · Zoo 50-58% · Robots 40% · Nero 30-35%. Vince quasi sempre a grimorio: due Millstone con Field of Dreams, in una trentina di turni. Il pilota conta molto: la versione vecchia dell'avversaria lo portava al 20%, quella di oggi al 52%.</p>
+      <p class="esempio"><strong>Sideboard della lista originale contro Zoo e Nero:</strong> diventa un mazzo d'attacco. −4 <span class="carta">Millstone</span>, −2 <span class="carta">Field of Dreams</span>, −2 <span class="carta">Sindbad</span>, +4 <span class="carta">Erhnam Djinn</span>, +4 <span class="carta">Juzám Djinn</span>. Contro Zoo dal 58% al 66%, contro Nero dal 29% al 42%. Contro loro il grimorio è troppo lento: servono creature che bloccano e chiudono.</p>
+      <p class="esempio"><strong>Sideboard della lista originale contro Robots:</strong> −2 Field of Dreams, +2 <span class="carta">Serra Angel</span> (o anche −2 Sindbad, +2 Ivory Tower): dal 42% al 52%. La Serra blocca Su-Chi e Juggernaut e vola sopra Triskelion.</p>
+      <p class="esempio"><strong>Contro The Deck non cambiare niente.</strong> Il mazzo base vince l'80%. Togliere Wrath per le Serra scende al 75%, la trasformazione al 74%, i Red Elemental Blast al 67%.</p>
+      <p class="esempio"><strong>Le carte che vincono le partite:</strong> nelle vittorie compaiono molto più spesso <span class="carta">Serra Angel</span> (83% delle vittorie, 35% delle sconfitte), Counterspell, Sindbad, Sylvan Library, Disenchant, Swords e Ancestral. La Serra è la carta che chiude: proteggila con Counterspell.</p>
+      <p class="esempio"><strong>Disenchant anche sui Mox</strong> contro The Deck: togliergli il mana conta più che aspettare un bersaglio grosso (al banco: 8 partite su 150 in più).</p>
+      <p class="esempio"><strong>Sindbad e Field of Dreams:</strong> con la cima scoperta usa Sindbad solo se in cima c'è una terra (carta in più) o una carta che non ti serve. Mai su una magia buona: la scarteresti.</p>
+      <p class="esempio"><strong>Maze of Ith dopo i blocchi</strong> sull'attaccante più forte; <strong>Millstone</strong> alla fine del turno avversario, e con Field of Dreams anche nel mantenimento.</p>
+      <p class="esempio"><strong>La lista migliorata (v2), provata su 2000 partite per versione:</strong> −1 <span class="carta">Mind Twist</span>, −2 <span class="carta">Sindbad</span>, +1 <span class="carta">Moat</span>, +2 <span class="carta">Fellwar Stone</span>. Vince il 55% invece del 50%, sempre davanti in tre prove separate, soprattutto contro Robots e Zoo. Moat ferma le creature di terra mentre Millstone lavora; Fellwar Stone dà il colore che manca (con 3 Maze, Library, Strip e Factory le terre colorate sono poche).</p>
+      <p class="esempio"><strong>Sideboard della v2 (15 carte):</strong> 2 Serra Angel, 4 Juzám Djinn, 4 Erhnam Djinn, 2 Swords to Plowshares, 2 Ivory Tower, 1 Armageddon. Provata avversario per avversario sulle stesse partite:</p>
+      <p class="esempio"><strong>Contro The Deck e Robots:</strong> −2 Field of Dreams, +2 <span class="carta">Serra Angel</span> (The Deck 81%, Robots 64%). Altre carte non aiutano: contro Robots Disenchant e Shatter in più peggiorano.</p>
+      <p class="esempio"><strong>Contro Zoo:</strong> −2 Field of Dreams, −1 Braingeyser, −1 Regrowth, +2 Serra Angel, +2 <span class="carta">Swords to Plowshares</span> (70%).</p>
+      <p class="esempio"><strong>Contro Nero:</strong> −4 Millstone, −2 Field of Dreams, −2 Sylvan Library, −1 Braingeyser, −1 Regrowth, +4 <span class="carta">Erhnam Djinn</span>, +4 <span class="carta">Juzám Djinn</span>, +2 Swords to Plowshares (da 40% a 48%). Ivory Tower al posto degli Swords rende un po' meno (46%).</p>
+      <p class="esempio"><strong>Il posto libero:</strong> Armageddon contro The Deck è alla pari (82% invece di 81%): è la carta da provare dal vivo. Via i Red Elemental Blast: non migliorano nessuna partita.</p>
+      <p class="esempio"><strong>Provate e scartate:</strong> Armageddon (alla pari: quando lo lanci vinci quasi sempre, ma spesso resta in mano), Mirror Universe con Ivory Tower, Timetwister con Recall, Jayemdae Tome, un'Island al posto di un Maze, togliere i Wrath per Moat.</p>
+      <p class="esercizio"><strong>Esercizio:</strong> gioca cinque partite con la v2 contro Zoo e cinque con la lista vecchia. Chiedi al 🥋 Maestro a ogni turno e confronta.</p>
+      <span class="stato fatto">Studiato al banco: oltre 6000 partite</span>
+    </div>
+  </section>
+
+  <section class="kata">
+    <div class="sigillo" aria-hidden="true">験</div>
+    <div class="corpo">
+      <h2>Le lezioni dell'esperienza</h2>
+      <p class="detto">«Diecimila colpi insegnano più di mille parole.»</p>
+      <p>L'avversaria ha giocato decine di migliaia di partite contro sé stessa, cambiando una scelta alla volta, e un osservatore ha annotato gli errori che si ripetevano. Ecco cosa ha imparato.</p>
+      <p class="esempio"><strong>Prima la minaccia, poi la contromagia.</strong> Con Counterspell in mano e il campo vuoto, conviene mettere giù la creatura invece di tenere {U}{U} aperti. Quando hai già una minaccia in campo, tieni il mana per proteggerla. Su 8000 partite questa scelta vince il 51,5%: poco, ma è vero.</p>
+      <p class="esempio"><strong>La Mishra's Factory da sola vince le partite.</strong> The Deck ha perso più volte contro una sola Factory: 2 danni a turno per dieci turni, perché <span class="carta">Wrath of God</span> non la colpisce (quando lanci Wrath è una terra). Tieni <span class="carta">Swords to Plowshares</span> o <span class="carta">Disenchant</span> per quando si anima e attacca.</p>
+      <p class="esempio"><strong>Una carta in mano alla fine non è sempre un errore.</strong> Wrath, Balance e Moat restano spesso in mano perché il momento giusto non arriva. È disciplina: lanciarle male costa di più.</p>
+      <p class="esempio"><strong>I numeri giusti.</strong> Bolt in faccia sotto i 10 punti vita, Balance con almeno 3 di vantaggio, Strip Mine solo su una terra che conta: provati valori più prudenti e più aggressivi, quelli che usavamo sono già i migliori.</p>
+      <p class="esercizio"><strong>Esercizio:</strong> nella prossima partita con The Deck, conta quante volte tieni {U}{U} aperti senza avere niente in campo da proteggere.</p>
+      <span class="stato fatto">Misurato al banco: decine di migliaia di partite</span>
+    </div>
+  </section>
+
+  <section class="kata">
+    <div class="sigillo" aria-hidden="true">敵</div>
+    <div class="corpo">
+      <h2>Conosci il nemico</h2>
+      <p class="detto">«Prima di combattere, impara come vince l'altro.»</p>
+      <p>Gli archetipi che incontri più spesso nei tornei, dalla libreria di Wak Wak, con il loro piano e il punto debole da colpire.</p>
+      <p class="esempio"><strong>The Deck (controllo bianco-blu):</strong> risponde a tutto con Counterspell, Swords e Disenchant e pesca con Jayemdae Tome e Library; vince con Serra Angel o Mishra's Factory. <strong>Battilo</strong> con una minaccia alla volta, l'esca prima della minaccia vera e le terre blu sotto attacco.</p>
+      <p class="esempio"><strong>UW Skies:</strong> lo stesso pacchetto di The Deck con quattro Serra Angel e quattro Serendib Efreet: cambia ritmo e diventa aggressivo. <strong>Battilo</strong> tenendo una rimozione per i volanti.</p>
+      <p class="esempio"><strong>Zoo (Lestrée, rosso-verde-blu):</strong> creature efficienti come Kird Ape, Serendib ed Erhnam, poi Bolt e Chain Lightning per chiudere; Ice Storm su Factory e Maze. <strong>Battilo</strong> scambiando presto e mettendo una creatura grossa che blocca.</p>
+      <p class="esempio"><strong>White Zoo:</strong> Savannah Lions e Kird Ape più Swords e Disenchant: meno veloce, risponde a tutto. <strong>Battilo</strong> con il vantaggio carte: lui usa una carta per ogni tua carta, tu pescane di più.</p>
+      <p class="esempio"><strong>Erhnamgeddon:</strong> Moxen e Fellwar Stone, una creatura grossa, poi Armageddon. <strong>Battilo</strong> tenendo terre in mano quando ne hai già abbastanza, e neutralizzando Armageddon.</p>
+      <p class="esempio"><strong>Atog Smash:</strong> tanti artefatti da sacrificare ad Atog, spesso con Berserk o Fling. <strong>Battilo</strong> con Shatter o Disenchant sugli artefatti chiave, e Bolt su Atog prima che si pompi.</p>
+      <p class="esempio"><strong>Troll Disco:</strong> Nevinyrral's Disk fa saltare il tavolo mentre i Sedge Troll rigenerano. <strong>Battilo</strong> con Swords, che rimuove senza rigenerazione, e non mettendo troppi permanenti prima del Disk.</p>
+      <p class="esempio"><strong>Mono Black:</strong> Dark Ritual per Hypnotic Specter al primo turno o Juzám al secondo, Sinkhole e Underworld Dreams. <strong>Battilo</strong> con le rimozioni pronte sui primi turni e Circle of Protection: Black dalla sideboard.</p>
+      <p class="esempio"><strong>The Abyss:</strong> The Abyss uccide le creature, ma non gli artefatti come Su-Chi e Juggernaut, che il mazzo usa per attaccare. <strong>Battilo</strong> con Disenchant su The Abyss o con creature artefatto tue.</p>
+      <p class="esempio"><strong>Power Monolith:</strong> Power Artifact più Basalt Monolith dà mana infinito per una Fireball enorme, protetto da contromagie. <strong>Battilo</strong> tenendo un Disenchant o un Counterspell per il pezzo della combo.</p>
+      <p class="esempio"><strong>Reanimator (dai video di Timmy):</strong> Bazaar of Baghdad scarta Mahamoti Djinn e Triskelion, poi Animate Dead e All Hallow's Eve li riportano in campo. <strong>Battilo</strong> svuotandogli il cimitero o con Counterspell sulla rianimazione, non sulla creatura.</p>
+      <p class="esempio"><strong>UW Robo Control (Timmy):</strong> Mana Drain, Disenchant e Sage of Lat-Nam per pescare risposte, con un tocco di rosso per Fireball. <strong>Battilo</strong> come The Deck: una minaccia alla volta, e Shatter o Disenchant sugli artefatti che gli fanno pescare.</p>
+      <p class="esempio"><strong>UW Triple S (Timmy):</strong> Savannah Lions, Su-Chi e Serra Angel con Swords, Disenchant e Counterspell: bianco-blu che attacca. <strong>Battilo</strong> bloccando i Lions presto e tenendo una rimozione per l'Angelo.</p>
+      <p class="esempio"><strong>Rukh Valley (Timmy):</strong> Diamond Valley sacrifica Rukh Egg, che diventa un uccello 4/4, più Bolt, Psionic Blast ed Earthquake. <strong>Battilo</strong> togliendo Diamond Valley con Strip Mine.</p>
+      <p class="esempio"><strong>Green Stompy (Timmy):</strong> distrugge terre e artefatti nei primi turni e attacca subito con tante creature. <strong>Battilo</strong> con terre di riserva in mano e creature che bloccano bene.</p>
+      <p class="esempio"><strong>Crazy Atog ed Enter the Dragon (finale RBS 26, Timmy):</strong> Atog con 12 magie di danno diretto contro Shivan Dragon, Blood Moon, Counterspell e Jayemdae Tome. Chi controlla deve solo sopravvivere ai primi turni; chi attacca deve chiudere prima che arrivi il drago.</p>
+      <p class="esempio"><strong>Angel's Parfait (Timmy):</strong> Winter Orb e Relic Barrier bloccano il mana, Howling Mine fa pescare, poi vincono le Serra Angel. <strong>Battilo</strong> con magie economiche e Disenchant sul Winter Orb.</p>
+      <p class="esercizio"><strong>Esercizio:</strong> alla prima carta che vedi dell'avversario, prova a indovinare l'archetipo e il suo piano.</p>
+    </div>
+  </section>
+
+  <footer>
+    <h3>Da dove vengono le lezioni</h3>
+    <ul>
+      <li>Allan Linderup Smed, <a href="https://www.orkerhulen.dk/onewebmedia/Deck%20Archetypes%20and%20Strategies.pdf">Deck Types and Strategies</a> (93/94 Old School MTG): ruoli, archetipi, sideboard, gioco in pescata.</li>
+      <li><a href="https://mtg.wiki/page/The_Deck">The Deck</a> su mtg.wiki e <a href="https://oldschool-mtg.blogspot.com/2014/03/the-return-of-deck.html">The return of The Deck</a> sul blog Old School MTG: come gioca il controllo.</li>
+      <li><a href="https://oldschool-mtg.blogspot.com/p/decks-to-beat.html">Decks to Beat</a> (Old School MTG): i mazzi che vincono i tornei.</li>
+      <li>Wak Wak, <a href="https://www.wak-wak.se/9394/archetypes">93/94 Deck archetypes</a>: piano di gioco degli archetipi e <a href="https://www.wak-wak.se/9394decks/conceding-dreams">Conceding Dreams</a>.</li>
+      <li>MTG Wiki: <a href="https://mtg.wiki/page/Card_advantage">Card advantage</a>, <a href="https://mtg.wiki/page/Tempo">Tempo</a> e <a href="https://mtg.wiki/page/Old_School">Old School</a>.</li>
+      <li>Timmy the Sorcerer (Timmy Talks) su YouTube: piani di gioco dalle descrizioni delle partite del Guardian Beast Cup 2 e del Raging Bull Series 26.</li>
+      <li>Report dei tornei sul blog <a href="https://oldschool-mtg.blogspot.com/">Old School MTG</a>: Valerio Gregori al Mondiale Winc0n 2022, Alex Rutten a n00bcon 13 e n00bcon 2024, Will Magrann ad Arvika, n00bfest 2023, DreamyDiamondWalls.</li>
+      <li>mtg.wiki: <a href="https://mtg.wiki/page/Control_deck">Control deck</a>, Card advantage, Tempo, Old School.</li>
+      <li>Le malizie che mi hai insegnato tu: Mishra's Factory, Library of Alexandria, spaccaterre, Millstone sul proprio grimorio.</li>
+    </ul>
+    <p>«Nessun cattivo allievo, Marco-san. Solo partite non ancora giocate.»</p>
+  </footer>
+</main>
+<script src="comune.js"></script>
+<script>
+(async () => {
+  const box = document.getElementById("strada-contenuto");
+  const el = (tag, testo, classe) => { const e = document.createElement(tag); if (testo) e.textContent = testo; if (classe) e.className = classe; return e; };
+  try {
+    const r = await (await fetch("/api/dojo")).json();
+    box.replaceChildren(); box.className = "";
+    if (!r.totale_partite) { box.append(el("p", "Ancora nessuna partita analizzata: gioca e a fine partita chiedi «🥋 Dove ho sbagliato?».", "tenue")); return; }
+    const cifre = el("div", "", "cifre");
+    const cifra = (n, t) => { const c = el("div", "", "cifra"); c.append(el("b", String(n)), el("span", t)); cifre.append(c); };
+    cifra(r.totale_partite, "partite analizzate");
+    if (r.errori_per_partita_prime_10 != null) cifra(r.errori_per_partita_prime_10, "errori a partita (prime 10)");
+    if (r.errori_per_partita_ultime_10 != null) cifra(r.errori_per_partita_ultime_10, "errori a partita (ultime 10)");
+    box.append(cifre);
+    if (r.errori_ricorrenti.length) {
+      box.append(el("h3", "I tuoi errori ricorrenti"));
+      const ol = el("ol");
+      for (const e of r.errori_ricorrenti) {
+        const li = el("li"); li.append(el("strong", `${e.chiave}: ${e.volte} volte`));
+        if (e.esempio && e.esempio.fatto) li.append(el("div", `L'ultima: hai fatto «${e.esempio.fatto}», era meglio «${e.esempio.meglio}».`, "tenue"));
+        if (e.esempio && e.esempio.lezione) li.append(el("div", "📜 " + e.esempio.lezione));
+        ol.append(li);
+      }
+      box.append(ol);
+    }
+    box.append(el("h3", "Le ultime partite"));
+    const ul = el("ul");
+    for (const p of r.partite) {
+      const li = el("li"); li.append(el("strong", `${p.quando} · ${p.esito} · ${p.errori.length} errori su ${p.decisioni} decisioni`));
+      for (const e of p.errori.slice(0, 3)) li.append(el("div", `Turno ${e.turno}: «${e.fatto}» → meglio «${e.meglio}»`, "tenue"));
+      ul.append(li);
+    }
+    box.append(ul);
+    if (r.carte_di_marco.length) box.append(el("p", "Le carte che giochi di più (anche l'avversaria lo sa): " + r.carte_di_marco.map(([n, k]) => `${n} (${k})`).join(", "), "tenue"));
+  } catch (e) {
+    box.textContent = "La tua strada si vede quando il gioco è aperto (sul PC o sull'iPad).";
+  }
+})();
+</script>
+</body>
+</html>

@@ -133,6 +133,9 @@ LEZIONI = {
     "Sindbad": "Con Field of Dreams solo se in cima c'è una terra o una carta inutile.",
     "Armageddon": "Da prigione con tanti Mox e Sol Ring: dopo giochi tu, lui no.",
     "Disenchant": "Contro The Deck anche sui Mox: togliergli il mana conta.",
+    "passare": "Con mana libero e una carta che migliora il tuo campo, giocala: passare a mani piene è l'errore più comune.",
+    "attacco": "Attacca quando i bloccanti non ti uccidono gratis; se l'avversario non ha bloccanti, attacca con tutto quello che non serve in difesa.",
+    "blocco": "Blocca quando uccidi l'attaccante e sopravvivi, o quando il danno che passa ti mette in pericolo.",
 }
 
 
@@ -155,6 +158,9 @@ def _comando(partita: Partita, umano: str, opzione: tuple) -> str | None:
             return None
         testo = f"gioca {carta.nome}" + (f" x={x}" if "X" in carta.costo else "")
         return testo + (" su " + " e ".join(_testo_bersaglio(b, umano) for b in bersagli) if bersagli else "")
+    if tipo == "terra":
+        carta = next((c for c in partita.giocatore(umano)[Zona.MANO] if c.id == opzione[1]), None)
+        return f"gioca {carta.nome}" if carta else None
     if tipo == "attiva":
         _, id_carta, indice, bersagli = opzione
         return f"attiva {id_carta} {indice + 1}" + (" su " + " e ".join(_testo_bersaglio(b, umano) for b in bersagli) if bersagli else "")
@@ -184,6 +190,8 @@ def _descrizione(partita: Partita, umano: str, opzione: tuple) -> str:
         carta = next((c for c in partita.giocatore(umano)[Zona.MANO] if c.id == id_carta), None)
         con_x = f" con X={x}" if carta is not None and "X" in carta.costo else ""
         return f"Lancia {nome(id_carta)}{con_x}" + bersagli(rif)
+    if tipo == "terra":
+        return f"Gioca la terra {nome(opzione[1])}"
     if tipo == "attiva":
         return f"Usa {nome(opzione[1])}" + bersagli(opzione[3])
     if tipo == "attacca":
@@ -205,16 +213,27 @@ def _opzioni(partita: Partita, umano: str) -> list[tuple]:
         regole = avversaria.scegli_bloccanti(partita, umano)
         return [("blocca", g) for g in dict.fromkeys([tuple((b.id, a.id) for b, a in regole), ()])]
     giocate = [g for g in avversaria.giocate_possibili(partita, umano) if g != avversaria.REGOLE]
-    return giocate
+    from app.engine.validazione import puo_giocare_terra
+    terre = [("terra", c.id) for c in partita.giocatore(umano)[Zona.MANO]
+             if c.is_terra and puo_giocare_terra(partita, umano, c) is None]
+    return terre + giocate
 
 
 def _applica(copia: Partita, umano: str, opzione: tuple) -> None:
+    if opzione[0] == "comando":  # la mossa che Marco ha scritto davvero (analisi a fine partita)
+        from app.regia import esegui_comando
+        esegui_comando(copia, umano, copia.avversario_di(umano).nome, opzione[1])
+        return
     if opzione[0] == "attacca":
         attaccanti = [t[1] for i in opzione[1] if (t := copia.trova_in_campo(i))]
         combattimento.dichiara_attaccanti(copia, umano, attaccanti, avversaria.scegli_bande(attaccanti))
     elif opzione[0] == "blocca":
         coppie = [(tb[1], ta[1]) for b, a in opzione[1] if (tb := copia.trova_in_campo(b)) and (ta := copia.trova_in_campo(a))]
         combattimento.dichiara_bloccanti(copia, umano, coppie)
+    elif opzione[0] == "terra":
+        from app.engine import azioni
+        carta = next(c for c in copia.giocatore(umano)[Zona.MANO] if c.id == opzione[1])
+        azioni.gioca_terra(copia, umano, carta)
     else:
         avversaria._esegui(copia, umano, opzione)
 
@@ -230,39 +249,87 @@ def _valore(c: Partita, umano: str) -> float:
     return max(-1.0, min(1.0, v + 0.01 * (peso(umano) - peso(c.avversario_di(umano).nome))))
 
 
-def allenatore(partita: Partita, umano: str, viste_prima: dict | None = None) -> dict:
-    """Prova ogni mossa possibile su copie della partita, due turni avanti (carte nascoste dell'avversaria
-    rimescolate: mani possibili, non quella vera), e per ognuna dice come va a finire di solito e cosa risponde
-    l'avversaria. Non cambia la partita vera né il suo generatore casuale."""
-    if partita.vincitore:
-        return {"situazione": "La partita è finita.", "opzioni": []}
-    if mulligan.in_corso(partita) or (partita.scelta and partita.scelta.giocatore == umano):
-        c = consiglio(partita, umano)
-        return {"situazione": "Scelta da fare.", "opzioni": [{"mossa": c["mossa"], "perche": c["perche"], "punteggio": None,
-                                                                 "esito": "", "risposte": [], "lezione": "", "comando": None}]}
-    puo = (combattimento.deve_dichiarare_attaccanti(partita, umano) or combattimento.deve_dichiarare_bloccanti(partita, umano)
-           or partita.giocatore_con_priorita.nome == umano)
-    if not puo:
-        return {"situazione": "Adesso tocca all'avversaria.", "opzioni": []}
-    avv = partita.avversario_di(umano).nome
-    # una mossa per descrizione (due Disenchant in mano sullo stesso bersaglio sono la stessa mossa)
+def _mosse_distinte(partita: Partita, umano: str) -> list[tuple]:
+    """Una mossa per descrizione (due Disenchant in mano sullo stesso bersaglio sono la stessa mossa)."""
     viste_d, opzioni = set(), []
     for o in _opzioni(partita, umano):
         d = _descrizione(partita, umano, o)
         if d not in viste_d:
             viste_d.add(d); opzioni.append(o)
-    opzioni = opzioni[:10]
-    if not opzioni:
-        return {"situazione": "Non c'è niente da fare: passa.", "opzioni": []}
-    semi = [partita.turno * 7919 + len(partita.registro.eventi) * 31 + i for i in range(PROVE_ALLENATORE)]
-    fino = partita.turno + TURNI_ALLENATORE
+    return opzioni[:10]
+
+
+def _comando_della_scelta(partita: Partita, umano: str) -> str | None:
+    """Il comando per la scelta in sospeso che l'avversaria farebbe al tuo posto (scarto, Balance, paga...)."""
+    if mulligan.in_corso(partita):
+        stato = partita.mulligan.get(umano)
+        if not stato or stato.finito:
+            return None
+        c = _copia(partita, umano)
+        mano_prima = {x.id for x in c.giocatore(umano)[Zona.MANO]}
+        avversaria.decidi_mulligan(c, umano)
+        if not stato.tenuta:
+            return "tengo" if c.mulligan[umano].tenuta else "mulligan"
+        in_fondo = mano_prima - {x.id for x in c.giocatore(umano)[Zona.MANO]}
+        return "in fondo " + ", ".join(sorted(in_fondo)) if in_fondo else None
+    s = partita.scelta
+    if not s or s.giocatore != umano:
+        return None
+    if s.tipo == "scegli":
+        candidate = [c for g in partita.giocatori for z in (Zona.CAMPO, Zona.MANO, Zona.GRIMORIO, Zona.CIMITERO)
+                     for c in g[z] if c.id in s.dati["carte"]]
+        if not candidate:
+            return None
+        return f"scelgo {avversaria.scelta_automatica(partita, umano, s.dati['azione'], candidate).id}"
+    if s.tipo == "cerca":
+        from app.engine.carte_implementate import scegli_migliore
+        candidate = [c for g in partita.giocatori for c in g[Zona.GRIMORIO] if c.id in s.dati["carte"]]
+        return f"scelgo {scegli_migliore(candidate).id}" if candidate else None
+    if s.tipo == "paga":
+        from app.engine import azioni
+        return "paga" if azioni.puo_pagare_scelta(partita) else "non pago"
+    return None
+
+
+def _carta_della_mossa(partita: Partita, umano: str, opzione: tuple) -> str | None:
+    if opzione[0] in ("lancia", "attiva", "terra"):
+        t = partita.trova_in_campo(opzione[1])
+        return t[1].nome if t else next((c.nome for c in partita.giocatore(umano)[Zona.MANO] if c.id == opzione[1]), None)
+    return None
+
+
+def _chiave(partita: Partita, umano: str, opzione: tuple) -> str:
+    """Come si conta un errore nel Dojo: per carta, oppure per tipo di decisione."""
+    if opzione[0] == "comando":
+        testo = opzione[1].lower()
+        for inizio, chiave in (("attacca", "attacco"), ("non attacco", "attacco"), ("blocca", "blocco"),
+                               ("nessun blocco", "blocco"), ("non blocco", "blocco")):
+            if testo.startswith(inizio):
+                return chiave
+        for c in [*partita.giocatore(umano)[Zona.MANO], *partita.giocatore(umano)[Zona.CAMPO]]:
+            if c.nome.lower() in testo or c.id in testo:
+                return c.nome
+        for parola, chiave in (("attacc", "attacco"), ("blocc", "blocco"), ("passa", "passare"), ("fine turno", "passare")):
+            if parola in testo:
+                return chiave
+        return "altro"
+    return _carta_della_mossa(partita, umano, opzione) or {"attacca": "attacco", "blocca": "blocco",
+                                                            "passa": "passare"}.get(opzione[0], "altro")
+
+
+def _punteggia(partita: Partita, umano: str, opzioni: list[tuple], prove_max: int, turni: int, limite: float) -> tuple:
+    """Gioca ogni opzione su copie della partita, `turni` avanti, con gli stessi rimescolamenti per tutte (confronto
+    alla pari). Ritorna (dati per opzione, prove fatte). Non tocca la partita vera."""
+    avv = partita.avversario_di(umano).nome
+    semi = [partita.turno * 7919 + len(partita.registro.eventi) * 31 + i for i in range(prove_max)]
+    fino = partita.turno + turni
     dati = {i: {"valori": [], "mia": [], "sua": [], "risposte": Counter(), "vinte": 0, "perse": 0, "turni": 0}
             for i in range(len(opzioni))}
     inizio, prove = time.monotonic(), 0
     vecchio, previsione._in_corso = previsione._in_corso, True
     try:
         for seme in semi:
-            if prove >= 2 and time.monotonic() - inizio > LIMITE_ALLENATORE:
+            if prove >= 2 and time.monotonic() - inizio > limite:
                 break
             prove += 1
             for i, opzione in enumerate(opzioni):
@@ -280,11 +347,49 @@ def allenatore(partita: Partita, umano: str, viste_prima: dict | None = None) ->
                 d["vinte"] += c.vincitore == umano
                 d["turni"] += c.turno if c.vincitore == umano else 0
                 d["perse"] += c.vincitore == avv
-                lanciate = {e.descrizione.split(" lancia ", 1)[1].split(" su ")[0].split(" (X")[0]
-                            for e in c.registro.eventi if e.giocatore == avv and " lancia " in e.descrizione}
-                d["risposte"].update(lanciate)
+                d["risposte"].update({e.descrizione.split(" lancia ", 1)[1].split(" su ")[0].split(" (X")[0]
+                                      for e in c.registro.eventi if e.giocatore == avv and " lancia " in e.descrizione})
     finally:
         previsione._in_corso = vecchio
+    return dati, prove
+
+
+def _ricordo(chiave: str | None) -> str:
+    """Il Dojo si ricorda: se con questa carta (o in questa situazione) Marco ha già sbagliato più volte."""
+    if not chiave:
+        return ""
+    try:
+        from app import dojo
+        volte = dict(dojo.errori_ricorrenti(50)).get(chiave, 0)
+        if volte < 2:
+            return ""
+        esempio = (dojo.esempi_di(chiave, 1) or [{}])[0]
+        return (f"📓 Nelle tue partite qui hai già sbagliato {volte} volte"
+                + (f" (l'ultima: hai fatto «{esempio.get('fatto')}», era meglio «{esempio.get('meglio')}»)" if esempio else "") + ".")
+    except Exception:
+        return ""
+
+
+def allenatore(partita: Partita, umano: str, viste_prima: dict | None = None) -> dict:
+    """Prova ogni mossa possibile su copie della partita, `TURNI_ALLENATORE` turni avanti (carte nascoste rimescolate:
+    mani possibili, non quella vera), e per ognuna dice come va a finire di solito, cosa gioca l'avversaria, la
+    lezione studiata e cosa il Dojo ricorda dei tuoi errori. Non cambia la partita vera né il suo caso."""
+    if partita.vincitore:
+        return {"situazione": "La partita è finita: chiedimi l'analisi per sapere dove potevi giocare meglio.", "opzioni": []}
+    if mulligan.in_corso(partita) or (partita.scelta and partita.scelta.giocatore == umano):
+        c = consiglio(partita, umano)
+        return {"situazione": "Scelta da fare.", "opzioni": [{"mossa": c["mossa"], "perche": c["perche"], "punteggio": None,
+                                                                 "esito": "", "risposte": [], "lezione": "",
+                                                                 "comando": _comando_della_scelta(partita, umano)}]}
+    puo = (combattimento.deve_dichiarare_attaccanti(partita, umano) or combattimento.deve_dichiarare_bloccanti(partita, umano)
+           or partita.giocatore_con_priorita.nome == umano)
+    if not puo:
+        return {"situazione": "Adesso tocca all'avversaria.", "opzioni": []}
+    avv = partita.avversario_di(umano).nome
+    opzioni = _mosse_distinte(partita, umano)
+    if not opzioni:
+        return {"situazione": "Non c'è niente da fare: passa.", "opzioni": []}
+    dati, prove = _punteggia(partita, umano, opzioni, PROVE_ALLENATORE, TURNI_ALLENATORE, LIMITE_ALLENATORE)
     risultati = []
     for i, opzione in enumerate(opzioni):
         d = dati[i]
@@ -298,10 +403,7 @@ def allenatore(partita: Partita, umano: str, viste_prima: dict | None = None) ->
         if d["perse"]:
             esito += f" Perdi in {d['perse']} prove su {n}."
         risposte = [f"{nome} ({100 * k // n}%)" for nome, k in d["risposte"].most_common(3)]
-        carta = None
-        if opzione[0] in ("lancia", "attiva"):
-            t = partita.trova_in_campo(opzione[1])
-            carta = t[1].nome if t else next((c.nome for c in partita.giocatore(umano)[Zona.MANO] if c.id == opzione[1]), None)
+        carta = _carta_della_mossa(partita, umano, opzione)
         lezione = LEZIONI.get(carta, "")
         if not lezione and opzione[0] == "attacca" and any(c.nome == "Mishra's Factory" for c in partita.giocatore(avv)[Zona.CAMPO]):
             lezione = LEZIONI["Mishra's Factory"]
@@ -309,8 +411,8 @@ def allenatore(partita: Partita, umano: str, viste_prima: dict | None = None) ->
         # le regole giocano comunque la mossa al posto tuo)
         velocita = -(d["turni"] / d["vinte"]) if d["vinte"] else -99
         risultati.append({"mossa": _descrizione(partita, umano, opzione), "comando": _comando(partita, umano, opzione),
-                          "punteggio": round(50 + 50 * media), "esito": esito,
-                          "risposte": risposte, "lezione": lezione,
+                          "punteggio": round(50 + 50 * media), "esito": esito, "risposte": risposte, "lezione": lezione,
+                          "ricordo": _ricordo(_chiave(partita, umano, opzione)),
                           "_ordine": (round(50 + 50 * media), d["vinte"], velocita, opzione[0] != "passa")})
     risultati.sort(key=lambda r: r.pop("_ordine"), reverse=True)
     regola = consiglio(partita, umano)
@@ -321,3 +423,63 @@ def allenatore(partita: Partita, umano: str, viste_prima: dict | None = None) ->
             f"{n}" + (f" ×{k}" if k > 1 else "") for n, k in Counter(viste_prima).most_common(6)) + "."
     return {"situazione": situazione, "opzioni": risultati[:5],
             "regola": {"mossa": regola["mossa"], "perche": regola["perche"]}}
+
+
+# --- Analisi a fine partita: dove potevi giocare meglio ----------------------------------------------------
+
+SOGLIA_ERRORE = 8  # punti (su 100) di differenza tra la mossa migliore e la tua perché sia un errore
+PROVE_ANALISI = 4
+
+
+def _testo_comando(partita: Partita, umano: str, testo: str) -> str:
+    """Il comando scritto, con i nomi delle carte al posto degli id."""
+    for g in partita.giocatori:
+        for zona in (Zona.CAMPO, Zona.MANO):
+            for c in g[zona]:
+                testo = testo.replace(c.id, c.nome)
+    return testo
+
+
+def analizza_partita(diario: list, umano: str, limite_totale: float = 90.0) -> dict:
+    """diario: [(partita prima della mossa, comando scritto)]. Per ogni decisione con più possibilità rigioca la tua
+    mossa e le alternative; dove una alternativa rende chiaramente di più (SOGLIA_ERRORE) è un errore, con la mossa
+    migliore e la lezione. Si ferma dopo `limite_totale` secondi (analizza le decisioni più importanti per prime)."""
+    inizio = time.monotonic()
+    errori, analizzate, saltate = [], 0, 0
+    for partita, comando in diario:
+        if time.monotonic() - inizio > limite_totale:
+            saltate += 1
+            continue
+        if partita.vincitore:
+            continue
+        opzioni = _mosse_distinte(partita, umano)
+        if len(opzioni) < 2:
+            continue  # mossa obbligata
+        analizzate += 1
+        tutte = opzioni + [("comando", comando)]
+        dati, _ = _punteggia(partita, umano, tutte, PROVE_ANALISI, TURNI_ALLENATORE, 3.0)
+        punteggi = {i: 50 + 50 * sum(d["valori"]) / len(d["valori"]) for i, d in dati.items() if d["valori"]}
+        mio = punteggi.get(len(tutte) - 1)
+        if mio is None or not punteggi:
+            continue
+        def ordine(i):  # come l'allenatore: a parità chi vince più spesso e prima, e meglio agire che passare
+            d = dati[i]
+            return (round(punteggi[i]), d["vinte"], -(d["turni"] / d["vinte"]) if d["vinte"] else -99, tutte[i][0] != "passa")
+        migliore = max((i for i in punteggi if i < len(tutte) - 1), key=ordine, default=None)
+        if migliore is None:
+            continue
+        meglio = tutte[migliore]
+        comando_meglio = _comando(partita, umano, meglio)
+        if comando_meglio and comando_meglio.lower() == comando.strip().lower():
+            continue
+        perdita = punteggi[migliore] - mio
+        if perdita >= SOGLIA_ERRORE:
+            carta = _carta_della_mossa(partita, umano, meglio)
+            errori.append({"turno": partita.turno, "fase": partita.fase.value,
+                           "fatto": _testo_comando(partita, umano, comando),
+                           "meglio": _descrizione(partita, umano, meglio),
+                           "perdita": round(perdita), "chiave": _chiave(partita, umano, ("comando", comando)),
+                           "lezione": LEZIONI.get(carta, "") or LEZIONI.get(_chiave(partita, umano, ("comando", comando)), ""),
+                           "mano": [c.nome for c in partita.giocatore(umano)[Zona.MANO]]})
+    errori.sort(key=lambda e: -e["perdita"])
+    return {"decisioni": analizzate, "errori": errori, "non_analizzate": saltate}

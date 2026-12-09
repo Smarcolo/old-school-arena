@@ -1,0 +1,47 @@
+4 Erhnam Djinn
+3 Birds of Paradise
+2 Azure Drake
+2 Serendib Efreet
+2 Serra Angel
+4 Disenchant
+4 Swords to Plowshares
+2 Counterspell
+1 Ancestral Recall
+1 Mana Drain
+2 Armageddon
+1 Braingeyser
+1 Demonic Tutor
+1 Fireball
+1 Mind Twist
+1 Regrowth
+2 Sylvan Library
+1 Black Lotus
+1 Chaos Orb
+1 Fellwar Stone
+1 Mox Emerald
+1 Mox Jet
+1 Mox Pearl
+1 Mox Ruby
+1 Mox Sapphire
+1 Sol Ring
+4 City of Brass
+4 Savannah
+3 Tropical Island
+2 Tundra
+1 Library of Alexandria
+1 Plains
+1 Plateau
+1 Strip Mine
+
+Sideboard
+2 Spirit Link
+2 Red Elemental Blast
+2 Divine Offering
+2 Control Magic
+1 Triskelion
+1 Serra Angel
+1 Juggernaut
+1 Fireball
+1 Counterspell
+1 Balance
+1 Armageddon

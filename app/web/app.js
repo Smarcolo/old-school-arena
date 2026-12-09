@@ -689,29 +689,16 @@ document.addEventListener("click", (e) => {
   if (!e.target.closest("#menu-carta") && !e.target.closest(".carta")) chiudiMenu();
 });
 
-$("giudice").onsubmit = async (e) => {
-  e.preventDefault();
-  const q = $("domanda").value.trim();
-  if (!q) return;
-  try {
-    const r = await api(`/api/giudice?q=${encodeURIComponent(q)}`);
-    $("risposta-giudice").textContent = r.risposta;
-  } catch (err) {
-    $("risposta-giudice").textContent = "Errore: " + err.message;
-  }
-};
 
 // Giudice e registro in pannelli che si aprono solo quando servono
 function apriPannello(id) {
-  for (const altro of ["pannello-giudice", "pannello-registro", "pannello-maestro"]) if (altro !== id) $(altro).hidden = true;
+  for (const altro of ["pannello-registro", "pannello-maestro"]) if (altro !== id) $(altro).hidden = true;
   $(id).hidden = !$(id).hidden;
-  if (id === "pannello-giudice" && !$(id).hidden) $("domanda").focus();
 }
-$("apri-giudice").onclick = () => apriPannello("pannello-giudice");
 // «Dove ho sbagliato?»: a fine partita il Dojo rigioca le tue decisioni e ti dice dove potevi fare meglio
 async function analisiDojo() {
   const pannello = $("pannello-maestro");
-  for (const altro of ["pannello-giudice", "pannello-registro"]) $(altro).hidden = true;
+  $("pannello-registro").hidden = true;
   pannello.hidden = false;
   $("situazione-maestro").textContent = "Il Maestro sta rigiocando le tue decisioni… (qualche secondo, sull'iPad anche un minuto)";
   $("opzioni-maestro").replaceChildren();
@@ -740,7 +727,7 @@ async function analisiDojo() {
 $("maestro").onclick = async () => {
   if (!partita || inAttesa) return;
   const pannello = $("pannello-maestro");
-  for (const altro of ["pannello-giudice", "pannello-registro"]) $(altro).hidden = true;
+  $("pannello-registro").hidden = true;
   pannello.hidden = false;
   $("situazione-maestro").textContent = "Sto provando le mosse possibili…";
   $("opzioni-maestro").replaceChildren();

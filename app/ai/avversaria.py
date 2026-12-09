@@ -277,8 +277,9 @@ def decidi_mulligan(partita: Partita, nome: str) -> None:
     if not stato.tenuta:
         terre = sum(c.is_terra for c in mano)
         # Mox, Sol Ring e Fellwar Stone contano come fonti (mtg.wiki, Mulligan), ma serve almeno una terra vera
-        fonti = terre + sum(1 for c in mano if not c.is_terra and "Artifact" in c.tipo
-                            and (mana.mana_prodotto(c) or mana.da_terre_avversarie(c)))
+        fonti = terre + sum(1 for c in mano if not c.is_terra and (
+            ("Artifact" in c.tipo and (mana.mana_prodotto(c) or mana.da_terre_avversarie(c)))
+            or (c.is_creatura and mana.mana_prodotto(c) and mana.valore(c.costo) <= 1)))  # Birds of Paradise
         if (terre >= 1 and 2 <= fonti and terre <= parametri.P["mulligan_terre_max"] and not senza_colori(mano)) \
                 or stato.fatti >= 2:
             mulligan.tieni(partita, nome)
@@ -476,6 +477,8 @@ def scegli_attaccanti(partita: Partita, nome: str) -> list[Carta]:
     in_vantaggio = _turni_per_uccidere(avversario.vita, mia_forza) <= _turni_per_uccidere(g.vita, sua_forza)
     scelti = []
     for a in tutti:
+        if a.forza_attuale <= 0:
+            continue  # Birds of Paradise e simili: attaccare non fa danni e le tappa (niente mana dopo)
         possibili = [b for b in difensori if combattimento.puo_bloccare_contro(partita, avversario.nome, b, a) is None]
         possibili += [b for b in nascosti if not a.ha("flying") and not a.protetta_da(b)]
         uccidono = [b for b in possibili if b.forza_attuale >= a.costituzione_attuale - a.danni and not a.protetta_da(b)]

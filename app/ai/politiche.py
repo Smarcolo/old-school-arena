@@ -360,8 +360,10 @@ def spazza(p: Partita, nome: str, carta: Carta):
         vita = p.giocatore(nome).vita
         if loro and sue > mie and (vita <= parametri.P["wrath_vita_urgente"] or sue >= vita):
             return [], 0
-    if carta.nome == "Armageddon" and mie >= 5 and sue == 0:
-        return [], 0
+    if carta.nome == "Armageddon" and mie >= parametri.P["armageddon_forza"]:
+        margine = parametri.P["armageddon_margine"]
+        if (sue == 0) if margine is None else (sue <= mie - margine):
+            return [], 0
     if carta.nome == "Armageddon" and armageddon_prigione(p, nome):
         return [], 0
     return None

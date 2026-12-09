@@ -41,5 +41,9 @@ P = {
     # con 4 lo studio di Dreams of the Sea perdeva qualche partita (tempo perso)
     "lotus_costo_min": 0,
     # Armageddon «da prigione»: mana minimo dagli artefatti (Mox, Sol Ring, Fellwar) per lanciarlo senza creature
-    "armageddon_artefatti": 3,  # banco 2026-11-24: 51,5% su 8000 partite contro False
+    "armageddon_artefatti": 3,
+    # Armageddon con le creature (Erhnamgeddon): forza minima in campo, e di quanto deve superare quella
+    # dell'avversario (None = l'avversario senza creature)
+    "armageddon_forza": 5,
+    "armageddon_margine": None,  # banco 2026-11-24: 51,5% su 8000 partite contro False
 }

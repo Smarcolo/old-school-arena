@@ -21,7 +21,6 @@
   </span>
   <button id="nuova">Nuovo incontro</button>
   <button id="apri-registro" type="button" class="secondario">Registro</button>
-  <button id="apri-giudice" type="button" class="secondario">Giudice</button>
   <button id="maestro" type="button" class="secondario" title="Il Maestro Miyagi: le mosse possibili provate, cosa succede dopo, i tuoi errori">🥋 Dojo</button>
   <span class="salvati" id="riquadro-salvati" hidden>
     <select id="salvati" aria-label="Partite e tornei salvati"></select>
@@ -43,14 +42,7 @@
   <section class="giocatore" id="tu"></section>
   <section class="mano" id="mano"></section>
 </main>
-<!-- Giudice e registro: si aprono solo quando servono -->
-<aside id="pannello-giudice" class="pannello-laterale" hidden>
-  <div class="testata"><h2>Giudice</h2><button type="button" class="chiudi" data-chiudi="pannello-giudice">✕</button></div>
-  <form id="giudice">
-    <input id="domanda" autocomplete="off" placeholder="Es. il banding funziona con travolgere?">
-  </form>
-  <p id="risposta-giudice"></p>
-</aside>
+<!-- Registro e Maestro: si aprono solo quando servono -->
 <aside id="pannello-maestro" class="pannello-laterale" hidden>
   <div class="testata"><h2>🥋 Maestro Miyagi</h2><button type="button" class="chiudi" data-chiudi="pannello-maestro">✕</button></div>
   <p id="situazione-maestro" class="dettaglio"></p>

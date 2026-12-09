@@ -363,6 +363,15 @@ def consiglio_del_maestro(id_partita: str) -> dict:
     return maestro.consiglio(_incontro(id_partita).partita, UMANO)
 
 
+@app.get("/api/partite/{id_partita}/allenatore")
+def allenatore(id_partita: str) -> dict:
+    """L'allenatore: prova le mosse possibili due turni avanti e dice per ognuna come va a finire, cosa risponde di
+    solito l'avversaria e la lezione studiata (app/ai/maestro.py). Non cambia la partita."""
+    from app.ai import maestro
+    inc = _incontro(id_partita)
+    return maestro.allenatore(inc.partita, UMANO, dict(inc.viste.get(AI, {})))
+
+
 # «Annulla»: lo stato dell'incontro prima di ognuna delle ultime mosse dell'umano (in memoria, non nei salvataggi)
 MOSSE_ANNULLABILI = 15
 storia: dict[str, list[bytes]] = {}

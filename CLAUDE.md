@@ -159,6 +159,12 @@ contro un'avversaria AI, con un giudice che risponde sulle regole e comandi scri
   2026.11.14-5 (commit ac94de0): 52,1% su 4000 partite. Le ultime varianti provate sono tutte alla pari.
 - Maestro (`ai/maestro.py`, `/api/partite/{id}/maestro`, pulsante «🥋 Maestro» nel tavolo): gioca una mossa per l'umano
   su una copia (carte nascoste rimescolate, seme proprio: non tocca `partita.rng`) e la spiega con le regole dell'AI.
+  Allenatore (`maestro.allenatore`, `/api/partite/{id}/allenatore`, pannello «🥋 L'allenatore»): prova ogni mossa
+  possibile (attacchi, blocchi, magie, abilità, passa; una per descrizione) su `PROVE_ALLENATORE` copie
+  `TURNI_ALLENATORE` turni avanti (max 4 s), punteggio = valuta + pericolo dei permanenti rimasti (`_valore`), e per
+  ognuna dice vita tra 3 turni, vittorie/sconfitte nelle prove, cosa gioca l'avversaria, la lezione studiata
+  (`LEZIONI` per carta), le carte che l'avversaria ha mostrato nelle partite precedenti (`Incontro.viste`) e il
+  comando per il pulsante «Fai questa mossa».
 - Studio di un mazzo (`strumenti/banco/studio.py mazzo.txt N`, rivedi.py, mani.py, debug.py): fa giocare il mazzo
   contro i mazzi del banco e lo confronta con la versione vecchia (VECCHIA=1). Sul mazzo Millstone Dreams di prova ha
   trovato: mulligan che ignorava Mox/Sol Ring/Fellwar (ora contano come fonti, serve una terra), Fellwar Stone non

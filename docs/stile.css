@@ -352,3 +352,11 @@ main.editor, main.torneo { display: grid; align-items: start; gap: 1rem; padding
 @media (prefers-reduced-motion: reduce) { .coriandoli { display: none; } .trofeo, .titolo-campione { animation: none; } }
 #altro-torneo[hidden] { display: none; }
 #sezione-ipad[hidden], #chiave-ipad[hidden] { display: none; }
+
+/* L'allenatore */
+#opzioni-maestro { padding-left: 1.2rem; display: flex; flex-direction: column; gap: .6rem; }
+.opzione-maestro { line-height: 1.35; }
+.opzione-maestro.migliore strong { color: var(--accento); }
+.opzione-maestro .punteggio { opacity: .8; font-variant-numeric: tabular-nums; }
+.opzione-maestro .lezione { opacity: .85; font-style: italic; margin-top: .2rem; }
+.opzione-maestro button { margin-top: .3rem; }

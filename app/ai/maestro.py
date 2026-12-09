@@ -99,3 +99,225 @@ def consiglio(partita: Partita, umano: str) -> dict:
     else:
         mossa = "; ".join(dict.fromkeys(e.descrizione for e in eventi))
     return {"mossa": mossa, "perche": _perche(partita, umano, eventi, passa)}
+
+
+# --- L'allenatore: prova le mosse possibili e racconta cosa succede dopo -----------------------------------
+
+import time
+from collections import Counter
+
+PROVE_ALLENATORE = 12
+TURNI_ALLENATORE = 3  # un turno più della previsione dell'avversaria: le mosse di controllo rendono dopo
+LIMITE_ALLENATORE = 4.0  # secondi (sull'iPad il Python è più lento: si decide con le prove già fatte)
+
+# Le lezioni studiate (report dei tornei, wiki, giocate di Marco, banco): per carta
+LEZIONI = {
+    "Lightning Bolt": "In faccia solo se i danni che lanci adesso bastano a chiudere; altrimenti sulla minaccia (Mondiale 2022).",
+    "Counterspell": "La contromagia è per la carta decisiva: non per un Bolt a vita piena né per le carte piccole (n00bcon 13).",
+    "Mana Drain": "Come Counterspell; e il mana che dà arriva nella tua prossima fase principale: pensa già a come spenderlo.",
+    "Balance": "Balance quando fa perdere all'avversario più terre, carte e creature di te; con Strip Mine sulla tua terra prima, contro The Deck (giocata di Marco).",
+    "Strip Mine": "Sulla terra che conta: Maze of Ith se hai creature, Library se ha la mano piena, l'ultima fonte di un colore.",
+    "Millstone": "Alla fine del turno avversario; con Field of Dreams anche nel mantenimento, prima della pescata.",
+    "Field of Dreams": "Vedi le cime: macina la carta buona dell'avversario o la tua inutile; se lui è senza mana, macina le sue terre.",
+    "Moat": "Ferma Zoo, Robots e le Mishra's Factory mentre Millstone lavora; le tue Serra volano sopra.",
+    "Mishra's Factory": "Non attaccare contro una Factory pronta a bloccare, salvo avere Swords o Disenchant; contro di lei Wrath non serve.",
+    "Swords to Plowshares": "Prima su chi ruba carte o porta un'aura; contro un danno letale in pila anche sulla tua creatura, per la vita.",
+    "Wrath of God": "Quando l'avversario ha più forza in campo; se sei in pericolo non aspettare il momento perfetto.",
+    "Mirror Universe": "O lo uccidi in un colpo o rompi prima lo specchio: non portarlo a poca vita a piccoli passi.",
+    "Maze of Ith": "Dopo i blocchi, sull'attaccante più forte o su quello che ucciderebbe il tuo bloccante.",
+    "Black Lotus": "Mana per la carta che conta; il mana che avanza resta in riserva fino alla fine della fase.",
+    "Chaos Orb": "Sul permanente più pericoloso (Sylvan Library, Moat, creature grosse); in risposta al suo Orb, sul suo.",
+    "Mind Twist": "Grosso e quando l'avversario è tappato; subito dopo un suo Timetwister o Wheel of Fortune.",
+    "Library of Alexandria": "Se ti picchiano non inseguirla: gioca le carte.",
+    "Serra Angel": "È la carta che chiude con Dreams of the Sea: proteggila con Counterspell.",
+    "Sindbad": "Con Field of Dreams solo se in cima c'è una terra o una carta inutile.",
+    "Armageddon": "Da prigione con tanti Mox e Sol Ring: dopo giochi tu, lui no.",
+    "Disenchant": "Contro The Deck anche sui Mox: togliergli il mana conta.",
+}
+
+
+def _testo_bersaglio(rif: str, umano: str) -> str:
+    tipo, _, valore = rif.partition(":")
+    if tipo == "giocatore":
+        return "me" if valore == umano else "avversaria"
+    return valore
+
+
+def _comando(partita: Partita, umano: str, opzione: tuple) -> str | None:
+    """Il comando da scrivere (o da far partire col pulsante) per fare questa mossa."""
+    tipo = opzione[0]
+    if tipo == "passa":
+        return "passa"
+    if tipo == "lancia":
+        _, id_carta, bersagli, x = opzione
+        carta = next((c for c in partita.giocatore(umano)[Zona.MANO] if c.id == id_carta), None)
+        if carta is None:
+            return None
+        testo = f"gioca {carta.nome}" + (f" x={x}" if "X" in carta.costo else "")
+        return testo + (" su " + " e ".join(_testo_bersaglio(b, umano) for b in bersagli) if bersagli else "")
+    if tipo == "attiva":
+        _, id_carta, indice, bersagli = opzione
+        return f"attiva {id_carta} {indice + 1}" + (" su " + " e ".join(_testo_bersaglio(b, umano) for b in bersagli) if bersagli else "")
+    if tipo == "attacca":
+        return "attacca con " + ", ".join(opzione[1]) if opzione[1] else "non attacco"
+    if tipo == "blocca":
+        return "blocca " + "; ".join(f"{a} con {b}" for b, a in opzione[1]) if opzione[1] else "nessun blocco"
+    return None
+
+
+def _descrizione(partita: Partita, umano: str, opzione: tuple) -> str:
+    def nome(id_carta):
+        t = partita.trova_in_campo(id_carta)
+        return t[1].nome if t else next((c.nome for c in partita.giocatore(umano)[Zona.MANO] if c.id == id_carta), "?")
+    def bersagli(rif):
+        out = []
+        for b in rif:
+            tipo, _, v = b.partition(":")
+            out.append("te stesso" if tipo == "giocatore" and v == umano else "l'avversaria" if tipo == "giocatore"
+                       else (next((o.carta.nome for o in partita.pila if o.id == v), "magia in pila") if tipo == "pila" else nome(v)))
+        return " su " + " e ".join(out) if out else ""
+    tipo = opzione[0]
+    if tipo == "passa":
+        return "Passa (non fare niente adesso)"
+    if tipo == "lancia":
+        _, id_carta, rif, x = opzione
+        carta = next((c for c in partita.giocatore(umano)[Zona.MANO] if c.id == id_carta), None)
+        con_x = f" con X={x}" if carta is not None and "X" in carta.costo else ""
+        return f"Lancia {nome(id_carta)}{con_x}" + bersagli(rif)
+    if tipo == "attiva":
+        return f"Usa {nome(opzione[1])}" + bersagli(opzione[3])
+    if tipo == "attacca":
+        return "Attacca con " + ", ".join(nome(i) for i in opzione[1]) if opzione[1] else "Non attaccare"
+    if tipo == "blocca":
+        return "; ".join(f"{nome(b)} blocca {nome(a)}" for b, a in opzione[1]) if opzione[1] else "Non bloccare"
+    return str(opzione)
+
+
+def _opzioni(partita: Partita, umano: str) -> list[tuple]:
+    """Le mosse da provare adesso: attacchi, blocchi, oppure magie e abilità (più «passa»)."""
+    if combattimento.deve_dichiarare_attaccanti(partita, umano):
+        tutti = combattimento.possibili_attaccanti(partita, umano)
+        regole = avversaria.scegli_attaccanti(partita, umano)
+        gruppi = [tuple(c.id for c in regole), tuple(c.id for c in tutti), ()]
+        gruppi += [(c.id,) for c in tutti if len(tutti) > 1][:3]
+        return [("attacca", g) for g in dict.fromkeys(gruppi)]
+    if combattimento.deve_dichiarare_bloccanti(partita, umano):
+        regole = avversaria.scegli_bloccanti(partita, umano)
+        return [("blocca", g) for g in dict.fromkeys([tuple((b.id, a.id) for b, a in regole), ()])]
+    giocate = [g for g in avversaria.giocate_possibili(partita, umano) if g != avversaria.REGOLE]
+    return giocate
+
+
+def _applica(copia: Partita, umano: str, opzione: tuple) -> None:
+    if opzione[0] == "attacca":
+        attaccanti = [t[1] for i in opzione[1] if (t := copia.trova_in_campo(i))]
+        combattimento.dichiara_attaccanti(copia, umano, attaccanti, avversaria.scegli_bande(attaccanti))
+    elif opzione[0] == "blocca":
+        coppie = [(tb[1], ta[1]) for b, a in opzione[1] if (tb := copia.trova_in_campo(b)) and (ta := copia.trova_in_campo(a))]
+        combattimento.dichiara_bloccanti(copia, umano, coppie)
+    else:
+        avversaria._esegui(copia, umano, opzione)
+
+
+def _valore(c: Partita, umano: str) -> float:
+    """La valutazione dell'avversaria (vita, creature, carte, terre) più quanto sono pericolosi i permanenti rimasti
+    in campo: togliere Sol Ring o Jayemdae Tome non vale come togliere un Mox."""
+    v = previsione.valuta(c, umano)
+    if c.vincitore:
+        return v
+    def peso(chi):
+        return sum(politiche.pericolo(x) for x in c.giocatore(chi)[Zona.CAMPO] if not x.is_creatura)
+    return max(-1.0, min(1.0, v + 0.01 * (peso(umano) - peso(c.avversario_di(umano).nome))))
+
+
+def allenatore(partita: Partita, umano: str, viste_prima: dict | None = None) -> dict:
+    """Prova ogni mossa possibile su copie della partita, due turni avanti (carte nascoste dell'avversaria
+    rimescolate: mani possibili, non quella vera), e per ognuna dice come va a finire di solito e cosa risponde
+    l'avversaria. Non cambia la partita vera né il suo generatore casuale."""
+    if partita.vincitore:
+        return {"situazione": "La partita è finita.", "opzioni": []}
+    if mulligan.in_corso(partita) or (partita.scelta and partita.scelta.giocatore == umano):
+        c = consiglio(partita, umano)
+        return {"situazione": "Scelta da fare.", "opzioni": [{"mossa": c["mossa"], "perche": c["perche"], "punteggio": None,
+                                                                 "esito": "", "risposte": [], "lezione": "", "comando": None}]}
+    puo = (combattimento.deve_dichiarare_attaccanti(partita, umano) or combattimento.deve_dichiarare_bloccanti(partita, umano)
+           or partita.giocatore_con_priorita.nome == umano)
+    if not puo:
+        return {"situazione": "Adesso tocca all'avversaria.", "opzioni": []}
+    avv = partita.avversario_di(umano).nome
+    # una mossa per descrizione (due Disenchant in mano sullo stesso bersaglio sono la stessa mossa)
+    viste_d, opzioni = set(), []
+    for o in _opzioni(partita, umano):
+        d = _descrizione(partita, umano, o)
+        if d not in viste_d:
+            viste_d.add(d); opzioni.append(o)
+    opzioni = opzioni[:10]
+    if not opzioni:
+        return {"situazione": "Non c'è niente da fare: passa.", "opzioni": []}
+    semi = [partita.turno * 7919 + len(partita.registro.eventi) * 31 + i for i in range(PROVE_ALLENATORE)]
+    fino = partita.turno + TURNI_ALLENATORE
+    dati = {i: {"valori": [], "mia": [], "sua": [], "risposte": Counter(), "vinte": 0, "perse": 0, "turni": 0}
+            for i in range(len(opzioni))}
+    inizio, prove = time.monotonic(), 0
+    vecchio, previsione._in_corso = previsione._in_corso, True
+    try:
+        for seme in semi:
+            if prove >= 2 and time.monotonic() - inizio > LIMITE_ALLENATORE:
+                break
+            prove += 1
+            for i, opzione in enumerate(opzioni):
+                c = previsione._copia(partita, umano, seme)
+                c.registro = RegistroEventi()
+                try:
+                    _applica(c, umano, opzione)
+                    previsione._gioca_avanti(c, fino)
+                except Exception:
+                    continue
+                d = dati[i]
+                d["valori"].append(_valore(c, umano))
+                d["mia"].append(c.giocatore(umano).vita)
+                d["sua"].append(c.giocatore(avv).vita)
+                d["vinte"] += c.vincitore == umano
+                d["turni"] += c.turno if c.vincitore == umano else 0
+                d["perse"] += c.vincitore == avv
+                lanciate = {e.descrizione.split(" lancia ", 1)[1].split(" su ")[0].split(" (X")[0]
+                            for e in c.registro.eventi if e.giocatore == avv and " lancia " in e.descrizione}
+                d["risposte"].update(lanciate)
+    finally:
+        previsione._in_corso = vecchio
+    risultati = []
+    for i, opzione in enumerate(opzioni):
+        d = dati[i]
+        if not d["valori"]:
+            continue
+        n = len(d["valori"])
+        media = sum(d["valori"]) / n
+        esito = (f"Tra {TURNI_ALLENATORE} turni, di solito: tu a {round(sum(d['mia']) / n)} vita, l'avversaria a {round(sum(d['sua']) / n)}.")
+        if d["vinte"]:
+            esito += f" Vinci in {d['vinte']} prove su {n}."
+        if d["perse"]:
+            esito += f" Perdi in {d['perse']} prove su {n}."
+        risposte = [f"{nome} ({100 * k // n}%)" for nome, k in d["risposte"].most_common(3)]
+        carta = None
+        if opzione[0] in ("lancia", "attiva"):
+            t = partita.trova_in_campo(opzione[1])
+            carta = t[1].nome if t else next((c.nome for c in partita.giocatore(umano)[Zona.MANO] if c.id == opzione[1]), None)
+        lezione = LEZIONI.get(carta, "")
+        if not lezione and opzione[0] == "attacca" and any(c.nome == "Mishra's Factory" for c in partita.giocatore(avv)[Zona.CAMPO]):
+            lezione = LEZIONI["Mishra's Factory"]
+        # a parità: chi vince più spesso, prima, e meglio fare qualcosa che passare (nelle prove, dopo un passaggio
+        # le regole giocano comunque la mossa al posto tuo)
+        velocita = -(d["turni"] / d["vinte"]) if d["vinte"] else -99
+        risultati.append({"mossa": _descrizione(partita, umano, opzione), "comando": _comando(partita, umano, opzione),
+                          "punteggio": round(50 + 50 * media), "esito": esito,
+                          "risposte": risposte, "lezione": lezione,
+                          "_ordine": (round(50 + 50 * media), d["vinte"], velocita, opzione[0] != "passa")})
+    risultati.sort(key=lambda r: r.pop("_ordine"), reverse=True)
+    regola = consiglio(partita, umano)
+    situazione = (f"Ho provato {len(risultati)} mosse, {prove} partite immaginate ciascuna, {TURNI_ALLENATORE} turni avanti"
+                  " (le carte che non vedi sono mescolate: mani possibili, non quella vera).")
+    if viste_prima:
+        situazione += " Nelle partite precedenti l'avversaria ha mostrato: " + ", ".join(
+            f"{n}" + (f" ×{k}" if k > 1 else "") for n, k in Counter(viste_prima).most_common(6)) + "."
+    return {"situazione": situazione, "opzioni": risultati[:5],
+            "regola": {"mossa": regola["mossa"], "perche": regola["perche"]}}

@@ -702,7 +702,7 @@ $("giudice").onsubmit = async (e) => {
 
 // Giudice e registro in pannelli che si aprono solo quando servono
 function apriPannello(id) {
-  for (const altro of ["pannello-giudice", "pannello-registro"]) if (altro !== id) $(altro).hidden = true;
+  for (const altro of ["pannello-giudice", "pannello-registro", "pannello-maestro"]) if (altro !== id) $(altro).hidden = true;
   $(id).hidden = !$(id).hidden;
   if (id === "pannello-giudice" && !$(id).hidden) $("domanda").focus();
 }
@@ -710,11 +710,29 @@ $("apri-giudice").onclick = () => apriPannello("pannello-giudice");
 // «Maestro»: cosa farebbe l'avversaria (con le sue regole da esperta) al posto tuo, con il tuo mazzo, e perché
 $("maestro").onclick = async () => {
   if (!partita || inAttesa) return;
+  const pannello = $("pannello-maestro");
+  for (const altro of ["pannello-giudice", "pannello-registro"]) $(altro).hidden = true;
+  pannello.hidden = false;
+  $("situazione-maestro").textContent = "Sto provando le mosse possibili…";
+  $("opzioni-maestro").replaceChildren();
   try {
-    const r = await api(`/api/partite/${partita.id}/maestro`);
-    avvisa(`🥋 Il Maestro: ${r.mossa}${r.perche ? " — Perché: " + r.perche : ""}`);
+    const r = await api(`/api/partite/${partita.id}/allenatore`);
+    $("situazione-maestro").textContent = r.situazione
+      + (r.regola && r.regola.perche ? ` La regola dell'esperta: ${r.regola.mossa} — ${r.regola.perche}` : "");
+    $("opzioni-maestro").replaceChildren(...r.opzioni.map((o, i) => {
+      const voce = el("li", { className: "opzione-maestro" + (i === 0 ? " migliore" : "") });
+      voce.append(el("strong", { textContent: (i === 0 ? "★ " : "") + o.mossa }));
+      if (o.punteggio != null) voce.append(el("span", { className: "punteggio", textContent: ` ${o.punteggio}/100` }));
+      if (o.esito) voce.append(el("div", { textContent: o.esito }));
+      if (o.risposte && o.risposte.length) voce.append(el("div", { textContent: "Nei turni dopo, l'avversaria gioca spesso: " + o.risposte.join(", ") }));
+      if (o.perche) voce.append(el("div", { textContent: o.perche }));
+      if (o.comando === "passa") voce.append(el("div", { className: "lezione", textContent: "«Passa» vuol dire rimandare: nelle prove la mossa giusta si fa comunque più tardi, quindi un punteggio vicino al migliore è normale." }));
+      if (o.lezione) voce.append(el("div", { className: "lezione", textContent: "📜 " + o.lezione }));
+      if (o.comando) voce.append(bottone("Fai questa mossa", () => { pannello.hidden = true; invia(o.comando); }));
+      return voce;
+    }));
   } catch (e) {
-    avvisa(`Il Maestro non risponde: ${e.message}`);
+    $("situazione-maestro").textContent = `L'allenatore non risponde: ${e.message}`;
   }
 };
 $("apri-registro").onclick = () => apriPannello("pannello-registro");

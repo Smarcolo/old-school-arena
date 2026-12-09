@@ -30,3 +30,42 @@ def test_il_maestro_nel_turno_avversario():
                        "AI": [terra("Island", "U") for _ in range(30)]}, seed=5)
     p.attivo = p.priorita = 1
     assert maestro.consiglio(p, "Tu")["mossa"] == "Adesso tocca all'avversaria."
+
+
+def test_l_allenatore_prova_le_mosse_e_mette_prima_il_bolt_letale():
+    p = nuova_partita({"Tu": [terra("Mountain", "R") for _ in range(30)],
+                       "AI": [terra("Island", "U") for _ in range(30)]}, seed=5)
+    p.turno = 5
+    tu = p.giocatore("Tu")
+    tu[Zona.CAMPO][:] = [terra("Mountain", "R")]
+    tu[Zona.MANO][:] = [Carta("Lightning Bolt", "Instant", "{R}", None, None, "Lightning Bolt deals 3 damage to any target.")]
+    tu.terre_giocate_nel_turno = 1
+    p.giocatore("AI").vita = 3
+    prima = pickle.dumps(p)
+    r = maestro.allenatore(p, "Tu", {"Counterspell": 2})
+    assert pickle.dumps(p) == prima  # la partita vera (e il suo caso) non cambiano
+    migliore = r["opzioni"][0]
+    assert "Lightning Bolt" in migliore["mossa"] and migliore["comando"] == "gioca Lightning Bolt su avversaria"
+    assert "Vinci" in migliore["esito"] and migliore["lezione"]
+    assert "Counterspell" in r["situazione"]  # lo storico delle partite precedenti
+    from app.regia import esegui_comando
+    esegui_comando(p, "Tu", "AI", migliore["comando"])  # il pulsante «Fai questa mossa» funziona
+    assert p.vincitore == "Tu"
+
+
+def test_l_allenatore_negli_attacchi():
+    p = nuova_partita({"Tu": [terra("Forest", "G") for _ in range(30)],
+                       "AI": [terra("Island", "U") for _ in range(30)]}, seed=5)
+    p.turno = 5
+    tu = p.giocatore("Tu")
+    orso = Carta("Grizzly Bears", "Creature — Bear", "{1}{G}", 2, 2)
+    orso.entrata_nel_turno = 1
+    tu[Zona.CAMPO][:] = [orso]
+    from app.engine import azioni, combattimento
+    azioni.passa_priorita(p, "Tu")  # dalla fase principale al combattimento: tocca dichiarare gli attaccanti
+    azioni.passa_priorita(p, "AI")
+    assert combattimento.deve_dichiarare_attaccanti(p, "Tu")
+    r = maestro.allenatore(p, "Tu")
+    mosse = [o["mossa"] for o in r["opzioni"]]
+    assert any("Attacca con Grizzly Bears" in m for m in mosse) and "Non attaccare" in mosse
+    assert r["opzioni"][0]["comando"] in ("attacca con " + orso.id, "non attacco")

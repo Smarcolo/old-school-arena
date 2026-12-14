@@ -4,10 +4,12 @@ Marco gioca di solito. Sta in data/dojo.json, insieme agli altri dati: non si pe
 - Dopo ogni partita il Maestro rigioca le decisioni di Marco (maestro.analizza_partita) e qui si salva il risultato.
 - Gli errori si contano per «chiave» (la carta giocata, oppure attacco/blocco/passa): quelli che tornano più volte il
   Maestro li ricorda quando lo chiami.
+- Dalle stesse analisi Maestro e avversaria imparano insieme (app/ai/esperienza.py, chiave «esperienza»).
 - Le carte giocate da Marco partita dopo partita le usa anche l'avversaria (avversaria._viste): se Marco gioca spesso
   Wrath of God o Counterspell, lei se lo aspetta anche quando non le ha ancora viste in questa partita.
 """
 import json
+import threading
 import time
 from collections import Counter
 
@@ -36,9 +38,14 @@ def carica() -> dict:
     return _cache
 
 
+blocco = threading.RLock()  # il Maestro può studiare una partita finita mentre se ne gioca un'altra
+
+
 def _scrivi() -> None:
+    with blocco:
+        testo = json.dumps(carica(), ensure_ascii=False, indent=1)
     _file().parent.mkdir(parents=True, exist_ok=True)
-    _file().write_text(json.dumps(carica(), ensure_ascii=False, indent=1), encoding="utf-8")
+    _file().write_text(testo, encoding="utf-8")
 
 
 def dimentica_cache() -> None:
@@ -93,4 +100,10 @@ def riassunto() -> dict:
         "errori_per_partita_ultime_10": round(sum(len(p["errori"]) for p in ultime) / len(ultime), 1) if ultime else None,
         "errori_per_partita_prime_10": round(sum(len(p["errori"]) for p in partite[:10]) / min(10, len(partite)), 1) if partite else None,
         "carte_di_marco": Counter(d["carte_di_marco"]).most_common(12),
+        "imparate": _imparate(),
     }
+
+
+def _imparate() -> dict:
+    from app.ai import esperienza
+    return esperienza.imparate()

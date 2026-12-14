@@ -4,7 +4,7 @@ Gioca una sola mossa per l'umano su una copia della partita (le carte che l'uman
 rimescolate come nella previsione, quindi il Maestro non bara), legge dal registro cosa è successo e la spiega con
 le regole da esperta che l'avversaria ha imparato (report dei tornei, wiki, giocate di Marco).
 """
-from app.ai import avversaria, politiche, previsione
+from app.ai import esperienza, avversaria, politiche, previsione
 from app.engine import combattimento, mulligan
 from app.engine.eventi import RegistroEventi
 from app.engine.stato import Fase, Partita
@@ -329,8 +329,7 @@ def _punteggia(partita: Partita, umano: str, opzioni: list[tuple], prove_max: in
     dati = {i: {"valori": [], "mia": [], "sua": [], "risposte": Counter(), "vinte": 0, "perse": 0, "turni": 0}
             for i in range(len(opzioni))}
     inizio, prove = time.monotonic(), 0
-    vecchio, previsione._in_corso = previsione._in_corso, True
-    try:
+    with previsione.spenta():
         for seme in semi:
             if prove >= 2 and time.monotonic() - inizio > limite:
                 break
@@ -352,8 +351,6 @@ def _punteggia(partita: Partita, umano: str, opzioni: list[tuple], prove_max: in
                 d["perse"] += c.vincitore == avv
                 d["risposte"].update({e.descrizione.split(" lancia ", 1)[1].split(" su ")[0].split(" (X")[0]
                                       for e in c.registro.eventi if e.giocatore == avv and " lancia " in e.descrizione})
-    finally:
-        previsione._in_corso = vecchio
     return dati, prove
 
 
@@ -413,10 +410,13 @@ def allenatore(partita: Partita, umano: str, viste_prima: dict | None = None) ->
         # a parità: chi vince più spesso, prima, e meglio fare qualcosa che passare (nelle prove, dopo un passaggio
         # le regole giocano comunque la mossa al posto tuo)
         velocita = -(d["turni"] / d["vinte"]) if d["vinte"] else -99
+        # la stessa esperienza dell'avversaria: le partite con Marco spostano i casi incerti
+        con_esperienza = round(50 + 50 * (media + esperienza.spinta(partita, umano, opzione)))
         risultati.append({"mossa": _descrizione(partita, umano, opzione), "comando": _comando(partita, umano, opzione),
-                          "punteggio": round(50 + 50 * media), "esito": esito, "risposte": risposte, "lezione": lezione,
+                          "punteggio": con_esperienza, "esito": esito, "risposte": risposte, "lezione": lezione,
                           "ricordo": _ricordo(_chiave(partita, umano, opzione)),
-                          "_ordine": (round(50 + 50 * media), d["vinte"], velocita, opzione[0] != "passa")})
+                          "esperienza": esperienza.nota(partita, umano, opzione),
+                          "_ordine": (con_esperienza, d["vinte"], velocita, opzione[0] != "passa")})
     risultati.sort(key=lambda r: r.pop("_ordine"), reverse=True)
     regola = consiglio(partita, umano)
     situazione = (f"Ho provato {len(risultati)} mosse, {prove} partite immaginate ciascuna, {TURNI_ALLENATORE} turni avanti"
@@ -443,7 +443,7 @@ def _testo_comando(partita: Partita, umano: str, testo: str) -> str:
     return testo
 
 
-def analizza_partita(diario: list, umano: str, limite_totale: float = 90.0) -> dict:
+def analizza_partita(diario: list, umano: str, limite_totale: float = 90.0, impara: bool = False) -> dict:
     """diario: [(partita prima della mossa, comando scritto)]. Per ogni decisione con più possibilità rigioca la tua
     mossa e le alternative; dove una alternativa rende chiaramente di più (SOGLIA_ERRORE) è un errore, con la mossa
     migliore e la lezione. Si ferma dopo `limite_totale` secondi (analizza le decisioni più importanti per prime)."""
@@ -465,6 +465,8 @@ def analizza_partita(diario: list, umano: str, limite_totale: float = 90.0) -> d
         mio = punteggi.get(len(tutte) - 1)
         if mio is None or not punteggi:
             continue
+        if impara:  # l'esperienza comune di Maestro e avversaria (app/ai/esperienza.py)
+            esperienza.impara(partita, umano, opzioni, {i: v for i, v in punteggi.items() if i < len(opzioni)})
         def ordine(i):  # come l'allenatore: a parità chi vince più spesso e prima, e meglio agire che passare
             d = dati[i]
             return (round(punteggi[i]), d["vinte"], -(d["turni"] / d["vinte"]) if d["vinte"] else -99, tutte[i][0] != "passa")

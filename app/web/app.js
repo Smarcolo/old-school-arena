@@ -948,6 +948,7 @@ $("maestro").onclick = async () => {
       if (o.comando === "passa") voce.append(el("div", { className: "lezione", textContent: "«Passa» vuol dire rimandare: nelle prove la mossa giusta si fa comunque più tardi, quindi un punteggio vicino al migliore è normale." }));
       if (o.lezione) voce.append(el("div", { className: "lezione", textContent: "📜 " + o.lezione }));
       if (o.ricordo) voce.append(el("div", { className: "lezione ricordo", textContent: o.ricordo }));
+      if (o.esperienza) voce.append(el("div", { className: "lezione ricordo", textContent: o.esperienza }));
       if (o.comando) voce.append(bottone("Fai questa mossa", () => { pannello.hidden = true; invia(o.comando); }));
       return voce;
     }));

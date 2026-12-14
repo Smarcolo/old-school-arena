@@ -350,6 +350,7 @@ DECISIONI = ("gioca", "attiva", "attacca", "blocca", "nessun blocco", "non blocc
 MAX_DECISIONI = 150
 diario: dict[tuple[str, int], list[tuple[bytes, str]]] = {}
 analisi_fatte: dict[tuple[str, int], dict] = {}
+STUDIO_AUTOMATICO = True  # a fine partita il Maestro studia da solo (spento nei test)
 carte_registrate: set[tuple[str, int]] = set()
 
 
@@ -389,6 +390,8 @@ def comando(id_partita: str, richiesta: RichiestaComando) -> dict:
     if pickle.dumps(inc) != prima:  # le mosse non valide o le domande («mano», «giudice») non si annullano
         storia.setdefault(inc.id, []).append(prima)
         del storia[inc.id][:-MOSSE_ANNULLABILI]
+    if inc.partita and inc.partita.vincitore and STUDIO_AUTOMATICO:
+        _studia_da_sola(inc, numero)
     if inc.vincitore:
         storia.pop(inc.id, None)  # incontro finito (e magari torneo avanzato): non si torna indietro
         if inc.torneo in tornei:
@@ -412,21 +415,58 @@ def analisi_partita(id_partita: str) -> dict:
     from app.ai import maestro
     inc = _incontro(id_partita)
     chiave = (inc.id, inc.numero)
+    in_studio = analisi_in_corso.get(chiave)
+    if in_studio:  # la sta già studiando da sola (fine partita): si aspetta quella
+        in_studio.join()
     if chiave in analisi_fatte:
         return analisi_fatte[chiave]
+    return _analizza(inc, inc.numero)
+
+
+def _analizza(inc: Incontro, numero: int) -> dict:
+    from app import dojo
+    from app.ai import maestro
+    chiave = (inc.id, numero)
     voci = [(pickle.loads(p), testo) for p, testo in diario.get(chiave, [])]
     if not voci:
         return {"decisioni": 0, "errori": [], "messaggio": "Non ho decisioni da analizzare per questa partita."}
-    risultato = maestro.analizza_partita(voci, UMANO)
-    p = inc.partita
-    esito = "in corso" if not p or not p.vincitore else ("vinta" if p.vincitore == UMANO else "persa" if p.vincitore == AI else "pari")
-    info = {"incontro": inc.id, "partita": inc.numero, "esito": esito,
+    p = inc.partita if inc.numero == numero else voci[-1][0]
+    finita = numero != inc.numero or bool(p and p.vincitore)
+    esito = ("in corso" if not finita else "finita" if numero != inc.numero
+             else "vinta" if p.vincitore == UMANO else "persa" if p.vincitore == AI else "pari")
+    # a partita finita il Maestro e l'avversaria imparano dalle alternative rigiocate (app/ai/esperienza.py)
+    risultato = maestro.analizza_partita(voci, UMANO, impara=finita)
+    info = {"incontro": inc.id, "partita": numero, "esito": esito,
             "mazzo": getattr(inc, "nome_mazzo", {}).get(UMANO, "") if isinstance(getattr(inc, "nome_mazzo", None), dict) else ""}
-    if esito != "in corso":
+    if finita:
         dojo.salva_analisi(risultato, info)
         diario.pop(chiave, None)
         analisi_fatte[chiave] = risultato
     return risultato
+
+
+analisi_in_corso: dict[tuple[str, int], object] = {}
+
+
+def _studia_da_sola(inc: Incontro, numero: int) -> None:
+    """A fine partita (solo sul PC: nel browser non ci sono thread) il Maestro rigioca da solo le decisioni, così
+    impara da ogni partita anche se Marco non chiede «Dove ho sbagliato?». Lavora su copie: non tocca l'incontro."""
+    import sys
+    import threading
+    chiave = (inc.id, numero)
+    if sys.platform == "emscripten" or chiave in analisi_fatte or chiave in analisi_in_corso or not diario.get(chiave):
+        return
+
+    def lavora():
+        try:
+            _analizza(inc, numero)
+        except Exception:
+            pass
+        finally:
+            analisi_in_corso.pop(chiave, None)
+    t = threading.Thread(target=lavora, daemon=True, name="dojo-studio")
+    analisi_in_corso[chiave] = t
+    t.start()
 
 
 @app.get("/api/dojo")

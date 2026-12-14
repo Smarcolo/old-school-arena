@@ -50,7 +50,7 @@ def test_le_copie_non_toccano_la_partita_vera(con_previsione):
     scelta = previsione.migliore(p, "AI", ["a", "b"], lambda copia, o: copia.giocatore("B")[Zona.MANO].clear())
     assert scelta == "a"  # a parità vince la scelta delle regole
     assert [c.id for c in p.giocatore("B")[Zona.MANO]] == mano_b
-    assert not previsione._in_corso
+    assert previsione.attiva()  # finite le prove la previsione torna accesa
 
 
 def test_valuta():

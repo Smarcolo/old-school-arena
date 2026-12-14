@@ -574,7 +574,7 @@ def _attacco_con_previsione(partita: Partita, nome: str, scelti: list[Carta]) ->
     def applica(copia: Partita, ids) -> None:
         attaccanti = _per_id(copia, ids)
         combattimento.dichiara_attaccanti(copia, nome, attaccanti, scegli_bande(attaccanti))
-    return _per_id(partita, previsione.migliore(partita, nome, opzioni, applica))
+    return _per_id(partita, previsione.migliore(partita, nome, opzioni, applica, "attacco"))
 
 
 def _blocchi_con_previsione(partita: Partita, nome: str, blocchi: list[tuple[Carta, Carta]]) -> list[tuple[Carta, Carta]]:
@@ -605,7 +605,7 @@ def _blocchi_con_previsione(partita: Partita, nome: str, blocchi: list[tuple[Car
     def applica(copia: Partita, coppie) -> None:
         combattimento.dichiara_bloccanti(copia, nome, [(copia.trova_in_campo(b)[1], copia.trova_in_campo(a)[1])
                                                        for b, a in coppie])
-    scelta = previsione.migliore(partita, nome, opzioni, applica)
+    scelta = previsione.migliore(partita, nome, opzioni, applica, "blocco")
     return [(partita.trova_in_campo(b)[1], partita.trova_in_campo(a)[1]) for b, a in scelta]
 
 

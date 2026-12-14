@@ -88,8 +88,12 @@ def test_l_analisi_trova_l_errore_e_il_dojo_lo_ricorda(tmp_path, monkeypatch):
     elfo = Carta("Llanowar Elves", "Creature — Elf", "{G}", 1, 1)
     ai[Zona.CAMPO][:] = [elfo]
     ai.vita = 3
-    risultato = maestro.analizza_partita([(p, f"gioca lightning bolt su {elfo.id}")], "Tu")
+    risultato = maestro.analizza_partita([(p, f"gioca lightning bolt su {elfo.id}")], "Tu", impara=True)
     assert risultato["decisioni"] == 1 and risultato["errori"]
+    # la stessa analisi insegna a Maestro e avversaria: con l'avversaria a 3 vita il Bolt in faccia rende di più
+    from app.ai import esperienza
+    faccia = esperienza.valore("gioca Lightning Bolt sull'avversario")[1]
+    assert faccia > 0 > esperienza.valore("gioca Lightning Bolt su una creatura avversaria")[1]
     errore = risultato["errori"][0]
     assert "Lightning Bolt" in errore["meglio"] and "avversaria" in errore["meglio"]
     assert errore["chiave"] == "Lightning Bolt" and "Llanowar Elves" in errore["fatto"]

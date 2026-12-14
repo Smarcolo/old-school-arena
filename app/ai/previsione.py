@@ -7,12 +7,13 @@ che porta alla posizione migliore.
 - Ogni alternativa si gioca PROVE volte con rimescolamenti diversi (gli stessi per tutte le alternative, così il
   confronto è alla pari), finché c'è tempo (LIMITE_SECONDI). Un'alternativa vince sulla scelta delle regole
   normali solo se è migliore di almeno MARGINE: con poche prove il caso fa sembrare buone anche giocate cattive.
-- Dentro le copie la previsione è spenta (`_in_corso`): le simulazioni usano solo le regole veloci. Spenta anche
+- Dentro le copie la previsione è spenta (`spenta`, per thread): le simulazioni usano solo le regole veloci. Spenta anche
   nelle partite AI contro AI dei tornei simulati (`spenta()` in simulazione.py).
 """
 import math
 import pickle
 import random
+import threading
 import time
 from collections.abc import Callable
 from contextlib import contextmanager
@@ -28,22 +29,21 @@ TURNI_AVANTI = 2  # fino alla fine del proprio prossimo turno (attaccando) o del
 MAX_PASSI = 4000
 MARGINE = 0.05  # di quanto (in media, su -1..+1) un'alternativa deve battere le regole per essere scelta
 ABILITATA = True  # spenta nei test (conftest) per tenerli veloci e indipendenti dai tempi
-_in_corso = False
+_stato = threading.local()  # per thread: il Maestro può studiare una partita finita mentre si gioca la nuova
 
 
 def attiva() -> bool:
-    return ABILITATA and not _in_corso
+    return ABILITATA and not getattr(_stato, "spenta", 0)
 
 
 @contextmanager
 def spenta():
-    """Partite AI contro AI (tornei simulati): solo le regole veloci."""
-    global _in_corso
-    prima, _in_corso = _in_corso, True
+    """Partite AI contro AI (tornei simulati) e copie dentro le simulazioni: solo le regole veloci."""
+    _stato.spenta = getattr(_stato, "spenta", 0) + 1
     try:
         yield
     finally:
-        _in_corso = prima
+        _stato.spenta -= 1
 
 
 def _copia(partita: Partita, nome: str, seme: int) -> Partita:
@@ -102,9 +102,9 @@ def _gioca_avanti(p: Partita, fino_al_turno: int) -> None:
             avversaria.agisci(p, p.giocatore_con_priorita.nome)
 
 
-def migliore(partita: Partita, nome: str, opzioni: list, applica: Callable[[Partita, object], None]):
+def migliore(partita: Partita, nome: str, opzioni: list, applica: Callable[[Partita, object], None],
+             contesto: str | None = None):
     """L'opzione con la media migliore. opzioni[0] è quella delle regole normali (vince se nessuna la batte di MARGINE)."""
-    global _in_corso
     if len(opzioni) < 2:
         return opzioni[0]
     semi = [partita.rng.randrange(1 << 30) for _ in range(PROVE)]
@@ -112,8 +112,7 @@ def migliore(partita: Partita, nome: str, opzioni: list, applica: Callable[[Part
     totali = [0.0] * len(opzioni)
     prove_fatte = 0
     inizio = time.monotonic()
-    _in_corso = True
-    try:
+    with spenta():
         for seme in semi:
             if prove_fatte >= 2 and time.monotonic() - inizio > LIMITE_SECONDI:
                 break
@@ -123,9 +122,10 @@ def migliore(partita: Partita, nome: str, opzioni: list, applica: Callable[[Part
                 applica(c, opzione)
                 _gioca_avanti(c, fino)
                 totali[i] += valuta(c, nome)
-    finally:
-        _in_corso = False
     medie = [t / prove_fatte for t in totali]
+    # l'esperienza delle partite con Marco (la stessa del Maestro): sposta i casi incerti, non quelli chiari
+    from app.ai import esperienza
+    medie = [m + esperienza.spinta(partita, nome, o, contesto) for m, o in zip(medie, opzioni)]
     # con poche prove una giocata peggiore può sembrare migliore per caso: si cambia solo con un vantaggio chiaro
     migliore_media = max(medie[1:])
     if migliore_media <= medie[0] + MARGINE:

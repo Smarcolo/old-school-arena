@@ -138,3 +138,24 @@ def test_consiglio_sideboard_anche_dopo_una_partita_corta():
     comando(p["id"], "concedo")
     c = client.get(f"/api/partite/{p['id']}/consiglio-sideboard").json()
     assert "lista del mazzo" in c["base"] and c["entra"] and sum(c["entra"].values()) == sum(c["esce"].values())
+
+
+def test_a_fine_partita_il_maestro_studia_da_solo(monkeypatch):
+    """Finita una partita, il Maestro rigioca le decisioni di Marco in un thread e impara (esperienza comune
+    con l'avversaria) anche se Marco non chiede «Dove ho sbagliato?»; poi il pulsante riusa quello studio."""
+    import pickle
+    from app.ai import maestro
+    from app.api import main
+    chiamate = []
+    monkeypatch.setattr(main, "STUDIO_AUTOMATICO", True)
+    monkeypatch.setattr(maestro, "analizza_partita",
+                        lambda voci, umano, impara=False: chiamate.append(impara) or {"decisioni": 1, "errori": []})
+    from app import dojo
+    monkeypatch.setattr(dojo, "salva_analisi", lambda r, info: info)
+    p = client.post("/api/partite").json()
+    inc = main.partite[p["id"]]
+    main.diario[(inc.id, inc.numero)] = [(pickle.dumps(inc.partita), "passa")]
+    inc.partita.vincitore = "Tu"
+    client.post(f"/api/partite/{p['id']}/comando", json={"testo": "mano"})
+    r = client.post(f"/api/partite/{p['id']}/analisi").json()  # aspetta lo studio già partito
+    assert chiamate == [True] and r == {"decisioni": 1, "errori": []}

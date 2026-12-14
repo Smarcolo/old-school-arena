@@ -486,6 +486,20 @@ footer a { color: var(--bambu); overflow-wrap: anywhere; }
       ul.append(li);
     }
     box.append(ul);
+    const imp = r.imparate || { buone: [], cattive: [] };
+    if (imp.buone.length || imp.cattive.length) {
+      box.append(el("h3", "🧠 Cosa abbiamo imparato insieme (Maestro e avversaria)"));
+      box.append(el("p", "Dalle partite che giochiamo: ogni mossa rigiocata con le alternative. L'avversaria gioca così, il Maestro te lo consiglia.", "tenue"));
+      const lista = (titolo, voci) => {
+        if (!voci.length) return;
+        box.append(el("strong", titolo));
+        const ul = el("ul");
+        for (const v of voci) ul.append(el("li", `«${v.mossa}»: ${v.punti > 0 ? "+" : ""}${v.punti} punti in media (${v.volte} volte)`));
+        box.append(ul);
+      };
+      lista("Rende di più:", imp.buone);
+      lista("Rende di meno:", imp.cattive);
+    }
     if (r.carte_di_marco.length) box.append(el("p", "Le carte che giochi di più (anche l'avversaria lo sa): " + r.carte_di_marco.map(([n, k]) => `${n} (${k})`).join(", "), "tenue"));
   } catch (e) {
     box.textContent = "La tua strada si vede quando il gioco è aperto (sul PC o sull'iPad).";

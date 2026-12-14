@@ -32,3 +32,5 @@ def _senza_previsione(monkeypatch):
     """L'AI nei test usa le sue regole veloci; la previsione ha i suoi test (test_previsione.py)."""
     from app.ai import previsione
     monkeypatch.setattr(previsione, "ABILITATA", False)
+    from app.api import main
+    monkeypatch.setattr(main, "STUDIO_AUTOMATICO", False)  # niente studio in un thread a fine partita

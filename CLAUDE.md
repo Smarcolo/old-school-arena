@@ -175,6 +175,16 @@ contro un'avversaria AI, con un giudice che risponde sulle regole e comandi scri
   passare), carte giocate da Marco. Il Maestro ricorda gli errori ricorrenti accanto ai consigli (`_ricordo`);
   l'avversaria usa le carte frequenti di Marco in `avversaria._viste` (impara il suo stile). Il Dojo artifact
   (`dojo/`) resta come copia; la pagina del gioco è generata da quella (`dojo.html` va aggiornata insieme).
+- Una sola mente che impara (2026-12-14, richiesta di Marco: Maestro e avversaria la stessa cosa, che impara dalle
+  partite con lui): `ai/esperienza.py`. A fine partita l'analisi (`analizza_partita(..., impara=True)`) somma per ogni
+  alternativa rigiocata quanto ha reso rispetto alla media, per chiave di mossa («gioca Lightning Bolt sull'avversario»,
+  «attacca con Serra Angel», «blocca con X», «non attaccare», «passa», «terra X»); in `data/dojo.json` «esperienza».
+  `previsione.migliore(..., contesto)` aggiunge `esperienza.spinta` (max `MASSIMO` 0.15, fiducia n/(n+5)) a ogni
+  alternativa: sposta i casi incerti, non quelli chiari; l'allenatore la somma al punteggio e la dice (`nota`, «🧠»);
+  la pagina Dojo mostra «Cosa abbiamo imparato insieme» (`riassunto()["imparate"]`). Sul PC lo studio parte da solo a
+  fine partita in un thread (`main._studia_da_sola`, `STUDIO_AUTOMATICO`, spento nei test; il pulsante aspetta quello);
+  nel browser (niente thread) solo con «Dove ho sbagliato?». Per questo `previsione.spenta` è per thread
+  (`threading.local`) e `dojo.blocco` protegge la scrittura di dojo.json.
 - Studio di un mazzo (`strumenti/banco/studio.py mazzo.txt N`, rivedi.py, mani.py, debug.py): fa giocare il mazzo
   contro i mazzi del banco e lo confronta con la versione vecchia (VECCHIA=1). Sul mazzo Millstone Dreams di prova ha
   trovato: mulligan che ignorava Mox/Sol Ring/Fellwar (ora contano come fonti, serve una terra), Fellwar Stone non

@@ -55,7 +55,17 @@ button.secondario { background: #0004; color: var(--testo); border: 1px solid #f
 .mano { background: #182219; border-radius: 8px; padding: .5rem 1rem .75rem; border: 1px solid #c9a24a55; }
 .mano-carte { min-height: calc(var(--h) * 1.1 + 12px); align-items: flex-end; }
 .nome-cimitero { background: var(--carta); color: var(--inchiostro); border-radius: 4px; padding: .1rem .4rem; font-size: .75rem; opacity: .8; cursor: default; }
-.oggetto-pila { background: var(--carta); color: var(--inchiostro); border-radius: 6px; padding: .35rem .6rem; font-size: .9rem; cursor: pointer; }
+.oggetto-pila { display: flex; gap: .4rem; align-items: center; position: relative; background: #0004; border-radius: 8px;
+  padding: .3rem .5rem .3rem .3rem; font-size: .8rem; cursor: pointer; border: 2px solid #4f9be0; max-width: 16rem; }
+.oggetto-pila.sua { border-color: #e0675b; }
+.oggetto-pila .mini-carta { width: calc(var(--h, 120px) * .5 * .7176); height: calc(var(--h, 120px) * .5); flex: none;
+  border-radius: 4px; overflow: hidden; }
+.oggetto-pila .mini-carta .faccia { width: 100%; height: 100%; font-size: .45rem; }
+.oggetto-pila .ordine-pila { position: absolute; top: -.7rem; left: .3rem; font: bold .65rem/1.4 system-ui, sans-serif;
+  background: var(--accento); color: #1a110a; padding: 0 .35rem; border-radius: 999px; }
+.oggetto-pila .bersaglio-pila { color: var(--accento); }
+.freccia-pila { font-size: 1.4rem; opacity: .6; }
+#aiuto-pila { font-size: .7rem; max-width: 10rem; }
 /* Banner del turno */
 #turno { display: grid; grid-template-columns: auto 1fr; gap: .4rem 1rem; align-items: center; margin: .75rem 1rem 0; padding: .6rem 1rem; border-radius: 8px; border-left: 8px solid; }
 #turno[hidden] { display: none; }
@@ -89,7 +99,7 @@ button:disabled { opacity: .5; }
   :root { --h: clamp(60px, calc((100vh - 330px) / 4.6), 120px); }
   #turno { grid-template-columns: 1fr; } #turno .azioni-turno { grid-column: 1; justify-content: flex-start; }
 }
-.pila { border: 1px dashed var(--accento); border-radius: 8px; padding: .3rem 1rem; display: flex; gap: .8rem; align-items: center; }
+.pila { border: 1px dashed var(--accento); border-radius: 8px; padding: .9rem 1rem .4rem; display: flex; gap: .8rem; align-items: center; }
 .pila[hidden] { display: none; }
 .pila .fila { margin: 0; }
 .carta.appena-entrata { outline: 2px dotted var(--accento); outline-offset: 2px; }

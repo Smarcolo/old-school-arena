@@ -311,7 +311,7 @@ def crea_partita(richiesta: RichiestaPartita | None = None) -> dict:
         {UMANO: _carica_lista(richiesta.mazzo), AI: _carica_lista(mazzo_ai)},
         costruttore,
         opzioni={"mana_burn": regole.mana_burn, "mulligan": regole.mulligan == "london"},
-        scelte_manuali={UMANO}, avversaria=mazzo_ai)
+        scelte_manuali={UMANO}, avversaria=mazzo_ai, mazzo_umano=richiesta.mazzo)
     partite[inc.id] = inc
     inc.partita.registro.aggiungi(Evento(1, "inizio", AI, "mazzo", f"L'avversaria gioca «{mazzo_ai}»"))
     avanza(inc.partita, UMANO, AI)
@@ -437,7 +437,7 @@ def _analizza(inc: Incontro, numero: int) -> dict:
     # a partita finita il Maestro e l'avversaria imparano dalle alternative rigiocate (app/ai/esperienza.py)
     risultato = maestro.analizza_partita(voci, UMANO, impara=finita)
     info = {"incontro": inc.id, "partita": numero, "esito": esito,
-            "mazzo": getattr(inc, "nome_mazzo", {}).get(UMANO, "") if isinstance(getattr(inc, "nome_mazzo", None), dict) else ""}
+            "mazzo": getattr(inc, "mazzo_umano", ""), "avversaria": inc.avversaria}
     if finita:
         dojo.salva_analisi(risultato, info)
         diario.pop(chiave, None)
@@ -530,7 +530,15 @@ def consiglio_sideboard(id_partita: str) -> dict:
     else:  # visto troppo poco (partita corta o concessa): si usa la lista del suo mazzo, che si conosce dal nome
         viste = Counter(inc.liste[AI].mazzo)
         base = f"la lista del mazzo dell'avversaria («{inc.avversaria}»): delle sue carte ne hai viste troppo poche"
-    return {**consigli.consiglia(lista.sideboard, lista.mazzo, viste, info), "base": base}
+    try:
+        from app import dojo
+        storico = dojo.carica()["partite"]
+    except Exception:
+        storico = []
+    info_avv = {n: c for n in inc.liste[AI].mazzo if (c := info.get(n) or database.cerca(conn_carte, n))}
+    promemoria = consigli.promemoria(getattr(inc, "mazzo_umano", ""), lista.sideboard, inc.avversaria,
+                                     inc.liste[AI].mazzo, info_avv, storico)
+    return {**consigli.consiglia(lista.sideboard, lista.mazzo, viste, info), "base": base, "promemoria": promemoria}
 
 
 MAGIE_VISTE_PER_CONSIGLIO = 6

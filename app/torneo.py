@@ -107,7 +107,8 @@ class Torneo:
         avversario = sfida.b if sfida.a.umano else sfida.a
         umano = sfida.a if sfida.a.umano else sfida.b
         inc = Incontro([TU, AVVERSARIA], {TU: umano.lista, AVVERSARIA: avversario.lista}, self.costruisci,
-                       opzioni=self.opzioni, scelte_manuali=scelte_manuali, seed=self.rng.randrange(10**9))
+                       opzioni=self.opzioni, scelte_manuali=scelte_manuali, seed=self.rng.randrange(10**9),
+                       avversaria=avversario.nome, mazzo_umano=umano.nome)
         sfida.id_incontro = inc.id
         self.incontri[inc.id] = inc
         return inc

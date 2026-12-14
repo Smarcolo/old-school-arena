@@ -38,6 +38,7 @@ class Incontro:
     avversaria: str = ""  # nome del mazzo dell'avversaria, per l'interfaccia e i salvataggi
     torneo: str = ""  # id del torneo di cui fa parte, se c'è
     primo: str = ""  # chi ha iniziato la partita in corso
+    mazzo_umano: str = ""  # nome del mazzo di Marco (promemoria di sideboard, storico del Dojo)
 
     def __post_init__(self) -> None:
         # copie: la sideboard di questo incontro non deve cambiare la lista di partenza (torneo: turno successivo)

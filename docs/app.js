@@ -630,11 +630,25 @@ function disegna() {
   disegnaGiocatore($("tu"), partita.giocatori[0], true);
   disegnaMano();
   $("sezione-pila").hidden = !partita.pila.length;
-  $("pila").replaceChildren(...(partita.pila.length
-    ? partita.pila.slice().reverse().map((o) => el("span", { className: "oggetto-pila",
-        textContent: `${o.nome}${o.x ? " X=" + o.x : ""}${o.bersaglio ? " → " + o.bersaglio : ""} (${o.controllore === "Tu" ? "tua" : "avversaria"})`,
-        onclick: () => magiaInAttesa && scegliBersaglio(o.id) }))
+  // Pila: a sinistra la cima (l'ultima lanciata, si risolve per prima), con numero d'ordine, chi l'ha messa e il bersaglio
+  const pila = partita.pila.slice().reverse();
+  $("pila").replaceChildren(...(pila.length
+    ? pila.flatMap((o, i) => {
+        const tipo = o.tipo === "abilita" ? "abilità" : o.tipo === "innesco" ? "innesco" : "magia";
+        const voce = el("div", { className: `oggetto-pila ${o.controllore === "Tu" ? "mia" : "sua"}`,
+          title: o.testo || o.nome, onclick: () => magiaInAttesa && scegliBersaglio(o.id) },
+          el("span", { className: "ordine-pila", textContent: i === 0 ? "1° si risolve" : `${i + 1}°` }),
+          el("div", { className: "mini-carta" }, faccia({ nome: o.carta, tipo: tipo, costo: "" })),
+          el("div", { className: "dida-pila" },
+            el("b", { textContent: `${o.nome}${o.x ? " X=" + o.x : ""}` }),
+            el("div", { textContent: `${tipo} ${o.controllore === "Tu" ? "tua" : "dell'avversaria"}` }),
+            ...(o.bersaglio ? [el("div", { className: "bersaglio-pila", textContent: "🎯 " + o.bersaglio })] : [])));
+        voce.dataset.carta = o.carta;
+        return i < pila.length - 1 ? [voce, el("span", { className: "freccia-pila", textContent: "→" })] : [voce];
+      })
     : [el("span", { className: "dettaglio", textContent: "vuota" })]));
+  $("aiuto-pila").textContent = pila.length > 1
+    ? "Si risolve per prima la carta più a sinistra (l'ultima giocata), poi le altre verso destra." : "";
   disegnaBarraCombattimento();
   disegnaGiocataAvversaria();
   if (inc && inc.prossima_possibile && consiglioMostratoPer !== `${partita.id}:${inc.numero}`) {
@@ -1064,6 +1078,8 @@ async function mostraConsiglio() {
   box.replaceChildren(el("div", { className: "riquadro" },
     el("h2", { textContent: `Sideboard per la partita ${prossima}` }),
     el("p", { className: "dettaglio", textContent: `Basato su ${c.base}: ${c.visto}.` }),
+    ...(c.promemoria && c.promemoria.length ? [el("h3", { textContent: "📋 Promemoria" }),
+      el("ul", {}, ...c.promemoria.map((t) => el("li", { textContent: t })))] : []),
     ...(vuoto ? [el("p", { textContent: "Consiglio: nessun cambio. Le carte della tua sideboard non servono più di quelle che hai nel mazzo contro quello che hai visto." })]
       : [el("h3", { textContent: "Metti dentro" }),
          el("ul", {}, ...Object.entries(c.entra).map(([n, q]) => riga(n, q, c.motivi_entra[n], "+"))),

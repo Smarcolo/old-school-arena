@@ -175,6 +175,12 @@ contro un'avversaria AI, con un giudice che risponde sulle regole e comandi scri
   passare), carte giocate da Marco. Il Maestro ricorda gli errori ricorrenti accanto ai consigli (`_ricordo`);
   l'avversaria usa le carte frequenti di Marco in `avversaria._viste` (impara il suo stile). Il Dojo artifact
   (`dojo/`) resta come copia; la pagina del gioco è generata da quella (`dojo.html` va aggiornata insieme).
+- Pila nel tavolo (2026-12-14): mini carte da sinistra (cima, «1° si risolve») a destra, bordo blu tua / rosso
+  dell'avversaria, tipo (magia/abilità/innesco) e bersaglio «🎯», con `#aiuto-pila` che spiega l'ordine.
+- Promemoria di sideboard (2026-12-14): `consigli.promemoria` nel pop-up tra le partite (`consiglio-sideboard` →
+  `promemoria`): archetipo dell'avversaria (`consigli.archetipo`: The Deck, Robots, Zoo, Nero), lo studio del banco per
+  i mazzi di Marco (`STUDI_SIDEBOARD`, famiglia dal nome: «dreams», «erhnam»; avvisa se mancano carte in sideboard) e lo
+  storico del Dojo contro quel mazzo (le analisi salvano ora `mazzo` = `Incontro.mazzo_umano` e `avversaria`).
 - «Rivedi la partita» (2026-12-14): `analizza_partita` ritorna anche `momenti` (per ogni decisione analizzata: tavolo
   breve, mano, vite, mossa fatta e migliore con punti e prove vinte/perse) e `svolta` (dove un'altra mossa vinceva più
   prove, o l'errore più grosso); nel pannello del Maestro «⚡ La svolta» e il pulsante «▶ Rivedi la partita»

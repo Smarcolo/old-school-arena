@@ -179,3 +179,74 @@ def consiglia(sideboard: dict[str, int], mazzo: dict[str, int], viste_avversaria
     visto.append(f"{s.creature} creature, {s.magie} istantanei/stregonerie, {s.artefatti} artefatti, {s.incantesimi} incantesimi")
     return {"entra": dict(entra), "esce": dict(esce), "motivi_entra": motivi_entra, "motivi_esce": motivi_esce,
             "visto": "; ".join(visto), "carte_viste": sum(viste_avversaria.values())}
+
+
+# --- Promemoria tra una partita e l'altra: che mazzo è, cosa ha detto il banco, com'è andata le altre volte ---------
+
+# Sideboard studiate al banco per i mazzi di Marco (strumenti/banco/studio.py, CLAUDE.md): (mazzo, archetipo) -> consiglio
+STUDI_SIDEBOARD = {  # (mazzo, archetipo) -> (consiglio, carte da avere in sideboard)
+    ("dreams", "The Deck"): ("−2 Field of Dreams +2 Serra Angel (al banco 81%). Non Sindbad: peggiora.", ["Serra Angel"]),
+    ("dreams", "Robots"): ("−2 Field of Dreams +2 Serra Angel (64%). Shatter/Disenchant qui peggiorano.", ["Serra Angel"]),
+    ("dreams", "Zoo"): ("+2 Serra Angel +2 Swords to Plowshares (70%) al posto di 2 Field e 2 Millstone. Non Earthquake.",
+                        ["Serra Angel", "Swords to Plowshares"]),
+    ("dreams", "Nero"): ("Trasformazione: −4 Millstone −2 Field −2 Sylvan +4 Erhnam Djinn +4 Juzám Djinn, e +2 Swords "
+                         "(48%, senza 40%).", ["Erhnam Djinn", "Juzám Djinn", "Swords to Plowshares"]),
+    ("erhnamgeddon", "Nero"): ("−1 Mind Twist +1 Balance (al banco dal 36% al 41%).", ["Balance"]),
+    ("erhnamgeddon", "The Deck"): ("Niente cambi (61%): i Red Elemental Blast qui peggiorano (44%).", []),
+    ("erhnamgeddon", "Zoo"): ("Niente cambi: la lista v2 fa già il 60%.", []),
+    ("erhnamgeddon", "Robots"): ("Niente cambi: la lista v2 fa il 55%.", []),
+}
+
+
+def famiglia_del_mazzo(nome: str) -> str | None:
+    n = nome.lower()
+    return "dreams" if "dreams" in n else "erhnamgeddon" if "erhnam" in n else None
+
+
+def archetipo(mazzo: dict[str, int], info: dict[str, Carta]) -> str | None:
+    """The Deck, Robots, Zoo o Nero dalla lista: contromagie e poche creature, tanti artefatti, creature rosse/verdi,
+    o il nero che domina."""
+    magie = {n: k for n, k in mazzo.items() if (c := info.get(n)) and not c.is_terra}
+    tot = sum(magie.values()) or 1
+    creature = sum(k for n, k in magie.items() if info[n].is_creatura)
+    artefatti = sum(k for n, k in magie.items() if "Artifact" in info[n].tipo and "{T}: Add" not in (info[n].testo or ""))
+    contro = sum(k for n, k in magie.items() if re.search(r"counter target", info[n].testo or "", re.I))
+    colori = Counter()
+    for n, k in magie.items():
+        for col in info[n].colori:
+            colori[col] += k
+    if artefatti >= 10:
+        return "Robots"
+    if contro >= 3 and creature <= 8:
+        return "The Deck"
+    if colori and colori.most_common(1)[0][0] == "B" and colori["B"] >= 0.5 * tot:
+        return "Nero"
+    if creature >= 12 and (colori["R"] or colori["G"]):
+        return "Zoo"
+    return None
+
+
+def promemoria(mazzo_marco: str, sideboard_marco: dict[str, int], mazzo_avversaria: str,
+               lista_avversaria: dict[str, int], info: dict[str, Carta], storico: list[dict]) -> list[str]:
+    """Righe da ricordare prima della partita: archetipo, lo studio del banco, i risultati contro questo mazzo."""
+    righe = []
+    tipo = archetipo(lista_avversaria, info)
+    if tipo:
+        righe.append(f"«{mazzo_avversaria}» è un mazzo tipo {tipo}.")
+    fam = famiglia_del_mazzo(mazzo_marco)
+    if fam and tipo and (studio := STUDI_SIDEBOARD.get((fam, tipo))):
+        testo, servono = studio
+        mancano = [n for n in servono if n not in sideboard_marco]
+        righe.append(f"Studio al banco per il tuo {mazzo_marco}: {testo}"
+                     + (f" (in sideboard non hai: {', '.join(mancano)})" if mancano else ""))
+    contro = [p for p in storico if p.get("avversaria") == mazzo_avversaria]
+    if contro:
+        vinte = sum(p.get("esito") == "vinta" for p in contro)
+        perse = sum(p.get("esito") == "persa" for p in contro)
+        errori = Counter(e.get("chiave") for p in contro for e in p.get("errori", []) if e.get("chiave"))
+        riga = f"Contro «{mazzo_avversaria}» hai giocato {len(contro)} partite analizzate: {vinte} vinte, {perse} perse."
+        if errori:
+            chiave, n = errori.most_common(1)[0]
+            riga += f" L'errore che ripeti di più contro questo mazzo: {chiave} ({n} volte)."
+        righe.append(riga)
+    return righe

@@ -680,7 +680,69 @@ async function animaSpazzate(nuova) {
   const nuove = ((nuova && nuova.spazzate) || []).filter((l) => !orbGiaVisti.has(l.chiave));
   nuove.forEach((l) => orbGiaVisti.add(l.chiave));
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  for (const l of nuove) if (l.carta === "Armageddon") await esplosione(l.colpite);
+  for (const l of nuove) {
+    if (l.carta === "Armageddon") await esplosione(l.colpite);
+    else if (l.carta === "Wrath of God") await luceDivina(l.colpite);
+    else if (l.carta === "Shatterstorm") await tempestaDiSchegge(l.colpite);
+  }
+}
+
+function scrittaGrande(testo, classe) {
+  const s = el("div", { className: `scritta-spazzata ${classe}`, textContent: testo });
+  document.body.append(s);
+  return s.animate([{ opacity: 0, transform: "translate(-50%,-50%) scale(.5)" },
+    { opacity: 1, transform: "translate(-50%,-50%) scale(1.05)", offset: 0.3 },
+    { opacity: 1, transform: "translate(-50%,-50%) scale(1)", offset: 0.75 },
+    { opacity: 0, transform: "translate(-50%,-50%) scale(1.2)" }], { duration: 1900, fill: "forwards" })
+    .finished.finally(() => s.remove());
+}
+
+// Wrath of God: una colonna di luce bianca scende dal cielo, le creature si sbiancano e salgono svanendo.
+function luceDivina(ids) {
+  const carte = ids.map((id) => document.querySelector(`.carta[data-id="${id}"]`)).filter(Boolean);
+  const luce = el("div", { className: "luce-divina" });
+  document.body.append(luce);
+  const anim = [scrittaGrande("WRATH OF GOD", "scritta-wrath"),
+    luce.animate([{ opacity: 0, transform: "scaleY(0)" }, { opacity: 1, transform: "scaleY(1)", offset: 0.3 },
+      { opacity: 1, offset: 0.7 }, { opacity: 0 }], { duration: 1900, easing: "ease-out", fill: "forwards" })
+      .finished.finally(() => luce.remove())];
+  carte.forEach((c, i) => anim.push(c.animate([
+    { transform: "translateY(0)", filter: "none", opacity: 1 },
+    { transform: "translateY(0)", filter: "brightness(2.2) grayscale(1)", opacity: 1, offset: 0.35 },
+    { transform: "translateY(-120px) scale(.85)", filter: "brightness(3) grayscale(1) blur(3px)", opacity: 0 },
+  ], { duration: 1400, delay: 350 + i * 60, easing: "ease-in", fill: "forwards" }).finished));
+  return Promise.all(anim);
+}
+
+// Shatterstorm: lampi sul tavolo, gli artefatti si incrinano e vanno in pezzi (schegge che cadono).
+function tempestaDiSchegge(ids) {
+  const carte = ids.map((id) => document.querySelector(`.carta[data-id="${id}"]`)).filter(Boolean);
+  const lampo = el("div", { className: "lampo-tempesta" });
+  document.body.append(lampo);
+  const anim = [scrittaGrande("SHATTERSTORM", "scritta-shatter"),
+    lampo.animate([{ opacity: 0 }, { opacity: .8, offset: .08 }, { opacity: 0, offset: .16 }, { opacity: .6, offset: .26 },
+      { opacity: 0, offset: .34 }, { opacity: 0 }], { duration: 1500, fill: "forwards" }).finished.finally(() => lampo.remove())];
+  const schegge = [];
+  carte.forEach((c, i) => {
+    const r = c.getBoundingClientRect();
+    anim.push(c.animate([{ transform: "translate(0,0)", opacity: 1, filter: "none" },
+      { transform: "translate(-3px,2px) rotate(-2deg)", filter: "brightness(1.8) contrast(1.4)", opacity: 1, offset: 0.4 },
+      { transform: "translate(3px,-2px) rotate(2deg)", opacity: 1, offset: 0.5 },
+      { transform: "scale(.9)", opacity: 0, offset: 0.55 }, { opacity: 0 }],
+      { duration: 1500, delay: 200 + i * 80, fill: "forwards" }).finished);
+    for (let k = 0; k < 10; k++) {  // pezzi della carta che cadono girando
+      const p = el("div", { className: "scheggia" });
+      const w = r.width * (.2 + Math.random() * .2), h = r.height * (.15 + Math.random() * .2);
+      Object.assign(p.style, { left: `${r.left + Math.random() * (r.width - w)}px`, top: `${r.top + Math.random() * (r.height - h)}px`,
+        width: `${w}px`, height: `${h}px` });
+      document.body.append(p); schegge.push(p);
+      anim.push(p.animate([{ opacity: 0, transform: "translate(0,0) rotate(0)" }, { opacity: 0, offset: .5 },
+        { opacity: 1, transform: "translate(0,0) rotate(0)", offset: .52, easing: "ease-in" },
+        { opacity: 0, transform: `translate(${(Math.random() - .5) * 160}px, ${120 + Math.random() * 160}px) rotate(${(Math.random() - .5) * 540}deg)` }],
+        { duration: 1700, delay: 200 + i * 80, fill: "forwards" }).finished);  // easing sul tratto di caduta, non su tutto
+    }
+  });
+  return Promise.all(anim).finally(() => schegge.forEach((p) => p.remove()));
 }
 
 function esplosione(ids) {

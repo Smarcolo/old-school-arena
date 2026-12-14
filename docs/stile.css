@@ -381,3 +381,15 @@ main.editor, main.torneo { display: grid; align-items: start; gap: 1rem; padding
 .carta .segno-blocco { position: absolute; left: 50%; bottom: 18%; transform: translateX(-50%); z-index: 2;
   font: bold .8rem/1.5 system-ui, sans-serif; padding: 0 .45rem; border-radius: 999px; color: #fff;
   background: var(--colore-blocco); box-shadow: 0 1px 4px #000a; pointer-events: none; }
+
+/* Wrath of God e Shatterstorm */
+.scritta-spazzata { position: fixed; left: 50%; top: 50%; z-index: 61; pointer-events: none; white-space: nowrap;
+  font: bold clamp(1.8rem, 7vw, 4.5rem) Georgia, serif; letter-spacing: .1em; }
+.scritta-wrath { color: #fffdf2; text-shadow: 0 0 14px #fff6c8, 0 0 34px #f4d77a, 0 3px 0 #8a7430; }
+.scritta-shatter { color: #e9f3ff; text-shadow: 0 0 12px #7fc3ff, 0 0 30px #2a6fd6, 0 3px 0 #1b2f55; }
+.luce-divina { position: fixed; inset: 0; z-index: 59; pointer-events: none; transform-origin: top;
+  background: radial-gradient(ellipse 45% 100% at 50% 0%, #fffef4ee 0%, #fff3c0aa 35%, #fff0 75%),
+    linear-gradient(#fff8 0%, #fff0 70%); }
+.lampo-tempesta { position: fixed; inset: 0; z-index: 59; pointer-events: none; background: #cfe6ff; mix-blend-mode: screen; }
+.scheggia { position: fixed; z-index: 60; pointer-events: none; background: linear-gradient(135deg, #d9dde2, #8b939c);
+  border: 1px solid #f4f7fa; clip-path: polygon(0 10%, 70% 0, 100% 60%, 30% 100%); box-shadow: 0 2px 4px #0006; }

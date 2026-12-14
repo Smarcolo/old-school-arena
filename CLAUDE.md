@@ -209,7 +209,8 @@ contro un'avversaria AI, con un giudice che risponde sulle regole e comandi scri
   sulla carta colpita, che sparisce; `orbGiaVisti` evita di ripeterla (disegna segna quelli già sul tavolo).
   Attivando Chaos Orb il tavolo apre un menu con i permanenti dell'avversaria (più «Scegli un'altra carta sul tavolo»).
 - Armageddon animato (2026-12-14): `_distruggi_tutti` (Wrath, Armageddon, Shatterstorm) scrive prima l'evento
-  «spazzata» (carta, colpite); vista `spazzate`; `app.js` `animaSpazzate`/`esplosione` (solo Armageddon per ora):
+  «spazzata» (carta, colpite); vista `spazzate`; `app.js` `animaSpazzate`: Wrath = `luceDivina` (luce dal cielo), Shatterstorm = `tempestaDiSchegge`
+  (lampi e schegge), Armageddon = `esplosione`:
   lampo, onda d'urto, scritta, il tavolo (`main`, non il body: sposterebbe gli elementi fixed) trema, le terre volano via.
 - Chi blocca chi (2026-12-14, Marco non lo capiva): dopo i blocchi ogni attaccante bloccato e i suoi bloccanti hanno
   lo stesso segno «⚔n» e colore (`coppieBlocco`, da `combattimento.blocchi`), note «blocca X» / «bloccato da Y» /

@@ -39,9 +39,11 @@ def attiva() -> bool:
 @contextmanager
 def spenta():
     """Partite AI contro AI (tornei simulati) e copie dentro le simulazioni: solo le regole veloci."""
-    _stato.spenta = getattr(_stato, "spenta", 0) + 1
-    try:
-        yield
+    from app.ai import ricerca  # versione unita (2026-12-14): l'avversaria del PC pensa con ricerca.py; nelle
+    _stato.spenta = getattr(_stato, "spenta", 0) + 1  # copie deve giocare solo con le regole, o ogni passo
+    try:                                              # simulato rifarebbe 10 partite di prova (minuti per mossa)
+        with ricerca.spenta():
+            yield
     finally:
         _stato.spenta -= 1
 

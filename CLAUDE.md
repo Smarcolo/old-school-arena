@@ -278,6 +278,13 @@ contro un'avversaria AI, con un giudice che risponde sulle regole e comandi scri
   con schede (`apriMaestro`): «Adesso» (`mosseDiAdesso`, l'ex allenatore: `/api/partite/{id}/allenatore`), «Dove ho
   sbagliato» (`analisiDojo` + replay), «La tua strada» (`laTuaStrada`, `/api/dojo`), «Kata ↗» (dojo.html). A partita
   finita il pulsante apre «Dove ho sbagliato». Nell'interfaccia la parola «allenatore» non c'è più.
+- Dopo l'unione (2026.12.14-13), trovati provando il tavolo nel browser: (1) la scheda «Adesso» del Maestro Miyagi non
+  finiva mai e bloccava il server (le richieste /api/ sono una alla volta): nelle copie di `previsione` l'avversaria
+  del PC faceva la sua ricerca (`ai/ricerca.py`) a ogni mossa simulata. Ora `previsione.spenta()` spegne anche la
+  ricerca, e `ricerca.spenta()` vale per thread (`ricerca.accesa()`; `ricerca.attiva` resta l'interruttore globale
+  degli strumenti): lo studio a fine partita gira in un thread. Test: `tests/test_ricerca_per_thread.py`. (2) Atog
+  e Chaos Orb con più voci nel menu: «Attiva» apriva il menu degli artefatti/bersagli e lo stesso clic lo richiudeva
+  (il gestore dei clic sul documento vedeva un elemento già tolto dalla pagina: ora `isConnected`).
 - Pila nel tavolo (2026-12-14): mini carte da sinistra (cima, «1° si risolve») a destra, bordo blu tua / rosso
   dell'avversaria, tipo (magia/abilità/innesco) e bersaglio «🎯», con `#aiuto-pila` che spiega l'ordine.
 - Promemoria di sideboard (2026-12-14): `consigli.promemoria` nel pop-up tra le partite (`consiglio-sideboard` →

@@ -1,6 +1,6 @@
 """L'avversaria usa le lezioni imparate dai suoi errori (app/memoria.py, Marco 2026-12-05).
 
-Solo nella partita vera (mai dentro le prove della ricerca, `ricerca.attiva`): prima di agire, guarda che mossa farebbe
+Solo nella partita vera (mai dentro le prove della ricerca, `ricerca.accesa()`): prima di agire, guarda che mossa farebbe
 con le sue regole; se per quella fase e quella mossa c'è una lezione («l'ho sbagliata N volte, la mossa migliore era
 X»), cerca tra le sue mosse possibili adesso quella che corrisponde a X e la fa al posto della sua. Se non la trova,
 o la lezione non c'è, gioca come sempre. Un problema qui non deve mai fermare la partita."""
@@ -15,7 +15,7 @@ log = logging.getLogger(__name__)
 
 def agisci_da_lezione(partita, ai: str) -> bool:
     """True se ha fatto una mossa imparata (la partita è andata avanti), False per giocare come sempre."""
-    if not ricerca.attiva:
+    if not ricerca.accesa():
         return False
     try:
         from app import memoria

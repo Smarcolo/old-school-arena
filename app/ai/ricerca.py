@@ -8,6 +8,7 @@ posizione dà sempre la stessa scelta (serve ad «Annulla mossa») e il caso del
 """
 import pickle
 import random
+import threading
 import zlib
 from contextlib import contextmanager
 
@@ -20,18 +21,26 @@ PROVE = 10  # seguiti giocati per ogni opzione
 MARGINE = 0.05  # di quanto (in media, su 0-1) un'altra opzione deve battere quella delle regole per sceglierla
 TURNI_AVANTI = 6  # dopo quanti turni si smette e si giudica la posizione
 MAX_PASSI = 4000  # sicurezza: un seguito non va oltre questi passi
-attiva = True  # False nelle partite simulate dei tornei (troppo lente) e dentro le prove stesse
+attiva = True  # False per tutto il programma (tools/sfida_ai, tools/studio_mazzo); `spenta()` vale per un thread solo
+_stato = threading.local()
+
+
+def accesa() -> bool:
+    """La ricerca vale in questo thread? Spenta nelle partite simulate dei tornei, dentro le prove stesse e nelle copie
+    del Maestro Miyagi (previsione.spenta), che sul PC studia la partita in un thread mentre si gioca la successiva."""
+    return attiva and not getattr(_stato, "spenta", 0)
 
 
 @contextmanager
 def spenta():
-    """Dentro le prove (e dove serve velocità) l'avversaria gioca solo con le sue regole."""
-    global attiva
-    prima, attiva = attiva, False
+    """Dentro le prove (e dove serve velocità) l'avversaria gioca solo con le sue regole. Per thread (2026-12-14): con
+    la variabile globale di prima, lo studio a fine partita (in un thread) e la partita vera la riaccendevano o la
+    lasciavano spenta l'uno per l'altra."""
+    _stato.spenta = getattr(_stato, "spenta", 0) + 1
     try:
         yield
     finally:
-        attiva = prima
+        _stato.spenta -= 1
 
 
 def _seme(partita: Partita, nome: str) -> int:

@@ -36,7 +36,7 @@ def _dolore(partita: Partita, nome: str, costo: dict[str, int], esclusa: Carta |
 def _meglio_aspettare(partita: Partita, nome: str, fai) -> bool:
     """Da esperta (ricerca.py): confronta «lo faccio adesso» con «passo e aspetto». `fai(p)` esegue l'azione su una
     copia della partita."""
-    if not ricerca.attiva:
+    if not ricerca.accesa():
         return False
     return ricerca.scegli(partita, nome, ["fai", "aspetta"],
                           lambda p, o: fai(p) if o == "fai" else azioni.passa_priorita(p, nome)) == 1
@@ -1043,7 +1043,7 @@ def attacco_da_esperta(partita: Partita, nome: str) -> list[Carta]:
     """Gli attaccanti delle regole, messi a confronto (ricerca.py) con: tutti, nessuno, uno in più o in meno."""
     base = scegli_attaccanti(partita, nome)
     tutti = combattimento.possibili_attaccanti(partita, nome)
-    if not ricerca.attiva or not tutti:
+    if not ricerca.accesa() or not tutti:
         return base
 
     def chiave(o):
@@ -1063,7 +1063,7 @@ def blocchi_da_esperta(partita: Partita, nome: str) -> list[tuple[Carta, Carta]]
     più (anche solo per prendere tempo) su ogni attaccante libero."""
     base = scegli_bloccanti(partita, nome)
     attaccanti = sorted(combattimento.attaccanti_in_campo(partita), key=lambda c: -c.forza_attuale)
-    if not ricerca.attiva or not attaccanti or not combattimento.possibili_bloccanti(partita, nome):
+    if not ricerca.accesa() or not attaccanti or not combattimento.possibili_bloccanti(partita, nome):
         return base
 
     def chiave(o):

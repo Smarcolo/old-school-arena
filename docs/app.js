@@ -1631,6 +1631,9 @@ document.addEventListener("keydown", (e) => {
   }
 });
 document.addEventListener("click", (e) => {
+  // una voce del menu che apre un altro menu (Atog: «Attiva» → gli artefatti da sacrificare; Chaos Orb → i bersagli)
+  // non è più nella pagina quando il clic arriva qui: senza questo controllo il menu nuovo si richiudeva subito
+  if (!e.target.isConnected) return;
   if (!e.target.closest("#menu-carta") && !e.target.closest(".carta")) chiudiMenu();
 });
 

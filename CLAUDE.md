@@ -200,6 +200,9 @@ contro un'avversaria AI, con un giudice che risponde sulle regole e comandi scri
   52% contro 49% su 2000 partite (semi 7, 11, 13). Side (seme 21): solo contro Nero −1 Mind Twist +1 Balance (36→41%);
   REB contro The Deck 61→44%. `armageddon_forza`/`armageddon_margine` provati (3-5, margini): alla pari, lasciati.
   Il pulsante Giudice è stato tolto dal tavolo (Marco non lo usava); resta il comando «giudice <domanda>».
+- Abilità con «Sacrifice an artifact / a creature» (Atog, 2026-12-14): la vista manda `sacrifica` per ogni abilità;
+  il tavolo chiede di toccare la carta da sacrificare (mirino) e manda «attiva <id> <n> su <carta>»; esegui.py rifiuta
+  una carta che non è tua invece di scegliere da sola (prima sceglieva l'artefatto meno caro).
 - Regia: con Field of Dreams in campo e Millstone pronto l'umano si ferma in ogni mantenimento
   (`millstone_con_cima_scoperta`); nel tavolo i pulsanti «Macina l'avversaria» / «Macina il tuo grimorio».
 - Previsione (`ai/previsione.py`): nei momenti importanti l'AI confronta le alternative giocandole su copie della

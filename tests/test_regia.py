@@ -279,3 +279,24 @@ def test_black_lotus_due_bianchi_per_serra_e_il_terzo_resta_per_wrath():
     assert any(x.nome == "Serra Angel" for x in tu[Zona.CAMPO])
     assert tu.riserva["W"] == 1 and not pearl.tappata  # il terzo bianco e il Mox Pearl sono ancora lì
     assert fabbrica.tappata and strip.tappata and [trop1.tappata, trop2.tappata].count(True) == 1
+
+
+def test_atog_sacrifica_l_artefatto_scelto():
+    """Atog: Marco sceglie quale artefatto sacrificare (prima il gioco prendeva da solo il meno caro)."""
+    p = partita_con_ai()
+    tu = p.giocatore("Tu")
+    atog = Carta("Atog", "Creature — Atog", "{1}{R}", 1, 2, "Sacrifice an artifact: Atog gets +2/+2 until end of turn.")
+    sol = Carta("Sol Ring", "Artifact", "{1}", None, None, "{T}: Add {C}{C}.")
+    statua = Carta("Clay Statue", "Artifact Creature — Golem", "{4}", 3, 1)
+    mox = Carta("Mox Ruby", "Artifact", "{0}", None, None, "{T}: Add {R}.")
+    for c in (atog, sol, statua, mox):
+        c.entrata_nel_turno = 0
+    tu[Zona.CAMPO].extend([atog, sol, statua, mox])
+    messaggio = esegui_comando(p, "Tu", "AI", f"attiva {atog.id} 1 su {sol.id}")
+    assert "Sol Ring" in messaggio
+    assert sol in tu[Zona.CIMITERO] and mox in tu[Zona.CAMPO]  # non il Mox, che costava meno
+    assert atog.forza_attuale == 3
+    ai_mox = Carta("Mox Jet", "Artifact", "{0}", None, None, "{T}: Add {B}.")
+    p.giocatore("AI")[Zona.CAMPO].append(ai_mox)
+    messaggio = esegui_comando(p, "Tu", "AI", f"attiva {atog.id} 1 su {ai_mox.id}")
+    assert "solo un tuo artefatto" in messaggio and mox in tu[Zona.CAMPO]

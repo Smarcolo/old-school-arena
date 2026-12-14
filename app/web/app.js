@@ -160,6 +160,13 @@ function scegliAttaccante(c) {
 
 function attivaAbilita(c, a, i) {
   const cmd = `attiva ${c.id} ${i + 1}`;
+  // «Sacrifice an artifact / a creature» (Atog...): scegli tu cosa sacrificare, toccandolo sul tavolo
+  if (a.sacrifica && !a.bersaglio) {
+    magiaInAttesa = cmd;
+    document.body.classList.add("mirino");
+    avvisa(`Tocca ${a.sacrifica === "artefatto" ? "l'artefatto" : "la creatura"} da sacrificare per ${c.nome}.`);
+    return disegna();
+  }
   if (a.bersaglio === "avversario" || (a.bersaglio && BERSAGLIO_OVVIO[c.nome])) return invia(`${cmd} su avversaria`);
   if (a.bersaglio) {
     magiaInAttesa = cmd;

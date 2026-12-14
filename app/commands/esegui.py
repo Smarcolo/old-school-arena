@@ -182,8 +182,13 @@ def esegui(partita: Partita, giocatore: str, cmd: Comando, giudice=None) -> str:
                 sacrificio = None
                 if cmd.bersaglio and abilita[indice].sacrifica_tipo and not abilita[indice].bersaglio:
                     sacrificio = azioni.trova_in_zona(partita, giocatore, Zona.CAMPO, cmd.bersaglio)
+                    if sacrificio is None:  # non si sceglie a caso al posto tuo
+                        cosa = "artefatto" if abilita[indice].sacrifica_tipo == "artefatto" else "creatura"
+                        return f"Da sacrificare puoi scegliere solo un tuo {cosa} in campo."
                     bersagli = []
                 azioni.attiva(partita, giocatore, carta, abilita[indice], bersagli, sacrificio)
+                if sacrificio is not None:
+                    return f"Hai sacrificato {sacrificio.nome}: l'abilità di {carta.nome} è in pila."
                 return f"Hai attivato l'abilità di {carta.nome}: è in pila."
             case "tappa":
                 nome, colore = cmd.argomento, None

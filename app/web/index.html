@@ -19,7 +19,7 @@
   </span>
   <button id="nuova">Nuovo incontro</button>
   <button id="apri-registro" type="button" class="secondario">Registro</button>
-  <button id="maestro" type="button" class="secondario" title="Il Maestro Miyagi: le mosse possibili provate, cosa succede dopo, i tuoi errori">🥋 Dojo</button>
+  <button id="maestro" type="button" class="secondario" title="Il Maestro Miyagi: le mosse di adesso, dove hai sbagliato, la tua strada, i kata">🥋 Maestro Miyagi</button>
   <span class="salvati" id="riquadro-salvati" hidden>
     <select id="salvati" aria-label="Partite e tornei salvati"></select>
     <button id="riprendi" type="button">Riprendi</button>
@@ -43,9 +43,14 @@
 <!-- Registro e Maestro: si aprono solo quando servono -->
 <aside id="pannello-maestro" class="pannello-laterale" hidden>
   <div class="testata"><h2>🥋 Maestro Miyagi</h2><button type="button" class="chiudi" data-chiudi="pannello-maestro">✕</button></div>
+  <nav class="schede-maestro" id="schede-maestro">
+    <button type="button" data-scheda="adesso">Adesso</button>
+    <button type="button" data-scheda="analisi">Dove ho sbagliato</button>
+    <button type="button" data-scheda="strada">La tua strada</button>
+    <a href="dojo.html">Kata ↗</a>
+  </nav>
   <p id="situazione-maestro" class="dettaglio"></p>
   <ol id="opzioni-maestro"></ol>
-  <p class="dettaglio"><a href="dojo.html">Apri il Dojo</a>: kata, partite analizzate, errori ricorrenti.</p>
 </aside>
 <aside id="pannello-registro" class="pannello-laterale" hidden>
   <div class="testata"><h2>Registro</h2><button type="button" class="chiudi" data-chiudi="pannello-registro">✕</button></div>

@@ -332,7 +332,7 @@ function disegnaBarraCombattimento() {
         ? `Partita ${inc.numero} finita pari (non conta). Incontro ${inc.vittorie["Tu"]}-${inc.vittorie["Avversaria"]}.`
         : `Partita ${inc.numero} vinta da ${partita.vincitore}. Incontro ${inc.vittorie["Tu"]}-${inc.vittorie["Avversaria"]}.`;
     barra.replaceChildren(el("span", { textContent: fine }),
-      bottone("🥋 Dove ho sbagliato?", analisiDojo),
+      bottone("🥋 Dove ho sbagliato?", () => apriMaestro("analisi")),
       ...(inc.prossima_possibile ? [bottone("Consiglio sideboard", mostraConsiglio), bottone("Sideboard", apriSideboard),
         bottone(`Partita ${inc.numero + 1}`, prossimaPartita)] : []),
       ...(inc.torneo && inc.vincitore ? [bottone("Torna al torneo", () => { location.href = `torneo.html?id=${inc.torneo}`; })] : []));
@@ -914,9 +914,6 @@ function apriPannello(id) {
 }
 // «Dove ho sbagliato?»: a fine partita il Dojo rigioca le tue decisioni e ti dice dove potevi fare meglio
 async function analisiDojo() {
-  const pannello = $("pannello-maestro");
-  $("pannello-registro").hidden = true;
-  pannello.hidden = false;
   $("situazione-maestro").textContent = "Il Maestro sta rigiocando le tue decisioni… (qualche secondo, sull'iPad anche un minuto)";
   $("opzioni-maestro").replaceChildren();
   try {
@@ -942,7 +939,6 @@ async function analisiDojo() {
       $("opzioni-maestro").prepend(el("li", { className: "opzione-maestro" },
         bottone("▶ Rivedi la partita mossa per mossa", () => rivediPartita(r, r.svolta ?? 0))));
     }
-    $("opzioni-maestro").append(el("li", { className: "opzione-maestro" }, el("a", { href: "dojo.html", textContent: "Apri il Dojo: la tua strada e i tuoi errori ricorrenti" })));
   } catch (e) {
     $("situazione-maestro").textContent = `Il Maestro non risponde: ${e.message}`;
   }
@@ -983,12 +979,51 @@ function rivediPartita(r, i) {
   $("opzioni-maestro").replaceChildren(box, el("li", { className: "opzione-maestro" }, nav));
 }
 
-// «Maestro»: cosa farebbe l'avversaria (con le sue regole da esperta) al posto tuo, con il tuo mazzo, e perché
-$("maestro").onclick = async () => {
-  if (!partita || inAttesa) return;
-  const pannello = $("pannello-maestro");
+// Il Maestro Miyagi: un solo pannello con le schede «Adesso» (le mosse provate), «Dove ho sbagliato» (analisi e
+// replay), «La tua strada» (errori ricorrenti e cosa abbiamo imparato insieme) e i kata (pagina dojo.html).
+function apriMaestro(scheda) {
   $("pannello-registro").hidden = true;
-  pannello.hidden = false;
+  $("pannello-maestro").hidden = false;
+  document.querySelectorAll("#schede-maestro button").forEach((b) => b.classList.toggle("attiva", b.dataset.scheda === scheda));
+  $("opzioni-maestro").replaceChildren();
+  if (scheda === "analisi") return analisiDojo();
+  if (scheda === "strada") return laTuaStrada();
+  return mosseDiAdesso();
+}
+document.querySelectorAll("#schede-maestro button").forEach((b) => (b.onclick = () => apriMaestro(b.dataset.scheda)));
+$("maestro").onclick = () => {
+  if (!partita || inAttesa) return;
+  apriMaestro(partita.vincitore ? "analisi" : "adesso");
+};
+
+async function laTuaStrada() {
+  $("situazione-maestro").textContent = "La tua strada nel Dojo…";
+  try {
+    const r = await api("/api/dojo");
+    const voci = [];
+    const voce = (titolo, righe) => voci.push(el("li", { className: "opzione-maestro" }, el("strong", { textContent: titolo }),
+      ...righe.map((t) => el("div", { textContent: t }))));
+    $("situazione-maestro").textContent = r.totale_partite
+      ? `Partite analizzate: ${r.totale_partite}.` + (r.errori_per_partita_prime_10 != null
+        ? ` Errori a partita: ${r.errori_per_partita_prime_10} nelle prime 10, ${r.errori_per_partita_ultime_10} nelle ultime 10.` : "")
+      : "Ancora nessuna partita analizzata: a fine partita apri «Dove ho sbagliato».";
+    if (r.errori_ricorrenti.length) voce("I tuoi errori ricorrenti", r.errori_ricorrenti.map((e) =>
+      `${e.chiave}: ${e.volte} volte` + (e.esempio && e.esempio.fatto ? ` (l'ultima: «${e.esempio.fatto}», meglio «${e.esempio.meglio}»)` : "")));
+    const imp = r.imparate || { buone: [], cattive: [] };
+    const riga = (v) => `«${v.mossa}»: ${v.punti > 0 ? "+" : ""}${v.punti} punti in media (${v.volte} volte)`;
+    if (imp.buone.length) voce("🧠 Imparato insieme: rende di più", imp.buone.map(riga));
+    if (imp.cattive.length) voce("🧠 Imparato insieme: rende di meno", imp.cattive.map(riga));
+    if (r.carte_di_marco.length) voce("Le carte che giochi di più (anche l'avversaria lo sa)", [r.carte_di_marco.map(([n, k]) => `${n} (${k})`).join(", ")]);
+    if (r.partite.length) voce("Le ultime partite", r.partite.slice(0, 8).map((p) =>
+      `${p.quando} · ${p.esito}${p.avversaria ? " contro " + p.avversaria : ""} · ${p.errori.length} errori su ${p.decisioni} decisioni`));
+    $("opzioni-maestro").replaceChildren(...voci);
+  } catch (e) {
+    $("situazione-maestro").textContent = `Il Maestro non risponde: ${e.message}`;
+  }
+}
+
+async function mosseDiAdesso() {
+  const pannello = $("pannello-maestro");
   $("situazione-maestro").textContent = "Sto provando le mosse possibili…";
   $("opzioni-maestro").replaceChildren();
   try {
@@ -1010,9 +1045,9 @@ $("maestro").onclick = async () => {
       return voce;
     }));
   } catch (e) {
-    $("situazione-maestro").textContent = `L'allenatore non risponde: ${e.message}`;
+    $("situazione-maestro").textContent = `Il Maestro non risponde: ${e.message}`;
   }
-};
+}
 $("apri-registro").onclick = () => apriPannello("pannello-registro");
 document.querySelectorAll("[data-chiudi]").forEach((b) => (b.onclick = () => { $(b.dataset.chiudi).hidden = true; }));
 

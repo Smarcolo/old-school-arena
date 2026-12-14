@@ -413,3 +413,9 @@ main.editor, main.torneo { display: grid; align-items: start; gap: 1rem; padding
 .giudizio-replay.bene { color: #7fd58f; } .giudizio-replay.male { color: #ff8f80; } .giudizio-replay.medio { color: #f0cf6a; }
 .nav-replay { display: flex; gap: .4rem; flex-wrap: wrap; }
 #opzioni-maestro:has(.replay) { list-style: none; padding-left: 0; }
+
+/* Schede del Maestro Miyagi */
+.schede-maestro { display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; margin: .2rem 0 .4rem; }
+.schede-maestro button { font-size: .8rem; padding: .25rem .6rem; background: transparent; color: var(--accento); border: 1px solid var(--accento); }
+.schede-maestro button.attiva { background: var(--accento); color: #1a110a; }
+.schede-maestro a { font-size: .8rem; margin-left: auto; }

@@ -175,6 +175,10 @@ contro un'avversaria AI, con un giudice che risponde sulle regole e comandi scri
   passare), carte giocate da Marco. Il Maestro ricorda gli errori ricorrenti accanto ai consigli (`_ricordo`);
   l'avversaria usa le carte frequenti di Marco in `avversaria._viste` (impara il suo stile). Il Dojo artifact
   (`dojo/`) resta come copia; la pagina del gioco è generata da quella (`dojo.html` va aggiornata insieme).
+- Tutto nel Maestro Miyagi (2026-12-14, Marco: «togli allenatore»): un solo pulsante «🥋 Maestro Miyagi» e un pannello
+  con schede (`apriMaestro`): «Adesso» (`mosseDiAdesso`, l'ex allenatore: `/api/partite/{id}/allenatore`), «Dove ho
+  sbagliato» (`analisiDojo` + replay), «La tua strada» (`laTuaStrada`, `/api/dojo`), «Kata ↗» (dojo.html). A partita
+  finita il pulsante apre «Dove ho sbagliato». Nell'interfaccia la parola «allenatore» non c'è più.
 - Pila nel tavolo (2026-12-14): mini carte da sinistra (cima, «1° si risolve») a destra, bordo blu tua / rosso
   dell'avversaria, tipo (magia/abilità/innesco) e bersaglio «🎯», con `#aiuto-pila` che spiega l'ordine.
 - Promemoria di sideboard (2026-12-14): `consigli.promemoria` nel pop-up tra le partite (`consiglio-sideboard` →

@@ -1,9 +1,9 @@
 <!doctype html>
 <html lang="it">
-<head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Il Dojo Old School</title>
+<meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Shippori+Mincho+B1:wght@500;700;800&family=Source+Sans+3:wght@400;600;700&display=swap">
@@ -62,11 +62,23 @@ footer { border-top: 2px solid var(--inchiostro); padding-top: 22px; display: fl
 footer h3 { font-family: var(--display); font-size: 20px; color: var(--inchiostro); margin: 0; }
 footer ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
 footer a { color: var(--bambu); overflow-wrap: anywhere; }
+.torna { color: var(--bambu); font-weight: 600; text-decoration: none; align-self: flex-start; }
+.kata { scroll-margin-top: 24px; }
+.kata:target .sigillo { background: var(--sigillo); color: var(--carta); }
+.kata:target h2 { color: var(--sigillo); }
+/* L'ultima partita rivista dal Maestro (scritta dal tavolo in localStorage «osa-maestro-ultima») */
+.ultima { border: 2px solid var(--sigillo); border-radius: 10px; padding: 18px 20px; display: flex; flex-direction: column; gap: 10px; }
+.ultima[hidden] { display: none; }
+.ultima h2 { font-size: clamp(22px, 3.6vw, 26px); }
+.ultima .quando { font-size: 14px; color: var(--inchiostro-tenue); margin: 0; }
+.ultima ol { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 10px; }
+.ultima li p { margin: 2px 0; }
+.ultima .fatto { text-decoration: line-through; text-decoration-color: var(--sigillo); }
+.ultima .giusto { color: var(--bambu); font-weight: 700; }
+.ultima a { color: var(--sigillo); font-weight: 700; }
 @media (max-width: 480px) { .kata { grid-template-columns: 1fr; gap: 10px; } }
 </style>
-
 <style>
-.torna { display: inline-block; margin-bottom: 10px; color: var(--bambu); text-decoration: none; font-weight: 600; }
 .strada { border-top: 1px solid var(--filo); padding-top: 18px; margin-top: 8px; }
 .strada h2 { font-family: var(--display); margin: 0 0 6px; }
 .strada .cifre { display: flex; flex-wrap: wrap; gap: 18px; margin: 10px 0 14px; }
@@ -76,23 +88,26 @@ footer a { color: var(--bambu); overflow-wrap: anywhere; }
 .strada li { margin: 6px 0; }
 .strada .tenue { color: var(--inchiostro-tenue); }
 </style>
-</head>
-<body>
+
 <main>
   <header>
-    <a class="torna" href="index.html">← Torna al tavolo</a><br><span class="occhiello">Old School 93/94 · Swedish</span>
+    <a class="torna" href="index.html">← Torna al tavolo</a>
+    <span class="occhiello">Old School 93/94 · Swedish</span>
     <h1>Il Dojo Old School</h1>
-    <p class="intro">Sedici kata e una mappa degli avversari per giocare come un maestro. Ogni lezione viene dagli articoli dei giocatori più esperti del formato e da come ho insegnato a giocare all'avversaria del tuo gioco. Leggine una alla volta, poi falla in partita finché non diventa automatica.</p>
+    <p class="intro">Trenta kata e una mappa degli avversari per giocare come un maestro. Ogni lezione viene dagli articoli dei giocatori più esperti del formato e da come ho insegnato a giocare all'avversaria del tuo gioco. Leggine una alla volta, poi falla in partita finché non diventa automatica.</p>
     <p class="maestro">«Marco-san, prima impara a capire chi sei in questa partita. Poi impara a colpire.»</p>
   </header>
 
+  <section class="ultima" id="ultima-partita" hidden aria-live="polite"></section>
+  <section class="ultima" id="ricorrenti" hidden aria-live="polite"></section>
+
   <section class="strada" id="la-tua-strada">
     <h2>La tua strada</h2>
-    <p class="tenue">A fine partita premi «🥋 Dove ho sbagliato?»: il Maestro rigioca le tue decisioni e qui si ricorda gli errori che si ripetono. In partita, il pulsante 🥋 Dojo ti suggerisce le mosse e ti avvisa dove hai già sbagliato.</p>
+    <p class="tenue">A fine partita apri «🥋 Maestro Miyagi» → «Dove ho sbagliato»: il Maestro rigioca le tue decisioni e qui si ricorda gli errori che si ripetono. In partita, la scheda «Adesso» ti suggerisce le mosse e ti avvisa dove hai già sbagliato.</p>
     <div id="strada-contenuto" class="tenue">Carico la tua strada…</div>
   </section>
 
-  <section class="kata">
+  <section class="kata" id="kata-1">
     <div class="sigillo" aria-hidden="true">一</div>
     <div class="corpo">
       <h2>Chi picchia e chi si difende</h2>
@@ -104,7 +119,7 @@ footer a { color: var(--bambu); overflow-wrap: anywhere; }
     </div>
   </section>
 
-  <section class="kata">
+  <section class="kata" id="kata-2">
     <div class="sigillo" aria-hidden="true">二</div>
     <div class="corpo">
       <h2>Metti la cera: prima l'esca</h2>
@@ -116,7 +131,7 @@ footer a { color: var(--bambu); overflow-wrap: anywhere; }
     </div>
   </section>
 
-  <section class="kata">
+  <section class="kata" id="kata-3">
     <div class="sigillo" aria-hidden="true">三</div>
     <div class="corpo">
       <h2>Togli la cera: non scoprirti</h2>
@@ -128,7 +143,7 @@ footer a { color: var(--bambu); overflow-wrap: anywhere; }
     </div>
   </section>
 
-  <section class="kata">
+  <section class="kata" id="kata-4">
     <div class="sigillo" aria-hidden="true">四</div>
     <div class="corpo">
       <h2>Il mana rubato</h2>
@@ -140,7 +155,7 @@ footer a { color: var(--bambu); overflow-wrap: anywhere; }
     </div>
   </section>
 
-  <section class="kata">
+  <section class="kata" id="kata-5">
     <div class="sigillo" aria-hidden="true">五</div>
     <div class="corpo">
       <h2>Rispondere costa meno</h2>
@@ -152,7 +167,7 @@ footer a { color: var(--bambu); overflow-wrap: anywhere; }
     </div>
   </section>
 
-  <section class="kata">
+  <section class="kata" id="kata-6">
     <div class="sigillo" aria-hidden="true">六</div>
     <div class="corpo">
       <h2>Le terre da rompere</h2>
@@ -164,7 +179,7 @@ footer a { color: var(--bambu); overflow-wrap: anywhere; }
     </div>
   </section>
 
-  <section class="kata">
+  <section class="kata" id="kata-7">
     <div class="sigillo" aria-hidden="true">七</div>
     <div class="corpo">
       <h2>La fabbrica che osserva</h2>
@@ -176,7 +191,7 @@ footer a { color: var(--bambu); overflow-wrap: anywhere; }
     </div>
   </section>
 
-  <section class="kata">
+  <section class="kata" id="kata-8">
     <div class="sigillo" aria-hidden="true">八</div>
     <div class="corpo">
       <h2>Orb contro Orb</h2>
@@ -187,7 +202,7 @@ footer a { color: var(--bambu); overflow-wrap: anywhere; }
     </div>
   </section>
 
-  <section class="kata">
+  <section class="kata" id="kata-9">
     <div class="sigillo" aria-hidden="true">九</div>
     <div class="corpo">
       <h2>Il tempo delle giocate</h2>
@@ -198,7 +213,7 @@ footer a { color: var(--bambu); overflow-wrap: anywhere; }
     </div>
   </section>
 
-  <section class="kata">
+  <section class="kata" id="kata-10">
     <div class="sigillo" aria-hidden="true">十</div>
     <div class="corpo">
       <h2>La sideboard guarda avanti</h2>
@@ -210,7 +225,7 @@ footer a { color: var(--bambu); overflow-wrap: anywhere; }
     </div>
   </section>
 
-  <section class="kata">
+  <section class="kata" id="kata-11">
     <div class="sigillo" aria-hidden="true">十一</div>
     <div class="corpo">
       <h2>Chi inizia e chi pesca</h2>
@@ -220,7 +235,7 @@ footer a { color: var(--bambu); overflow-wrap: anywhere; }
     </div>
   </section>
 
-  <section class="kata">
+  <section class="kata" id="kata-12">
     <div class="sigillo" aria-hidden="true">十二</div>
     <div class="corpo">
       <h2>Il grimorio è una risorsa</h2>
@@ -231,7 +246,7 @@ footer a { color: var(--bambu); overflow-wrap: anywhere; }
     </div>
   </section>
 
-  <section class="kata">
+  <section class="kata" id="kata-13">
     <div class="sigillo" aria-hidden="true">十三</div>
     <div class="corpo">
       <h2>Due per uno</h2>
@@ -243,7 +258,7 @@ footer a { color: var(--bambu); overflow-wrap: anywhere; }
     </div>
   </section>
 
-  <section class="kata">
+  <section class="kata" id="kata-14">
     <div class="sigillo" aria-hidden="true">十四</div>
     <div class="corpo">
       <h2>Il ritmo</h2>
@@ -255,7 +270,7 @@ footer a { color: var(--bambu); overflow-wrap: anywhere; }
     </div>
   </section>
 
-  <section class="kata">
+  <section class="kata" id="kata-15">
     <div class="sigillo" aria-hidden="true">十五</div>
     <div class="corpo">
       <h2>Il mulino dei sogni</h2>
@@ -267,7 +282,7 @@ footer a { color: var(--bambu); overflow-wrap: anywhere; }
     </div>
   </section>
 
-  <section class="kata">
+  <section class="kata" id="kata-16">
     <div class="sigillo" aria-hidden="true">十六</div>
     <div class="corpo">
       <h2>La mossa disperata</h2>
@@ -279,7 +294,7 @@ footer a { color: var(--bambu); overflow-wrap: anywhere; }
     </div>
   </section>
 
-  <section class="kata">
+  <section class="kata" id="kata-17">
     <div class="sigillo" aria-hidden="true">十七</div>
     <div class="corpo">
       <h2>Sacrifica la tua terra</h2>
@@ -291,7 +306,7 @@ footer a { color: var(--bambu); overflow-wrap: anywhere; }
     </div>
   </section>
 
-  <section class="kata">
+  <section class="kata" id="kata-18">
     <div class="sigillo" aria-hidden="true">十八</div>
     <div class="corpo">
       <h2>Para, poi colpisci</h2>
@@ -303,7 +318,7 @@ footer a { color: var(--bambu); overflow-wrap: anywhere; }
     </div>
   </section>
 
-  <section class="kata">
+  <section class="kata" id="kata-19">
     <div class="sigillo" aria-hidden="true">十九</div>
     <div class="corpo">
       <h2>Cambia la mira</h2>
@@ -315,8 +330,80 @@ footer a { color: var(--bambu); overflow-wrap: anywhere; }
     </div>
   </section>
 
-  <section class="kata">
+  <section class="kata" id="kata-20">
     <div class="sigillo" aria-hidden="true">二十</div>
+    <div class="corpo">
+      <h2>La minaccia vera</h2>
+      <p class="detto">«Le risposte sono poche: tienile per la carta che da sola ti batte, e quando arriva non aspettare.»</p>
+      <p>Nel 93/94 le risposte pulite sono poche: <span class="carta">Swords to Plowshares</span>, <span class="carta">Lightning Bolt</span>, <span class="carta">Terror</span>, <span class="carta">Disenchant</span>. Contro <span class="carta">Juzám Djinn</span>, <span class="carta">Serra Angel</span> o <span class="carta">Erhnam Djinn</span> le alternative sono Moat, Maze, The Abyss… oppure perdere. Per questo non si sprecano sulla prima creaturina. Ma vale anche il contrario: le minacce si misurano da cosa fanno <em>ogni turno</em>, non dalla forza. <span class="carta">Hypnotic Specter</span> è un 2/2, eppure ogni colpo ti costa una carta: va tolto subito. Lo stesso per i motori di carte (<span class="carta">Library of Alexandria</span>, <span class="carta">Jayemdae Tome</span>, <span class="carta">Disrupting Scepter</span>) e per chi ti uccide le creature ogni turno (<span class="carta">Royal Assassin</span>, <span class="carta">Prodigal Sorcerer</span>).</p>
+      <p class="esempio"><strong>Esempio:</strong> hai Swords e lui lancia un Savannah Lions: tienila. Al turno dopo arriva lo Specter: adesso sì, prima che ti colpisca. Con Disenchant in mano, prima Moat o The Abyss se il tuo piano sono le creature, poi Sol Ring; il Mox per ultimo.</p>
+      <p class="esercizio"><strong>Esercizio:</strong> prima di usare una rimozione chiediti: «Se questa carta resta in campo cinque turni, perdo la partita?». Se la risposta è no, aspetta.</p>
+      <span class="stato fatto">L'avversaria tiene le rimozioni per la minaccia vera</span>
+    </div>
+  </section>
+
+  <section class="kata" id="kata-21">
+    <div class="sigillo" aria-hidden="true">二十一</div>
+    <div class="corpo">
+      <h2>La fabbrica è un artefatto</h2>
+      <p class="detto">«Quando la terra si alza e cammina, è il momento di colpirla.»</p>
+      <p><span class="carta">Mishra's Factory</span> è una terra: scappa a Wrath of God, Balance e a tutte le stregonerie. Diventa una creatura artefatto 2/2 solo quando la anima, e in difesa si pompa da sola a 3/3. Quel momento è l'unico in cui <span class="carta">Shatter</span>, <span class="carta">Divine Offering</span>, <span class="carta">Crumble</span>, <span class="carta">Disenchant</span> o <span class="carta">Lightning Bolt</span> la possono colpire: lasci che l'animazione si risolva, poi rispondi mentre attacca o dopo che ha bloccato. Togli una minaccia e una terra con una carta sola. Ricorda anche che, animata, è un artefatto: <span class="carta">The Abyss</span> non la uccide e sotto <span class="carta">Moat</span> può bloccare.</p>
+      <p class="esempio"><strong>Esempio:</strong> lui attacca con la Factory animata e tu hai Divine Offering con due terre stappate: lanciala adesso, su di lei. Al tuo turno, quando è di nuovo una terra, non potresti più farlo. E non sprecare Divine Offering su un Mox se lui ha una Factory.</p>
+      <p class="esercizio"><strong>Esercizio:</strong> quando l'avversario ha una Factory, tieni aperto nel suo turno il mana della tua rimozione d'artefatti: spesso basta questo perché non osi animarla.</p>
+      <span class="stato fatto">L'avversaria lo fa già: me l'hai insegnato tu</span>
+    </div>
+  </section>
+
+  <section class="kata" id="kata-22">
+    <div class="sigillo" aria-hidden="true">二十二</div>
+    <div class="corpo">
+      <h2>Conta i danni</h2>
+      <p class="detto">«Non correre contro una lama più veloce.»</p>
+      <p>Prima di attaccare o di bloccare, conta: in quanti turni lo uccidi tu, in quanti ti uccide lui. Se la sua lama è più veloce non metterti a correre: tieni a casa abbastanza creature da sopravvivere al suo contrattacco, e attacca con tutto il resto. Se invece hai il letale, non lasciarlo sul tavolo. La vita è una risorsa: un blocco che ti fa perdere una creatura utile per risparmiare due punti vita non conviene, a meno che quei punti ti tengano in vita.</p>
+      <p class="esempio"><strong>Esempio:</strong> lui è a 6, tu hai due Hill Giant stappati e lui nessun bloccante: è letale, attacca. Se invece lui ha un Juzám e tu sei a 8, attaccare con tutto ti lascia scoperto: al contrattacco prendi 5 e sei a portata di Bolt.</p>
+      <p class="esercizio"><strong>Esercizio:</strong> a ogni dichiarazione d'attacco di' ad alta voce due numeri: «turni per ucciderlo» e «turni per uccidermi».</p>
+      <span class="stato fatto">L'avversaria lo fa già</span>
+    </div>
+  </section>
+
+  <section class="kata" id="kata-23">
+    <div class="sigillo" aria-hidden="true">二十三</div>
+    <div class="corpo">
+      <h2>La mano che parte</h2>
+      <p class="detto">«Se stai pensando al mulligan, fallo.»</p>
+      <p>Una mano da sette che non lancia magie è peggio di una da sei che gioca. La prova di Allan Linderup Smed: aggiungi alla mano, con la fantasia, una magia da tre e una terra incolore. Se nemmeno così parte, fai mulligan. Attento alle mani con <span class="carta">Library of Alexandria</span> e niente mana colorato: basta uno Strip Mine e la partita è persa prima di cominciare. Al contrario, una sola terra con due acceleratori da zero o uno (Mox, Sol Ring) può bastare.</p>
+      <p class="esempio"><strong>Esempio:</strong> Island, Library of Alexandria, Serra Angel, Swords, Counterspell, Juzám, Mox Jet: nessuna fonte bianca, una sola fonte blu. Sembra ricca, ma se gli tolgono l'Island non fai niente. Mulligan.</p>
+      <p class="esercizio"><strong>Esercizio:</strong> prima di tenere una mano, di' quali magie lanci nei primi tre turni. Se non ne trovi due, mulligan.</p>
+      <span class="stato fatto">L'avversaria lo fa già</span>
+    </div>
+  </section>
+
+  <section class="kata" id="kata-24">
+    <div class="sigillo" aria-hidden="true">二十四</div>
+    <div class="corpo">
+      <h2>Ogni carta costa una carta</h2>
+      <p class="detto">«Un grande colpo che prende una carta sola è un colpo sprecato.»</p>
+      <p>Il vantaggio carte è il cuore del Magic (Brian Weissman, il padre di The Deck): ogni carta che lanci costa una carta, non solo mana. <span class="carta">Wrath of God</span>, <span class="carta">Balance</span>, <span class="carta">Mind Twist</span> e <span class="carta">Fireball</span> divisa valgono quando prendono due o più carte dell'avversario. Usarle su una carta sola è uno scambio alla pari che butta via la loro forza. Aspetta il momento: Wrath quando lui ha messo giù più creature di te, Mind Twist quando ha la mano piena e magari è tappato, Balance quando hai svuotato la tua mano.</p>
+      <p class="esempio"><strong>Esempio:</strong> lui ha una sola creatura e quattro carte in mano: non sprecare Wrath, usa Swords se ce l'hai. Il Wrath tienilo per quando avrà messo giù altre due creature.</p>
+      <p class="esercizio"><strong>Esercizio:</strong> prima di lanciare una magia che colpisce tante carte, conta quante carte sue prende e quante tue. Sotto il due per uno, aspetta.</p>
+      <span class="stato fatto">L'avversaria lo valuta prima di lanciare</span>
+    </div>
+  </section>
+
+  <section class="kata" id="kata-25">
+    <div class="sigillo" aria-hidden="true">二十五</div>
+    <div class="corpo">
+      <h2>La terra giusta</h2>
+      <p class="detto">«La prima terra che giochi è quella che puoi permetterti di perdere.»</p>
+      <p>L'ordine delle terre è una decisione. Al primo turno non giocare la terra che non puoi permetterti di perdere contro <span class="carta">Strip Mine</span> o <span class="carta">Sinkhole</span>: l'unica fonte del tuo secondo colore resta in mano finché serve. Nascondere il secondo colore dice all'avversario meno di quello che hai. Se la terra non ti serve per lanciare qualcosa prima del combattimento, giocala nella seconda fase principale: lui blocca senza sapere quanto mana hai.</p>
+      <p class="esempio"><strong>Esempio:</strong> hai Plains, Volcanic Island e in mano Swords e Counterspell. Turno uno: Plains. La Volcanic è la tua unica fonte blu: se la giochi subito e lui ha Strip Mine, i Counterspell restano in mano.</p>
+      <p class="esercizio"><strong>Esercizio:</strong> ogni turno, prima di giocare la terra, chiediti: «Se questa sparisce, cosa non posso più lanciare?».</p>
+      <span class="stato prossimo">È una lezione per te</span>
+    </div>
+  </section>
+
+  <section class="kata" id="kata-26">
+    <div class="sigillo" aria-hidden="true">二十六</div>
     <div class="corpo">
       <h2>Le lezioni dei campioni</h2>
       <p class="detto">«Il maestro saggio impara anche dagli errori degli altri.»</p>
@@ -331,9 +418,8 @@ footer a { color: var(--bambu); overflow-wrap: anywhere; }
       <span class="stato fatto">L'avversaria le conosce già</span>
     </div>
   </section>
-
-  <section class="kata">
-    <div class="sigillo" aria-hidden="true">廿一</div>
+  <section class="kata" id="kata-27">
+    <div class="sigillo" aria-hidden="true">二十七</div>
     <div class="corpo">
       <h2>Il labirinto e il mana tenuto aperto</h2>
       <p class="detto">«Il colpo che non arriva non fa male. Il mana che non usi è perso.»</p>
@@ -350,9 +436,8 @@ footer a { color: var(--bambu); overflow-wrap: anywhere; }
       <span class="stato fatto">L'avversaria le conosce già</span>
     </div>
   </section>
-
-  <section class="kata">
-    <div class="sigillo" aria-hidden="true">魔</div>
+  <section class="kata" id="kata-28">
+    <div class="sigillo" aria-hidden="true">二十八</div>
     <div class="corpo">
       <h2>Erhnamgeddon</h2>
       <p class="detto">«Prima pianta l'albero. Poi brucia la foresta degli altri.»</p>
@@ -367,9 +452,8 @@ footer a { color: var(--bambu); overflow-wrap: anywhere; }
       <span class="stato fatto">Studiato al banco: oltre 6000 partite</span>
     </div>
   </section>
-
-  <section class="kata">
-    <div class="sigillo" aria-hidden="true">夢</div>
+  <section class="kata" id="kata-29">
+    <div class="sigillo" aria-hidden="true">二十九</div>
     <div class="corpo">
       <h2>Dreams of the Sea</h2>
       <p class="detto">«Conosci il tuo mazzo come le tue tasche, e il nemico non ti sorprenderà.»</p>
@@ -393,9 +477,8 @@ footer a { color: var(--bambu); overflow-wrap: anywhere; }
       <span class="stato fatto">Studiato al banco: oltre 6000 partite</span>
     </div>
   </section>
-
-  <section class="kata">
-    <div class="sigillo" aria-hidden="true">験</div>
+  <section class="kata" id="kata-30">
+    <div class="sigillo" aria-hidden="true">三十</div>
     <div class="corpo">
       <h2>Le lezioni dell'esperienza</h2>
       <p class="detto">«Diecimila colpi insegnano più di mille parole.»</p>
@@ -408,8 +491,7 @@ footer a { color: var(--bambu); overflow-wrap: anywhere; }
       <span class="stato fatto">Misurato al banco: decine di migliaia di partite</span>
     </div>
   </section>
-
-  <section class="kata">
+  <section class="kata" id="nemico">
     <div class="sigillo" aria-hidden="true">敵</div>
     <div class="corpo">
       <h2>Conosci il nemico</h2>
@@ -436,6 +518,61 @@ footer a { color: var(--bambu); overflow-wrap: anywhere; }
     </div>
   </section>
 
+<!-- PARTITE VERE: inizio (tools/dojo_partite_vere.py) -->
+  <section class="kata" id="partite-vere">
+    <div class="sigillo" aria-hidden="true">史</div>
+    <div class="corpo">
+      <h2>Dalle partite vere</h2>
+      <p class="detto">«Chi ha già perso per un errore ti insegna gratis.»</p>
+      <p>Errori e giocate raccontati nei resoconti dei tornei Old School: chi li ha fatti, dove, e cosa insegnano. Il Maestro, a fine partita, ti cita quella che parla delle tue stesse carte.</p>
+      <p class="esempio" id="vera-strip-esca">Strip Mine sulla Mishra&#x27;s Factory di The Deck è un&#x27;esca: Bockman ci cascò e Teddy, subito dopo, calò Library of Alexandria, che non aveva più niente per fermare. Tieni la Strip per la terra che vince la partita lunga. <a href="https://www.hipstersofthecoast.com/2018/08/a-time-traveling-tournament-report-94-old-school/" target="_blank" rel="noopener">Bockman (Troll Disco) contro Teddy (The Deck), torneo 93/94 a Columbia, 2018</a></p>
+      <p class="esempio" id="vera-strip-stallo">Quando due Mishra&#x27;s Factory si fermano a vicenda, la Strip Mine sulla sua sblocca la partita: Veenman andò in vantaggio così. <a href="https://oldschool-mtg.blogspot.com/2017/12/gathering-of-knights-of-thorn-iii.html" target="_blank" rel="noopener">Veenman (Erhnam Burn), Knights of Thorn III, 2017</a></p>
+      <p class="esempio" id="vera-strip-colore">Togli l&#x27;unica fonte del colore che le serve. Litz non fece Strip Mine sull&#x27;unica Tundra dell&#x27;avversario: arrivò Moat e la partita finì lì. «Se avessi rotto la sua Tundra...» <a href="https://oldschool-mtg.blogspot.com/2014/06/suicide-black-tournament-report-from.html" target="_blank" rel="noopener">Heiner Litz (Suicide Black), Eudemonia, 2014</a></p>
+      <p class="esempio" id="vera-terra-doppia">Contro chi ha Sinkhole e Strip Mine, gioca prima le terre base e tieni in mano la doppia: Veenman tenne la Taiga e non la perse. (Contro Mind Twist, però, la doppia in mano si perde lo stesso.) <a href="https://oldschool-mtg.blogspot.com/2017/12/gathering-of-knights-of-thorn-iii.html" target="_blank" rel="noopener">Veenman, Knights of Thorn III, 2017</a></p>
+      <p class="esempio" id="vera-library-sette">Library of Alexandria vuole esattamente sette carte in mano: usala PRIMA di giocare la terra o un Mox. Rausch se ne dimenticò in finale e restò a sei carte. <a href="https://oldschool-mtg.blogspot.com/2015/05/rauschs-story-tournament-report-from_31.html" target="_blank" rel="noopener">Rausch (Millstone Dreams), finale Card and Board, 2015</a></p>
+      <p class="esempio" id="vera-orb-library">Il primo bersaglio del Chaos Orb è Library of Alexandria: un Orb mancato su Library al secondo turno regalò cinque carte all&#x27;avversario. Rausch fece lo stesso errore due volte. <a href="https://oldschool-mtg.blogspot.com/2016/07/party-crashing-at-wexio-2016.html" target="_blank" rel="noopener">Wexio 2016; Rausch su Eternal Central</a></p>
+      <p class="esempio" id="vera-orb-troll">Una creatura che si rigenera non si toglie con le carte che distruggono, ma il Chaos Orb sì: in semifinale a Ovino l&#x27;avversario di Rinaldi attaccò invece di lanciare l&#x27;Orb sul Sedge Troll, e quella scelta gli costò la partita. <a href="https://oldschool-mtg.blogspot.com/2016/05/springtime-at-ovino-guest-report-from.html" target="_blank" rel="noopener">Rinaldi, semifinale Ovino X, Milano 2016</a></p>
+      <p class="esempio" id="vera-orb">Il Chaos Orb va sul permanente che da solo ti batte (Library, una creatura grossa, Moat): ogni turno che aspetti, quella carta lavora per lei. <a href="https://oldschool-mtg.blogspot.com/2016/07/party-crashing-at-wexio-2016.html" target="_blank" rel="noopener">Wexio 2016 e Ovino X</a></p>
+      <p class="esempio" id="vera-bolt-uu">Con due mana blu aperti dall&#x27;altra parte, il Bolt sulla sua creatura si fa contrastare: Gregori aspettò il turno di Alban Lauter e il Bolt finì sotto Counterspell. Brucia quando ha tappato le isole. <a href="https://oldschool-mtg.blogspot.com/2018/05/more-gold-but-at-end-it-is-just-bronze.html" target="_blank" rel="noopener">Gregori, semifinale n00bcon X, 2018</a></p>
+      <p class="esempio" id="vera-factory-bolt">Mishra&#x27;s Factory più un Bolt uccidono anche un Juzám: Gregori bloccò il 5/5 con la Factory e lo finì col Bolt. Vale anche al contrario: attaccare contro una Factory stappata con il rosso aperto è un rischio. <a href="https://oldschool-mtg.blogspot.com/2018/05/more-gold-but-at-end-it-is-just-bronze.html" target="_blank" rel="noopener">Gregori, n00bcon X, 2018</a></p>
+      <p class="esempio" id="vera-chain-copia">Chain Lightning contro chi ha due mana rossi torna indietro: a n00bcon 9 la copia finì sul Sedge Troll di chi l&#x27;aveva lanciata. <a href="https://oldschool-mtg.blogspot.com/2020/07/n00bcon-9-2017-belated-tournament-report.html" target="_blank" rel="noopener">Alex, n00bcon 9, 2017</a></p>
+      <p class="esempio" id="vera-pressione">Contro il burn la pressione presto è tutto: le sue bruciature vanno sulle tue creature invece che sulla tua faccia. Felipe Garcia perse la prima partita «senza mai poter mettere pressione» e vinse la seconda con un Su-Chi al primo turno. <a href="https://oldschool-mtg.blogspot.com/2014/11/atog-smash-report-from-playoteket.html" target="_blank" rel="noopener">Felipe Garcia (Atog), Playoteket 2014</a></p>
+      <p class="esempio" id="vera-sylvan-vite">Sylvan Library contro il burn: le vite che paghi sono danni che lei non deve più fare. Meddens pagò 8 vite e morì a un Chain Lightning. <a href="https://oldschool-mtg.blogspot.com/2018/03/hill-giant-cup-2018-guest-report-from.html" target="_blank" rel="noopener">Joep Meddens, Hill Giant Cup 2018</a></p>
+      <p class="esempio" id="vera-drain-subito">Quando il colpo è buono adesso, non aspettare un X più grande: Myfz tenne Drain Life per farlo più forte e un Psionic Blast di fine turno lo uccise. «Avrei vinto se avessi giocato il Drain». <a href="https://oldschool-mtg.blogspot.com/2014/11/myfzs-story.html" target="_blank" rel="noopener">Myfz, finale BSK 2014</a></p>
+      <p class="esempio" id="vera-finestra-tappato">Quando lei tappa tutto per la sua grande magia, è il tuo momento: Mari Steinhage contrastò il Fireball letale e si prese l&#x27;incontro; Meddens rispose a un Fireball da 15 con Psionic Blast. <a href="https://oldschool-mtg.blogspot.com/2019/03/how-knight-of-thorn-became-paladin-of.html" target="_blank" rel="noopener">Mari Steinhage, Paladins of the North 2019; Meddens, Hill Giant Cup 2018</a></p>
+      <p class="esempio" id="vera-contromagia-risparmiata">Non contrastare la minaccia piccola se poi ti manca il mana per quella grande: Mg contrastò uno Storm Seeker e non ebbe più mana per l&#x27;Erhnam Djinn, che vinse la partita. <a href="https://oldschool-mtg.blogspot.com/2016/02/arvika-festival-2.html" target="_blank" rel="noopener">Mg, Arvika Festival 2, 2016</a></p>
+      <p class="esempio" id="vera-chiave-sotto-contromagia">Il permanente chiave si gioca quando lei è tappata, o dopo averle fatto sprecare le contromagie: Klintbäck ammise che The Abyss al terzo turno senza un Counterspell a coprirla era «una giocata povera»; Alex tenne Blood Moon un turno e lo calò dopo il Braingeyser avversario. <a href="https://oldschool-mtg.blogspot.com/2018/03/third-time-is-charm.html" target="_blank" rel="noopener">Klintbäck, finale Arvika 2018; Alex, n00bcon 9</a></p>
+      <p class="esempio" id="vera-reb-tenuto">Tieni l&#x27;Elemental Blast per la carta che conta: Rinaldi lasciò passare un Ancestral e usò il REB per riprendersi il Troll da Control Magic, e vinse. <a href="https://oldschool-mtg.blogspot.com/2016/05/springtime-at-ovino-guest-report-from.html" target="_blank" rel="noopener">Rinaldi, Ovino X, 2016</a></p>
+      <p class="esempio" id="vera-esca-combo">Prima della combo, l&#x27;esca: Mg vinse quando fece contrastare un&#x27;Amnesia, e perse quando non insistette. «Forse dovevo fare più esche con Power Sink». <a href="https://oldschool-mtg.blogspot.com/2016/02/arvika-festival-2.html" target="_blank" rel="noopener">Mg (Power Monolith), Arvika Festival 2, 2016</a></p>
+      <p class="esempio" id="vera-geddon-chiude">Quando sei avanti sul tavolo, Armageddon chiude la partita: Mg calò Serra Angel invece dell&#x27;Armageddon e perse. «Il Geddon avrebbe praticamente chiuso la partita». <a href="https://oldschool-mtg.blogspot.com/2016/07/party-crashing-at-wexio-2016.html" target="_blank" rel="noopener">Mg, Wexio 2016</a></p>
+      <p class="esempio" id="vera-non-scoprirti">Contro chi può fare Balance o Wrath, le creature una alla volta: Veenman tenne il Dervish in mano finché i Birds avversari erano vivi e vinse; Gregori calò Gloom e Specter e li perse a un Balance al terzo turno con il Lotus. <a href="https://oldschool-mtg.blogspot.com/2017/12/gathering-of-knights-of-thorn-iii.html" target="_blank" rel="noopener">Veenman, Knights of Thorn III; Gregori, Ovino XI Milano 2016</a></p>
+      <p class="esempio" id="vera-una-copia">Della carta che vince la partita calane una sola copia e tieni l&#x27;altra di riserva: Mg calò due Ivory Tower e un Demonic Tutor trovò la risposta per entrambe. <a href="https://oldschool-mtg.blogspot.com/2016/07/party-crashing-at-wexio-2016.html" target="_blank" rel="noopener">Mg, finale Wexio 2016</a></p>
+      <p class="esempio" id="vera-twist-dopo-wheel">Mind Twist rende di più quando lei ha appena riempito la mano (Wheel of Fortune, Timetwister) o è tutta tappata: Rausch fece Mind Twist sulle sette carte nuove dopo un Wheel. <a href="https://oldschool-mtg.blogspot.com/2015/05/rauschs-story-tournament-report-from_31.html" target="_blank" rel="noopener">Rausch, Card and Board 2015; Rinaldi, Ovino X</a></p>
+      <p class="esempio" id="vera-twister-indietro">Timetwister è la carta di chi è indietro sul tavolo: Gregori, sotto contro un Erhnam, lo lanciò, trovò Time Walk e Bolt e vinse. Contro il burn a poche vite, invece, regala le bruciature all&#x27;avversario. <a href="https://oldschool-mtg.blogspot.com/2016/10/lotusless-report-from-milan.html" target="_blank" rel="noopener">Gregori, Ovino XI Milano 2016</a></p>
+      <p class="esempio" id="vera-time-walk">Time Walk vale quanto quello che fai nel turno in più: creature che attaccano, una terra, una Howling Mine che pesca di nuovo. A vuoto è solo una carta. <a href="https://oldschool-mtg.blogspot.com/2014/11/atog-smash-report-from-playoteket.html" target="_blank" rel="noopener">Playoteket 2014</a></p>
+      <p class="esempio" id="vera-mulligan-una-terra">Una mano con una terra sola non si tiene quando lei può avere Strip Mine: Veenman tenne sei carte con un Mox e nessuna terra, e perse. «Non vuoi mai tenere una mano con una terra». <a href="https://www.eternalcentral.com/9394bantamgeddon/" target="_blank" rel="noopener">Veenman, Knights of Thorn III; guida BantamGeddon di Jaco</a></p>
+      <p class="esempio" id="vera-mulligan-lenta">Contro gli artefatti veloci una mano lenta perde anche con Library: «a volte Library non basta» (Klintbäck). Serve una mano che risponde presto. <a href="https://oldschool-mtg.blogspot.com/2018/03/third-time-is-charm.html" target="_blank" rel="noopener">Klintbäck, Arvika 2018</a></p>
+      <p class="esempio" id="vera-mulligan-pezzo">Chi gioca un blocco (Ivory Tower, Moat, The Abyss) deve fare il mulligan con più coraggio per avere il pezzo chiave: «devo fare mulligan in modo più aggressivo per la Ivory Tower» (Gunder). <a href="https://52weekbeta.blogspot.com/2019/09/old-school-players-ball-2019-tournament.html" target="_blank" rel="noopener">Gunder, Old School Player&#x27;s Ball 2019</a></p>
+      <p class="esempio" id="vera-mirror">Mirror Universe si gioca scendendo di vita apposta: Klintbäck scambiò le vite nel suo mantenimento e chiuse con Fireball e Factory, due partite su due. <a href="https://oldschool-mtg.blogspot.com/2018/03/third-time-is-charm.html" target="_blank" rel="noopener">Klintbäck (The Deck), Arvika 2018</a></p>
+      <p class="esempio" id="vera-vault-disenchant">Disenchant su Mana Vault quando lei ha appena pagato per stapparlo: Mari Steinhage prese così il massimo dal suo Disenchant. <a href="https://oldschool-mtg.blogspot.com/2019/03/how-knight-of-thorn-became-paladin-of.html" target="_blank" rel="noopener">Mari Steinhage, Paladins of the North 2019</a></p>
+      <p class="esempio" id="vera-disk-atog">Contro Atog e Disk la rimozione per artefatti va tenuta per il Disk, e si attacca in volo. <a href="https://oldschool-mtg.blogspot.com/2019/03/how-knight-of-thorn-became-paladin-of.html" target="_blank" rel="noopener">Mari Steinhage, Paladins of the North 2019</a></p>
+      <p class="esempio" id="vera-beatdown">Chi ha più rimozioni fa il controllo, l&#x27;altro deve picchiare (Smed, «Deck Types and Strategies»). Contro The Deck il mononero picchia dal primo turno con Specter; contro l&#x27;aggro rosso lo stesso mazzo aspetta e scambia. <a href="https://www.orkerhulen.dk/onewebmedia/Deck%20Archetypes%20and%20Strategies.pdf" target="_blank" rel="noopener">Allan Smed; Joypad Open, BSK 2014</a></p>
+      <h3>I piani contro ogni mazzo</h3>
+      <p class="esempio"><strong>The Deck:</strong> lei fa il controllo e vince la partita lunga con Library, Tome e Mirror: sei tu a dover picchiare. Toglile i colori (il bianco di Swords, Balance e Moat), gioca le minacce una per volta e mai tutte davanti a due isole stappate. <a href="https://oldschool-mtg.blogspot.com/2018/03/third-time-is-charm.html" target="_blank" rel="noopener">(fonte)</a></p>
+      <p class="esempio"><strong>Mononero:</strong> lei picchia presto con Specter e Juzám e ti toglie le terre con Sinkhole: Specter e Juzám vanno tolti appena arrivano, e un Mind Twist o un Balance la mettono in ginocchio perché non ha carte per riprendersi. <a href="https://oldschool-mtg.blogspot.com/2014/11/myfzs-story.html" target="_blank" rel="noopener">(fonte)</a></p>
+      <p class="esempio"><strong>Atog:</strong> lei picchia con gli artefatti: conta sempre tutto il danno possibile (Atog più ogni artefatto da mangiare) e tieni la rimozione per Atog e per il Disk. <a href="https://oldschool-mtg.blogspot.com/2014/11/atog-smash-report-from-playoteket.html" target="_blank" rel="noopener">(fonte)</a></p>
+      <p class="esempio"><strong>Erhnamgeddon:</strong> lei mette una creatura grossa e poi fa Armageddon: la creatura in campo prima del Geddon va tolta subito, e una terra tenuta in mano ti fa ripartire. <a href="https://www.eternalcentral.com/9394bantamgeddon/" target="_blank" rel="noopener">(fonte)</a></p>
+      <p class="esempio"><strong>Aggro rosso:</strong> lei picchia e chiude col burn: ogni vita conta (niente vite pagate a Sylvan o City of Brass senza motivo), blocca e scambia, e gioca creature che reggono un Bolt. <a href="https://oldschool-mtg.blogspot.com/2018/03/hill-giant-cup-2018-guest-report-from.html" target="_blank" rel="noopener">(fonte)</a></p>
+      <p class="esempio"><strong>Troll Disco:</strong> lei picchia con il Troll, che si rigenera dal suo stesso Disk: per il Troll serve Swords, Disintegrate o il Chaos Orb, e il Disk si contrasta o si toglie prima che salti. <a href="https://oldschool-mtg.blogspot.com/2016/05/springtime-at-ovino-guest-report-from.html" target="_blank" rel="noopener">(fonte)</a></p>
+      <p class="esempio"><strong>Millstone Dreams:</strong> lei fa il controllo e ti macina: pressione con creature che volano o reggono un Bolt, e la sua Library va colpita subito. <a href="https://www.eternalcentral.com/old-school-magic-93-94-playing-millstone-dreams-control/" target="_blank" rel="noopener">(fonte)</a></p>
+      <p class="esempio"><strong>Twiddle Vault:</strong> lei cerca i turni infiniti con Time Vault e Twiddle: la rimozione per artefatti va tenuta per il Vault, e mentre la combo non c&#x27;è sei tu a dover picchiare. <a href="https://oldschool-mtg.blogspot.com/2016/02/arvika-festival-2.html" target="_blank" rel="noopener">(fonte)</a></p>
+      <p class="esempio"><strong>Terre rotte:</strong> lei ti toglie il mana: gioca prima le terre base e tieni le doppie, e non lasciare un colore con una fonte sola. <a href="https://oldschool-mtg.blogspot.com/2017/12/gathering-of-knights-of-thorn-iii.html" target="_blank" rel="noopener">(fonte)</a></p>
+      <p class="esempio"><strong>Veleno:</strong> lei vince con i segnalini veleno, non con i danni: le creature che avvelenano vanno bloccate o tolte anche se sembrano piccole. <a href="https://www.orkerhulen.dk/onewebmedia/Deck%20Archetypes%20and%20Strategies.pdf" target="_blank" rel="noopener">(fonte)</a></p>
+      <span class="stato fatto">Il Maestro le usa a fine partita</span>
+    </div>
+  </section>
+<!-- PARTITE VERE: fine -->
+
   <footer>
     <h3>Da dove vengono le lezioni</h3>
     <ul>
@@ -444,15 +581,115 @@ footer a { color: var(--bambu); overflow-wrap: anywhere; }
       <li><a href="https://oldschool-mtg.blogspot.com/p/decks-to-beat.html">Decks to Beat</a> (Old School MTG): i mazzi che vincono i tornei.</li>
       <li>Wak Wak, <a href="https://www.wak-wak.se/9394/archetypes">93/94 Deck archetypes</a>: piano di gioco degli archetipi e <a href="https://www.wak-wak.se/9394decks/conceding-dreams">Conceding Dreams</a>.</li>
       <li>MTG Wiki: <a href="https://mtg.wiki/page/Card_advantage">Card advantage</a>, <a href="https://mtg.wiki/page/Tempo">Tempo</a> e <a href="https://mtg.wiki/page/Old_School">Old School</a>.</li>
+      <li>Allan Linderup Smed, <a href="https://www.orkerhulen.dk/onewebmedia/Becoming%20a%20better%20player.pdf">Becoming a Better Player</a> (93/94): mulligan, ordine delle terre, seconda fase principale, esche, vantaggio carte.</li>
+      <li>Mike Flores, <a href="https://articles.starcitygames.com/premium/eight-core-principles-of-whos-the-beatdown/">Who's the Beatdown</a> e <a href="https://magic.wizards.com/en/news/feature/role-assignment-2015-01-05">Role Assignment</a>: chi picchia, non correre contro una lama più veloce.</li>
+      <li>Oscar Tan, <a href="https://articles.starcitygames.com/articles/you-can-play-type-i-17-the-control-players-bible-part-i/">The Control Player's Bible</a>: Mana Drain, contromagie scelte, Mind Twist.</li>
+      <li>Patrick Chapin, <a href="https://articles.starcitygames.com/articles/next-level-magic-preview-card-advantage-and-virtual-card-advantage/">Card Advantage and Virtual Card Advantage</a> e Mark Rosewater su <a href="https://magic.wizards.com/en/news/making-magic/deck-2014-02-17">The Deck</a> di Brian Weissman.</li>
+      <li>Blog Old School MTG: <a href="https://oldschool-mtg.blogspot.com/2018/08/hammers-and-nails.html">Hammers and Nails</a> e <a href="https://oldschool-mtg.blogspot.com/2018/06/a-question-of-answers.html">A Question of Answers</a> (le risposte e le minacce vere).</li>
+      <li>MTG Wiki su Fandom (letta il 2026-11-23): <a href="https://mtg.fandom.com/wiki/Tempo">Tempo</a>, <a href="https://mtg.fandom.com/wiki/Card_advantage">Card advantage</a>, <a href="https://mtg.fandom.com/wiki/Wheel_effect">Wheel effect</a>, <a href="https://mtg.fandom.com/wiki/Land_destruction">Land destruction</a>, <a href="https://mtg.fandom.com/wiki/Erhnamgeddon">Erhnamgeddon</a>, <a href="https://mtg.fandom.com/wiki/The_Deck">The Deck</a>, <a href="https://mtg.fandom.com/wiki/List_of_Magic_slang">List of Magic slang</a>; testi e ruling delle carte da <a href="https://scryfall.com">Scryfall</a>.</li>
+      <li>Resoconti di tornei veri (Arvika, n00bcon, Ovino, BSK, Wexio, Knights of Thorn, Paladins of the North, Hill Giant Cup, Card and Board, Playoteket) sul <a href="https://oldschool-mtg.blogspot.com">blog Old School MTG</a>, su <a href="https://www.eternalcentral.com">Eternal Central</a>, <a href="https://www.hipstersofthecoast.com/2018/08/a-time-traveling-tournament-report-94-old-school/">Hipsters of the Coast</a> e <a href="https://52weekbeta.blogspot.com/2019/09/old-school-players-ball-2019-tournament.html">52 Week Beta</a>: sono le <a href="#partite-vere">partite vere</a>.</li>
+      <li>Le malizie che mi hai insegnato tu: Mishra's Factory, Library of Alexandria, spaccaterre, Millstone sul proprio grimorio.</li>
       <li>Timmy the Sorcerer (Timmy Talks) su YouTube: piani di gioco dalle descrizioni delle partite del Guardian Beast Cup 2 e del Raging Bull Series 26.</li>
       <li>Report dei tornei sul blog <a href="https://oldschool-mtg.blogspot.com/">Old School MTG</a>: Valerio Gregori al Mondiale Winc0n 2022, Alex Rutten a n00bcon 13 e n00bcon 2024, Will Magrann ad Arvika, n00bfest 2023, DreamyDiamondWalls.</li>
       <li>mtg.wiki: <a href="https://mtg.wiki/page/Control_deck">Control deck</a>, Card advantage, Tempo, Old School.</li>
-      <li>Le malizie che mi hai insegnato tu: Mishra's Factory, Library of Alexandria, spaccaterre, Millstone sul proprio grimorio.</li>
     </ul>
     <p>«Nessun cattivo allievo, Marco-san. Solo partite non ancora giocate.»</p>
   </footer>
 </main>
 <script src="comune.js"></script>
+<script>
+// L'ultima partita rivista dal Maestro: il tavolo la lascia in localStorage a fine partita (app.js, mostraMaestro).
+(function () {
+  let r = null;
+  try { r = JSON.parse(localStorage.getItem("osa-maestro-ultima") || "null"); } catch (e) { r = null; }
+  const box = document.getElementById("ultima-partita");
+  if (!r || !box) return;
+  const el = (tag, testo, classe) => {
+    const e = document.createElement(tag);
+    if (testo) e.textContent = testo;
+    if (classe) e.className = classe;
+    return e;
+  };
+  const link = (n, titolo) => {
+    const a = el("a", `Kata ${n}: ${titolo}`);
+    a.href = `#kata-${n}`;
+    return a;
+  };
+  const quando = r.quando ? new Date(r.quando) : null;
+  box.append(el("h2", "La tua ultima partita, vista dal Maestro"));
+  box.append(el("p", (quando ? quando.toLocaleString("it-IT", { dateStyle: "medium", timeStyle: "short" }) : "")
+    + (r.contro ? ` · contro ${r.contro}` : "") + ({ vinta: " · vinta", persa: " · persa", pari: " · pari" }[r.risultato] || ""), "quando"));
+  if (r.detto) box.append(el("p", `«${r.detto}»`, "maestro"));
+  if (r.errori && r.errori.length) {
+    const ol = el("ol");
+    for (const e of r.errori) {
+      const li = el("li");
+      li.append(el("p", `Turno ${e.turno}`));
+      const fatto = el("p", "La tua mossa: "); fatto.append(el("span", e.tua, "fatto")); li.append(fatto);
+      const giusto = el("p", "La mossa giusta: "); giusto.append(el("span", e.consiglio, "giusto")); li.append(giusto);
+      const k = el("p", "Rileggi: "); k.append(link(e.kata, e.titolo_kata)); li.append(k);
+      if (e.vera) {  // la partita vera che parla dello stesso errore (app/partite_vere.py)
+        const v = el("p", "Nelle partite vere: "); const a = el("a", e.vera.chi); a.href = `#vera-${e.vera.chiave}`;
+        v.append(a); li.append(v);
+      }
+      ol.append(li);
+    }
+    box.append(ol);
+  }
+  if (r.lezione) {
+    const p = el("p", "La lezione di oggi: ");
+    p.append(link(r.lezione.kata, r.lezione.titolo));
+    box.append(p);
+  }
+  box.hidden = false;
+})();
+</script>
+<script>
+// Quello che il gioco ha imparato dalle partite (app/memoria.py): i tuoi errori ricorrenti, con il kata da
+// rileggere, e le lezioni che l'avversaria ha imparato dai suoi errori.
+(async function () {
+  const box = document.getElementById("ricorrenti");
+  if (!box) return;
+  let r = null;
+  try { r = await (await fetch("/api/memoria/errori")).json(); } catch (e) { return; }
+  if (!r || (!r.ricorrenti.length && !r.lezioni_avversaria.length)) return;
+  const el = (tag, testo, classe) => {
+    const e = document.createElement(tag);
+    if (testo) e.textContent = testo;
+    if (classe) e.className = classe;
+    return e;
+  };
+  box.append(el("h2", "Gli errori che ripeti di più"));
+  box.append(el("p", `Il Maestro ha trovato ${r.errori} errori nelle tue partite. Questi sono i kata da allenare per primi.`, "quando"));
+  if (r.ricorrenti.length) {
+    const ol = el("ol");
+    for (const k of r.ricorrenti) {
+      const li = el("li");
+      const t = el("p"); const a = el("a", `Kata ${k.kata}: ${k.titolo}`); a.href = `#kata-${k.kata}`;
+      t.append(a); t.append(document.createTextNode(` · ${k.volte} ${k.volte === 1 ? "volta" : "volte"}`)); li.append(t);
+      const f = el("p", "L'ultima: "); f.append(el("span", k.esempio.tua, "fatto")); li.append(f);
+      const g = el("p", "Andava: "); g.append(el("span", k.esempio.consiglio, "giusto")); li.append(g);
+      if (k.esempio.perche) li.append(el("p", k.esempio.perche));
+      ol.append(li);
+    }
+    box.append(ol);
+  }
+  if (r.lezioni_avversaria.length) {
+    box.append(el("h2", "Cosa ha imparato l'avversaria"));
+    box.append(el("p", `Provando le alternative alle sue mosse ha trovato ${r.quante_lezioni} errori che ripeteva: adesso li corregge.`, "quando"));
+    const ul = el("ol");
+    for (const l of r.lezioni_avversaria) {
+      const li = el("li");
+      const f = el("p", "Invece di "); f.append(el("span", l.invece_di, "fatto")); li.append(f);
+      const g = el("p", "adesso fa "); g.append(el("span", l.fa, "giusto"));
+      g.append(document.createTextNode(` (visto ${l.volte} volte)`)); li.append(g);
+      ul.append(li);
+    }
+    box.append(ul);
+  }
+  box.hidden = false;
+})();
+</script>
 <script>
 (async () => {
   const box = document.getElementById("strada-contenuto");
@@ -506,5 +743,3 @@ footer a { color: var(--bambu); overflow-wrap: anywhere; }
   }
 })();
 </script>
-</body>
-</html>

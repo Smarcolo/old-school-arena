@@ -48,6 +48,11 @@ class Fase(str, Enum):
 ORDINE_FASI = list(Fase)
 
 
+def valore_di_mana(costo: str) -> int:
+    """Costo di mana convertito (X vale 0), come mana.valore (che qui non si può importare)."""
+    return sum(int(s) if s.isdigit() else 1 for s in re.findall(r"\{([^}]+)\}", costo) if s != "X")
+
+
 @dataclass
 class Carta:
     nome: str
@@ -67,24 +72,38 @@ class Carta:
     attaccata_a: str | None = None  # per le aure: id della creatura incantata
     segnalini: int = 0  # segnalini +1/+1 (restano finché la carta è in campo)
     animata: tuple | None = None  # (forza, costituzione, tipo) fino a fine turno, es. Mishra's Factory
+    animata_fino_combattimento: bool = False  # Jade Statue: l'animazione finisce con il combattimento
     danneggiata_da: set[str] = field(default_factory=set)  # id delle fonti che l'hanno danneggiata in questo turno
     passaforeste_fino_al_turno: int = 0  # Erhnam Djinn
     pescata_nel_turno: int = 0  # Sylvan Library: «cards drawn this turn»
     nota_in_cima: bool = False  # rimessa in cima al grimorio dal proprietario (Sylvan Library): lui sa cos'è
+    senza_danni_da_combattimento: bool = False  # Maze of Ith: fino a fine turno né dà né riceve danni da combattimento
+    rubata_da: str | None = None  # Control Magic: id dell'aura che dà il controllo (finita lei, torna al proprietario)
+    pedina: bool = False  # creata da un effetto (Serpent Generator): fuori dal campo smette di esistere
     disintegrata: bool = False  # Disintegrate: fino a fine turno niente rigenerazione e, se muore, rimossa dal gioco
-    labirinto: bool = False  # Maze of Ith: fino a fine turno niente danni da combattimento fatti o subiti
     statico_forza: int = 0  # da aure e incantesimi globali, ricalcolati da statici.aggiorna
     statico_costituzione: int = 0
     parole_extra: set[str] = field(default_factory=set)
+    canzone: bool = False  # Titania's Song: artefatto non creatura che è una creatura F/C = costo, senza abilità
+    palude: bool = False  # Evil Presence: la terra è una Swamp e basta (niente altri tipi né abilità), da statici.aggiorna
+    copia_da: dict | None = None  # Copy Artifact in campo come copia: i suoi valori stampati, rimessi quando lascia il campo
+
+    @property
+    def _base(self) -> tuple[int, int]:
+        if self.animata:
+            return self.animata[0], self.animata[1]
+        if self.canzone:
+            return (v := valore_di_mana(self.costo)), v
+        return self.forza or 0, self.costituzione or 0
 
     @property
     def forza_attuale(self) -> int:
-        base = self.animata[0] if self.animata else (self.forza or 0)
+        base = self._base[0]
         return base + self.bonus_forza + self.statico_forza + self.segnalini
 
     @property
     def costituzione_attuale(self) -> int:
-        base = self.animata[1] if self.animata else (self.costituzione or 0)
+        base = self._base[1]
         return base + self.bonus_costituzione + self.statico_costituzione + self.segnalini
 
     @property
@@ -92,8 +111,8 @@ class Carta:
         return "Aura" in self.tipo
 
     def parole(self) -> set[str]:
-        """Parole chiave dal testo più quelle date da aure e incantesimi."""
-        return parole_chiave_da_testo(self.testo) | self.parole_extra
+        """Parole chiave dal testo più quelle date da aure e incantesimi (Titania's Song toglie quelle del testo)."""
+        return self.parole_extra if self.canzone else parole_chiave_da_testo(self.testo) | self.parole_extra
 
     def ha(self, parola_chiave: str) -> bool:
         return parola_chiave in self.parole()
@@ -124,19 +143,41 @@ class Carta:
         """A fine turno (e quando lascia il campo): niente danni, bonus, scudi, animazioni."""
         self.danni = self.bonus_forza = self.bonus_costituzione = self.scudi_rigenerazione = 0
         self.animata = None
+        self.animata_fino_combattimento = False
         self.danneggiata_da = set()
         self.disintegrata = False
-        self.labirinto = False
+        self.senza_danni_da_combattimento = False
 
     def lascia_il_campo(self) -> None:
         """Una carta che lascia il campo diventa un oggetto nuovo: niente di quello che aveva in campo resta."""
         self.azzera_stato_in_campo()
         self.tappata = False
         self.attaccata_a = None
+        self.rubata_da = None
         self.segnalini = 0
         self.passaforeste_fino_al_turno = 0
         self.statico_forza = self.statico_costituzione = 0
         self.parole_extra = set()
+        self.canzone = False
+        self.palude = False
+        if originale := getattr(self, "copia_da", None):  # Copy Artifact torna sé stesso (getattr: salvataggi vecchi)
+            for campo, valore in originale.items():
+                setattr(self, campo, valore)
+            self.copia_da = None
+
+    def diventa_copia(self, modello: "Carta") -> None:
+        """Copy Artifact: «enter as a copy of any artifact on the battlefield, except it's an enchantment in addition
+        to its other types». Prende i valori stampati del modello (nome, costo, tipo, F/C, testo: quindi anche le
+        abilità); non animazioni, danni, segnalini né effetti di altre carte. Copiare una copia dà la stessa cosa."""
+        self.copia_da = {k: getattr(self, k) for k in ("nome", "tipo", "costo", "forza", "costituzione", "testo")}
+        self.nome, self.costo, self.testo = modello.nome, modello.costo, modello.testo
+        self.forza, self.costituzione = modello.forza, modello.costituzione
+        self.tipo = modello.tipo if "Enchantment" in modello.tipo else f"Enchantment {modello.tipo}"
+
+    @property
+    def copia_artefatto(self) -> bool:
+        """È Copy Artifact (in mano, in pila, o in campo senza aver copiato niente)."""
+        return "as a copy of any artifact" in self.testo
 
     @property
     def is_istantaneo(self) -> bool:
@@ -152,10 +193,15 @@ class Carta:
 
     @property
     def is_creatura(self) -> bool:
-        return "Creature" in self.tipo or self.animata is not None
+        return "Creature" in self.tipo or self.animata is not None or self.canzone
 
     @property
     def tipo_attuale(self) -> str:
+        if self.canzone:
+            return f"{self.tipo} Creature"  # «becomes an artifact creature»
+        if getattr(self, "palude", False):  # Evil Presence (getattr: carte dei salvataggi di prima)
+            base = self.tipo.split("—")[0].strip()
+            return f"{base} — Swamp" + (f" {self.animata[2]}" if self.animata else "")
         return f"{self.tipo} {self.animata[2]}" if self.animata else self.tipo
 
 
@@ -170,6 +216,9 @@ class Giocatore:
     terre_giocate_nel_turno: int = 0
     riserva: dict[str, int] = field(default_factory=lambda: dict.fromkeys("WUBRGC", 0))
     pescato_da_vuoto: bool = False  # ha dovuto pescare da un grimorio vuoto: perde al prossimo controllo
+    veleno: int = 0  # segnalini veleno (Pit Scorpion, Marsh Viper): con 10 o più perde
+    inversioni: list[str] = field(default_factory=list)  # Reverse Damage: id delle fonti scelte, fino a fine turno
+    circoli: list[str] = field(default_factory=list)  # Circle of Protection: id delle fonti scelte, fino a fine turno
 
     def __getitem__(self, zona: Zona) -> list[Carta]:
         return self.zone[zona]
@@ -185,6 +234,7 @@ class OggettoPila:
     abilita: object | None = None  # AbilitaAttivata se in pila c'è un'abilità e non la carta stessa
     innesco: object | None = None  # Innesco se in pila c'è un'abilità innescata
     giocatore_del_turno: str = ""  # per gli inneschi: «that player» = chi era di turno quando è scattato
+    copia: bool = False  # copia di una magia (Chain Lightning): non è una carta, dopo la risoluzione sparisce
 
     @property
     def descrizione(self) -> str:
@@ -244,8 +294,10 @@ class Partita:
     scelte_manuali: set[str] = field(default_factory=set)  # chi decide a mano le divisioni del banding
     mulligan: dict | None = None  # nome -> StatoMulligan durante i mulligan iniziali (engine/mulligan.py)
     turni_extra: list[str] = field(default_factory=list)  # Time Walk: chi gioca un turno in più
+    turno_normale: int | None = None  # indice di chi gioca dopo i turni extra (vedi azioni._prossimo_turno)
     mana_ritardato: list[tuple] = field(default_factory=list)  # Mana Drain: (chi, quanto, turno, fase) alla sua prossima fase principale
     rng: random.Random = field(default_factory=random.Random, repr=False)
+    canzone_fino_al_turno: int = -1  # Titania's Song in campo in questo turno: l'effetto dura fino a fine turno
 
     @property
     def giocatore_attivo(self) -> Giocatore:

@@ -39,7 +39,10 @@ def analizza_testo(testo: str) -> tuple[dict[str, int], dict[str, int], list[str
                 blocchi.append(Counter())
             continue
         if m := _SEZIONE.match(riga):
-            da_sezioni += int(m.group(2))
+            if m.group(1).strip().lower() == "sideboard":
+                in_sideboard = segnata = True
+            else:
+                da_sezioni += int(m.group(2))
             continue
         if _INTESTAZIONE_TCDECKS.match(riga):
             continue
@@ -69,6 +72,22 @@ def analizza_testo(testo: str) -> tuple[dict[str, int], dict[str, int], list[str
     return dict(mazzo), dict(sideboard), errori
 
 
+def sideboard_nei_limiti(mazzo: dict[str, int], sideboard: dict[str, int],
+                         regole: RegoleMazzo | None = None) -> dict[str, int]:
+    """La sideboard senza le copie che, contate con quelle del mazzo, superano il limite (4, 1 per le ristrette):
+    con la sideboard nessuno può arrivare a 5 Counterspell, anche se la lista salvata è sbagliata."""
+    regole = regole or carica_regole()
+    ristrette = {n.lower() for n in regole.ristrette}
+    nuova = {}
+    for nome, n in sideboard.items():
+        if nome not in TERRE_BASE:
+            limite = 1 if nome.lower() in ristrette else regole.massimo_copie
+            n = min(n, max(0, limite - mazzo.get(nome, 0)))
+        if n:
+            nuova[nome] = n
+    return nuova
+
+
 def formatta_testo(mazzo: dict[str, int], sideboard: dict[str, int]) -> str:
     righe = [f"{n} {nome}" for nome, n in mazzo.items()]
     if sideboard:
@@ -93,7 +112,9 @@ def normalizza(conn: sqlite3.Connection, lista: dict[str, int]) -> tuple[dict[st
 def _limiti_motore(carta: Carta) -> str | None:
     """Cosa il motore non sa ancora fare con questa carta."""
     if carta.is_terra:
-        if carta.nome not in TERRE_BASE and mana.mana_prodotto(carta) is None:
+        righe = [r.strip() for r in carta.testo.splitlines() if r.strip() and not _PROMEMORIA.match(r.strip())]
+        senza_mana_ma_capita = bool(righe) and all(riga_capita(carta, r) for r in righe)  # Maze of Ith
+        if carta.nome not in TERRE_BASE and mana.mana_prodotto(carta) is None and not senza_mana_ma_capita:
             return "terra non base: non produce mana nel motore"
         return None
     if not carta.is_permanente:
@@ -139,6 +160,8 @@ def analizza(conn: sqlite3.Connection, mazzo: dict[str, int], sideboard: dict[st
             for colore in mana.COLORI:
                 if costo.get(colore):
                     colori[colore] += n
+    if mazzo and not any((c := database.cerca(conn, nome)) and c.is_terra for nome in mazzo):
+        avvisi.append("Il mazzo non contiene terre: aggiungile alla lista (es. «20 Swamp»).")
     for colore in sorted(set(colori) - prodotti, key=mana.COLORI.index):
         avvisi.append(f"Ci sono magie che chiedono {{{colore}}} ma nessuna carta del mazzo produce quel colore.")
     totale = sum(mazzo.values())
@@ -161,6 +184,7 @@ def salva(conn: sqlite3.Connection, nome: str, mazzo: dict[str, int], sideboard:
         (nome, json.dumps(mazzo, ensure_ascii=False), json.dumps(sideboard, ensure_ascii=False), origine,
          json.dumps(info or {}, ensure_ascii=False)),
     )
+    conn.execute("DELETE FROM mazzi_eliminati WHERE nome = ?", (nome,))  # salvato di nuovo: non più eliminato
     conn.commit()
 
 
@@ -183,28 +207,37 @@ def supporto(analisi: dict) -> float:
     return 1 - non_capite / distinte
 
 
-def scegli_mazzo_avversaria(conn: sqlite3.Connection, rng, minimo: float = 0.8) -> str | None:
-    """Un mazzo a caso tra quelli da TCDecks giocabili, preferendo quelli che il motore gioca meglio."""
-    candidati = []
-    for voce in elenco(conn, "tcdecks"):
-        analisi = analizza(conn, *leggi(conn, voce["nome"]))
-        if analisi["giocabile"]:
-            candidati.append((supporto(analisi), voce["nome"]))
-    if not candidati:
-        return None
-    buoni = [n for s, n in candidati if s >= minimo]
-    return rng.choice(buoni) if buoni else max(candidati)[1]
+def tuoi_mazzi_giocabili(conn: sqlite3.Connection, escludi: str | None = None) -> list[str]:
+    """I mazzi caricati dall'utente (non quelli importati da TCDecks) con cui si può giocare, tranne `escludi`.
+    I mazzi di prova dell'app («Verde (prova)», «Rosso (prova)») solo se non ce ne sono altri."""
+    nomi = [v["nome"] for v in elenco(conn) if v["origine"] != "tcdecks" and v["nome"] != escludi
+            and analizza(conn, *leggi(conn, v["nome"]))["giocabile"]]
+    veri = [n for n in nomi if "(prova)" not in n]
+    return veri or nomi
+
+
+def scegli_mazzo_avversaria(conn: sqlite3.Connection, rng, escludi: str | None = None) -> str | None:
+    """Un mazzo a caso tra i tuoi (non quello che giochi tu, se ce ne sono altri)."""
+    candidati = tuoi_mazzi_giocabili(conn, escludi) or tuoi_mazzi_giocabili(conn)
+    return rng.choice(candidati) if candidati else None
 
 
 def elimina(conn: sqlite3.Connection, nome: str) -> bool:
     cur = conn.execute("DELETE FROM mazzi WHERE nome = ?", (nome,))
+    if cur.rowcount:
+        conn.execute("INSERT OR IGNORE INTO mazzi_eliminati (nome) VALUES (?)", (nome,))
     conn.commit()
     return cur.rowcount > 0
 
 
+def eliminato(conn: sqlite3.Connection, nome: str) -> bool:
+    return conn.execute("SELECT 1 FROM mazzi_eliminati WHERE nome = ?", (nome,)).fetchone() is not None
+
+
 def salva_se_manca(conn: sqlite3.Connection, nome: str, mazzo: dict[str, int],
                    sideboard: dict[str, int] | None = None) -> None:
-    if leggi(conn, nome) is None:
+    """Mazzi di prova dell'app, creati all'avvio. Se l'utente ne ha eliminato uno non ricompare."""
+    if leggi(conn, nome) is None and not eliminato(conn, nome):
         salva(conn, nome, mazzo, sideboard or {})
 
 

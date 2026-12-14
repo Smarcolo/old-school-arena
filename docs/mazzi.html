@@ -14,11 +14,18 @@
   <span id="info"></span>
   <a class="link" href="index.html">← Torna al tavolo</a>
 </header>
+<div id="avviso-carte" class="avviso-carte" hidden>
+  <span id="testo-avviso-carte"></span>
+  <button id="importa-carte-subito" type="button">Scarica le carte da Scryfall</button>
+</div>
 <main class="editor">
   <section class="pannello">
     <h2>I tuoi mazzi</h2>
     <ul id="elenco"></ul>
+    <p class="dettaglio">Clic sul nome per aprirlo, ✕ per eliminarlo.</p>
     <button id="nuovo" type="button">Nuovo mazzo</button>
+    <button id="sincronizza" type="button" hidden>Sincronizza mazzi adesso</button>
+    <p id="sincro-info" class="dettaglio" hidden></p>
     <h2>Dai tornei</h2>
     <p class="dettaglio">L'avversaria in modalità automatica gioca uno di questi mazzi. Serve internet.</p>
     <button id="importa-carte" type="button">Importa carte da Scryfall</button>
@@ -43,7 +50,7 @@
     <textarea id="trasferimento" rows="4" spellcheck="false" placeholder="Incolla qui il testo copiato dall'altro dispositivo"></textarea>
   </section>
   <section class="pannello">
-    <label>Nome <input id="nome" autocomplete="off" placeholder="Nome del mazzo"></label>
+    <label>Nome <input id="nome" autocomplete="off" maxlength="80" placeholder="Nome del mazzo (la lista va nella scheda «Testo»)"></label>
     <div class="schede">
       <button type="button" class="scheda attiva" data-scheda="vista-carte">Carte</button>
       <button type="button" class="scheda" data-scheda="vista-testo">Testo / incolla lista</button>

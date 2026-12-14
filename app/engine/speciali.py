@@ -7,6 +7,12 @@ Ogni regola è riconosciuta dalla frase Oracle esatta.
 - Kird Ape, Sedge Troll: «NAME gets +X/+Y as long as you control a Forest.»
 - Sengir Vampire: «Whenever a creature dealt damage by NAME this turn dies, put a +1/+1 counter on NAME.»
 - Triskelion: «NAME enters the battlefield with three +1/+1 counters on it.»
+- Nevinyrral's Disk: «NAME enters the battlefield tapped.»
+- Kudzu: «When enchanted land becomes tapped, destroy it. That land's controller may attach this Aura to a land of
+  their choice.» (innesco messo da `azioni.diventa_tappata`, risolto in `azioni._risolvi_innesco`, effetto «kudzu»)
+- Mazzo Land Destruction (2026-12-08): Blight (come Kudzu, senza spostarsi), Evil Presence (`Carta.palude`, messa da
+  `statici.aggiorna`), Cursed Land (`azioni._inneschi_aure_terra`), Nether Void (`azioni.inneschi_di_lancio`),
+  Worms of the Earth (`validazione.puo_giocare_terra` e `azioni._vermi`), Winter Orb (`azioni._stap`).
 """
 import re
 
@@ -19,6 +25,8 @@ _NUMERI = {"a": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5}
 
 
 def _righe(carta: Carta) -> list[str]:
+    if carta.canzone or carta.palude:  # Titania's Song: niente regole del testo (Time Vault si stappa, City in a Bottle non fa niente)
+        return []
     return [r.strip() for r in carta.testo.splitlines()]
 
 
@@ -51,9 +59,13 @@ _CONDIZIONALE = r"^{nome} gets \+(\d+)/\+(\d+) as long as you control an? (Plain
 
 def bonus_condizionale(partita: Partita, controllore: str, carta: Carta) -> tuple[int, int]:
     for riga in _righe(carta):
+        if m := re.match(_SE_AVVERSARIO.format(nome=_nome(carta)), riga):
+            avversario = partita.avversario_di(controllore)
+            if any(_COLORI[m.group(3)] in c.colori and not c.pedina for c in avversario[Zona.CAMPO]):
+                return int(m.group(1)), int(m.group(2))
         if m := re.match(_CONDIZIONALE.format(nome=_nome(carta)), riga):
             terre = partita.giocatore(controllore)[Zona.CAMPO]
-            if any(t.is_terra and m.group(3) in t.tipo for t in terre):
+            if any(t.is_terra and m.group(3) in t.tipo_attuale for t in terre):
                 return int(m.group(1)), int(m.group(2))
     return 0, 0
 
@@ -70,11 +82,157 @@ def segnalini_iniziali(carta: Carta) -> int:
     return 0
 
 
+def entra_tappata(carta: Carta) -> bool:
+    return _riga_con_nome(carta, "NAME enters the battlefield tapped.") in _righe(carta)
+
+
+GUARDIANO = ("As long as NAME is untapped, noncreature artifacts you control can't be enchanted, they have "
+             "indestructible, and other players can't gain control of them. This effect doesn't remove Auras already "
+             "attached to those artifacts.")
+
+
+def indistruttibile(partita: Partita, controllore, carta: Carta) -> str | None:
+    """Guardian Beast stappato: gli artefatti non creatura di chi lo controlla sono indistruttibili (si possono
+    ancora sacrificare). Ritorna il nome della carta che li protegge. (Nel motore le aure incantano solo creature e
+    non ci sono effetti che rubano il controllo: le altre due parti valgono da sole.)"""
+    if "Artifact" not in carta.tipo_attuale or carta.is_creatura:
+        return None
+    return next((c.nome for c in controllore[Zona.CAMPO]
+                 if not c.tappata and _riga_con_nome(c, GUARDIANO) in _righe(c)), None)
+
+
+PURGA = ("When a spell or ability an opponent controls causes you to discard this card, that player loses 5 "
+         "life.")  # Psychic Purge (riga di una stregoneria: l'effetto è in azioni.scarta)
+LEGAME = "Whenever enchanted creature deals damage, you gain that much life."  # Spirit Link
+PARALISI = ("When this Aura enters the battlefield, tap enchanted creature.",
+            "Enchanted creature doesn't untap during its controller's untap step.",
+            "At the beginning of the upkeep of enchanted creature's controller, that player may pay {4}. If the player "
+            "does, untap the creature.")  # Paralyze
+CONTROLLO = "You control enchanted creature."  # Control Magic
+KUDZU = ("When enchanted land becomes tapped, destroy it. That land's controller may attach this Aura to a land of "
+         "their choice.")
+BLIGHT = "When enchanted land becomes tapped, destroy it."
+VELENO = re.compile(r"^Whenever enchanted land becomes tapped, (?:this Aura|.+?) deals (\d+) damage to that land's "
+                    r"controller\.$")  # Psychic Venom
+
+
+def danni_veleno(aura: Carta) -> int:
+    """Psychic Venom: danni a chi controlla la terra incantata quando si tappa (0 se l'aura non ha quella riga)."""
+    return next((int(m.group(1)) for r in _righe(aura) if (m := VELENO.match(r))), 0)
+EVIL_PRESENCE = "Enchanted land is a Swamp."
+CURSED_LAND = re.compile(r"^At the beginning of the upkeep of enchanted land's controller, (?:this Aura|.+?) deals "
+                         r"(\d+) damage to that player\.$")
+NETHER_VOID = "Whenever a player casts a spell, counter it unless that player pays {3}."
+VERMI = ("Players can't play lands.", "Lands can't enter the battlefield.",
+         "At the beginning of each upkeep, any player may sacrifice two lands of their choice or have NAME deal 5 "
+         "damage to that player. If a player does either, destroy NAME.")
+WINTER_ORB = "As long as NAME is untapped, players can't untap more than one land during their untap steps."
+MEEKSTONE = "Creatures with power 3 or greater don't untap during their controllers' untap steps."
+PIXIES = ("NAME can't be blocked by artifact creatures.",
+          "Prevent all damage that would be dealt to NAME by artifact creatures.")
+ABOMINIO = "Whenever NAME blocks or becomes blocked by a green or white creature, destroy that creature at end of combat."
+GLOOM = ("White spells cost {3} more to cast.", "Activated abilities of white enchantments cost {3} more to activate.")
+BOTTIGLIA = ("Whenever one or more other nontoken permanents with a name originally printed in the Arabian Nights "
+             "expansion are on the battlefield, their controllers sacrifice them.",
+             "Players can't cast spells or play lands with a name originally printed in the Arabian Nights expansion.")
+_SE_AVVERSARIO = (r"^{nome} gets \+(\d+)/\+(\d+) as long as an opponent controls a nontoken "
+                  r"(white|blue|black|red|green) permanent\.$")  # Beasts of Bogardan
+_COLORI = {"white": "W", "blue": "U", "black": "B", "red": "R", "green": "G"}
+
+
+def ha_riga(carta: Carta, modello: str) -> bool:
+    return _riga_con_nome(carta, modello) in _righe(carta)
+
+
+def in_campo_con(partita: Partita, modello: str) -> list[Carta]:
+    """I permanenti in campo (di chiunque) con quella riga (NAME = il loro nome)."""
+    return [c for g in partita.giocatori for c in g[Zona.CAMPO] if ha_riga(c, modello)]
+
+
+def aure_su(partita: Partita, creatura: Carta, modello: str) -> list[tuple[str, Carta]]:
+    """(controllore, aura) delle aure attaccate a quella creatura con quella riga."""
+    return [(g.nome, a) for g in partita.giocatori for a in g[Zona.CAMPO]
+            if a.attaccata_a == creatura.id and ha_riga(a, modello)]
+
+
+def resta_tappata(partita: Partita, carta: Carta) -> bool:
+    """Nello stap non si stappa: Time Vault / Mana Vault, una creatura con Paralyze, forza 3+ con Meekstone."""
+    if non_si_stappa(carta):
+        return True
+    if carta.is_creatura and aure_su(partita, carta, PARALISI[1]):
+        return True
+    return carta.is_creatura and carta.forza_attuale >= 3 and bool(in_campo_con(partita, MEEKSTONE))
+
+
+def tassa_gloom(partita: Partita | None, carta: Carta) -> int:
+    """Gloom: {3} in più per ogni Gloom in campo sulle magie bianche."""
+    if partita is None or "W" not in carta.colori:
+        return 0
+    return 3 * len(in_campo_con(partita, GLOOM[0]))
+
+
+def tassa_gloom_abilita(partita: Partita | None, carta: Carta) -> int:
+    if partita is None or "W" not in carta.colori or "Enchantment" not in carta.tipo:
+        return 0
+    return 3 * len(in_campo_con(partita, GLOOM[1]))
+
+
+def non_bloccabile_da_artefatti(carta: Carta) -> bool:
+    return ha_riga(carta, PIXIES[0])
+
+
+def danni_prevenuti(creatura: Carta, fonte: Carta) -> bool:
+    """Argothian Pixies: niente danni dalle creature artefatto."""
+    return ha_riga(creatura, PIXIES[1]) and fonte.is_creatura and "Artifact" in fonte.tipo_attuale
+
+
+NON_SI_STAPPA = "NAME doesn't untap during your untap step."
+SALTA_IL_TURNO = "If you would begin your turn while NAME is tapped, you may skip that turn instead. If you do, untap NAME."
+
+
+def non_si_stappa(carta: Carta) -> bool:
+    """«NAME doesn't untap during your untap step.» (Time Vault)"""
+    return _riga_con_nome(carta, NON_SI_STAPPA) in _righe(carta)
+
+
+def salta_il_turno_per_stappare(carta: Carta) -> bool:
+    """Time Vault: se il tuo turno inizierebbe con la carta tappata, puoi saltarlo per stapparla."""
+    return _riga_con_nome(carta, SALTA_IL_TURNO) in _righe(carta)
+
+
 def riga_capita(carta: Carta, riga: str) -> bool:
     riga = riga.strip()
     return (riga in (MOAT, ALI)
             or riga in (_riga_con_nome(carta, "NAME attacks each combat if able."),
                         _riga_con_nome(carta, "NAME can't be blocked by Walls."),
+                        _riga_con_nome(carta, "NAME enters the battlefield tapped."),
+                        _riga_con_nome(carta, NON_SI_STAPPA), _riga_con_nome(carta, SALTA_IL_TURNO),
+                        _riga_con_nome(carta, GUARDIANO), LEGAME, *PARALISI, CONTROLLO, KUDZU, MEEKSTONE,
+                        *(_riga_con_nome(carta, r) for r in PIXIES), _riga_con_nome(carta, ABOMINIO), *GLOOM,
+                        *BOTTIGLIA, PURGA, BLIGHT, EVIL_PRESENCE, NETHER_VOID, *(_riga_con_nome(carta, r) for r in VERMI),
+                        _riga_con_nome(carta, WINTER_ORB),
                         _riga_con_nome(carta, "Whenever a creature dealt damage by NAME this turn dies, put a +1/+1 counter on NAME."))
+            or bool(CURSED_LAND.match(riga)) or bool(VELENO.match(riga))
             or bool(re.match(_CONDIZIONALE.format(nome=_nome(carta)), riga))
+            or bool(re.match(_SE_AVVERSARIO.format(nome=_nome(carta)), riga))
             or bool(re.match(rf"^{_nome(carta)} enters the battlefield with \w+ \+1/\+1 counters? on it\.$", riga)))
+
+
+def danni_maledizione(aura: Carta) -> int:
+    """Cursed Land: i danni nel mantenimento di chi controlla la terra incantata (0 se non è una Cursed Land)."""
+    return next((int(m.group(1)) for r in _righe(aura) if (m := CURSED_LAND.match(r))), 0)
+
+
+def vermi_in_campo(partita: Partita) -> Carta | None:
+    """Worms of the Earth: nessuno gioca terre e nessuna terra entra in campo."""
+    return next((c for g in partita.giocatori for c in g[Zona.CAMPO] if ha_riga(c, VERMI[0])), None)
+
+
+def orbi_stappati(partita: Partita) -> list[Carta]:
+    """Winter Orb stappati: nello stap ognuno stappa al massimo una terra."""
+    return [c for c in in_campo_con(partita, WINTER_ORB) if not c.tappata]
+
+
+def vuoti_del_nulla(partita: Partita) -> list[Carta]:
+    """Nether Void in campo: ogni magia lanciata si neutralizza se chi la lancia non paga {3}."""
+    return in_campo_con(partita, NETHER_VOID)

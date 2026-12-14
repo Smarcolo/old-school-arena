@@ -11,22 +11,124 @@ Priorità delle scelte:
 6. Nella fase finale dell'avversario: abilità di danno a {T} rimaste stappate sull'avversario.
 7. Altrimenti passa.
 """
-from app.ai import parametri, politiche, previsione
-from app.engine import azioni, combattimento, mana
+from app.ai import politiche, ricerca
+from app.ai.politiche import TERRE_BASE
+from app.engine import azioni, combattimento, mana, speciali, statici
 from app.engine.abilita import analizza_abilita
+from app.engine.carte_implementate import CARTE_MIGLIORI, valore_carta
+from app.engine.effetti import bersaglio_legale
 from app.engine.inneschi import analizza_inneschi
 from app.engine.stato import Carta, Fase, Partita
-from app.engine.validazione import FASI_PRINCIPALI, puo_attivare, puo_giocare_terra, puo_lanciare
+from app.engine.validazione import FASI_PRINCIPALI, fonti_di_mana, puo_attivare, puo_giocare_terra, puo_lanciare
 from app.engine.zone import Zona
 
 DANNI_BOLT = 3
+BRUCIATURE = ("Lightning Bolt", "Chain Lightning")  # 3 danni a qualsiasi bersaglio: stesso uso
+
+
+def _dolore(partita: Partita, nome: str, costo: dict[str, int], esclusa: Carta | None = None) -> int:
+    """Danni che si infliggerebbe pagando quel costo (City of Brass tappata nel pagamento)."""
+    from app.engine.validazione import fonti_di_mana
+    piano = mana.piano_pagamento(partita.giocatore(nome).riserva, fonti_di_mana(partita, nome, esclusa), costo)
+    return sum(f.danno for f, _ in piano) if piano else 0
+
+
+def _meglio_aspettare(partita: Partita, nome: str, fai) -> bool:
+    """Da esperta (ricerca.py): confronta «lo faccio adesso» con «passo e aspetto». `fai(p)` esegue l'azione su una
+    copia della partita."""
+    if not ricerca.attiva:
+        return False
+    return ricerca.scegli(partita, nome, ["fai", "aspetta"],
+                          lambda p, o: fai(p) if o == "fai" else azioni.passa_priorita(p, nome)) == 1
+
+
+def _lancia(partita: Partita, nome: str, carta: Carta, bersagli: list[str] | None = None, x: int = 0,
+            pensaci: bool = False) -> bool:
+    """Lancia, tranne se il pagamento la ucciderebbe (City of Brass a 1 punto vita) o se, con `pensaci`, la ricerca
+    dice che è meglio aspettare: allora False."""
+    from app.engine.validazione import costo_di_lancio
+    costo = costo_di_lancio(carta, x, len(bersagli or []), partita)
+    if partita.giocatore(nome).vita <= _dolore(partita, nome, costo):
+        return False
+    if not paga_il_vuoto(partita, nome, costo):
+        return False
+
+    def fai(p):
+        copia = next(c for c in p.giocatore(nome)[Zona.MANO] if c.id == carta.id)
+        azioni.lancia(p, nome, copia, bersagli, x)
+    if pensaci and _meglio_aspettare(partita, nome, fai):
+        return False
+    azioni.lancia(partita, nome, carta, bersagli, x)
+    return True
+
+
+def _attiva(partita: Partita, nome: str, fonte: Carta, ab, bersagli: list[str] | None = None, margine: int = 0,
+            pensaci: bool = False) -> bool:
+    """Attiva, tranne se pagare la porterebbe a `margine` punti vita o meno (City of Brass) o se, con `pensaci`, la
+    ricerca dice che è meglio aspettare: allora False."""
+    from app.engine.validazione import costo_abilita
+    dolore = _dolore(partita, nome, costo_abilita(partita, fonte, ab), fonte)
+    if dolore and partita.giocatore(nome).vita - dolore <= margine:
+        return False
+
+    def fai(p):
+        copia = p.trova_in_campo(fonte.id)[1]
+        azioni.attiva(p, nome, copia, analizza_abilita(copia)[ab.indice], bersagli)
+    if pensaci and _meglio_aspettare(partita, nome, fai):
+        return False
+    azioni.attiva(partita, nome, fonte, ab, bersagli)
+    return True
 
 
 def _danni_oggetto(oggetto) -> int:
     """Danni che un oggetto in pila infliggerà al suo bersaglio (0 se non è un danno noto)."""
     if oggetto.abilita:
         return oggetto.abilita.danni if oggetto.abilita.tipo == "danno" else 0
-    return DANNI_BOLT if oggetto.carta.nome == "Lightning Bolt" else 0
+    return DANNI_BOLT if oggetto.carta.nome in BRUCIATURE else 0
+
+
+def danni_in_arrivo_da(partita: Partita, nome: str, fonte: Carta) -> float:
+    """Stima dei danni che `fonte` sta per farle: magie e abilità in pila contro di lei, attaccanti non bloccati
+    (poi bloccati da poco), altrimenti la forza delle creature avversarie (dimezzata: forse non attaccano)."""
+    for o in partita.pila:
+        if o.carta is fonte and o.controllore != nome and f"giocatore:{nome}" in o.bersagli:
+            return max(_danni_oggetto(o), o.x, 1)
+    comb = partita.combattimento
+    if comb and fonte.id in comb.attaccanti and partita.giocatore_attivo.nome != nome:
+        return fonte.forza_attuale if not comb.blocchi.get(fonte.id) else fonte.forza_attuale / 10
+    if fonte.is_creatura and fonte in partita.avversario_di(nome)[Zona.CAMPO]:
+        return fonte.forza_attuale / 2
+    return 0
+
+
+def attaccanti_liberi(partita: Partita, nome: str) -> list[Carta]:
+    """Attaccanti avversari che la colpiranno: dopo i blocchi quelli non bloccati; prima, quelli che nessuna sua
+    creatura può bloccare."""
+    comb = partita.combattimento
+    if not comb or comb.danni_inflitti or partita.giocatore_attivo.nome == nome:
+        return []
+    attaccanti = [t[1] for i in comb.attaccanti if (t := partita.trova_in_campo(i)) and t[1].forza_attuale > 0]
+    if comb.bloccanti_dichiarati:
+        return [a for a in attaccanti if not comb.blocchi.get(a.id)]
+    bloccanti = combattimento.possibili_bloccanti(partita, nome)
+    return [a for a in attaccanti
+            if all(combattimento.puo_bloccare_contro(partita, nome, b, a) is not None for b in bloccanti)]
+
+
+def fonti_minacciose(partita: Partita, nome: str) -> list[Carta]:
+    """Le fonti che stanno per farle danni adesso: magie e abilità avversarie in pila contro di lei, attaccanti non
+    bloccati dopo i blocchi."""
+    fonti = [o.carta for o in partita.pila if o.controllore != nome and f"giocatore:{nome}" in o.bersagli
+             and max(_danni_oggetto(o), o.x) > 0]
+    return fonti + attaccanti_liberi(partita, nome)
+
+
+def danni_minacciati(partita: Partita, nome: str) -> float:
+    """Danni che stanno per arrivarle adesso: magie e abilità avversarie in pila contro di lei e attaccanti non
+    bloccati dopo i blocchi."""
+    totale = sum(max(_danni_oggetto(o), o.x) for o in partita.pila
+                 if o.controllore != nome and f"giocatore:{nome}" in o.bersagli)
+    return totale + sum(a.forza_attuale for a in attaccanti_liberi(partita, nome))
 
 
 def _danni_in_arrivo(partita: Partita, nome: str, creatura: Carta) -> int:
@@ -73,7 +175,9 @@ def da_rigenerare(partita: Partita, nome: str) -> tuple[Carta, object] | None:
     minacciate: list[Carta] = []
     if partita.pila:
         cima = partita.pila[-1]
-        if cima.controllore != nome and cima.bersagli:
+        if cima.abilita is not None and cima.abilita.tipo == "distruggi_tutto":  # Disk, anche il suo
+            minacciate = [c for c in partita.giocatore(nome)[Zona.CAMPO] if c.is_creatura]
+        elif cima.controllore != nome and cima.bersagli:
             bersaglio = partita.risolvi_bersaglio(cima.bersagli[0])
             if isinstance(bersaglio, Carta) and _vita(bersaglio) <= _danni_oggetto(cima):
                 minacciate.append(bersaglio)
@@ -116,12 +220,20 @@ def bersaglio_growth(partita: Partita, nome: str, growth: Carta | None = None) -
     return None
 
 
+def bersaglio_copia_chain(partita: Partita, nome: str, carta: Carta) -> str | None:
+    """Colpita da Chain Lightning con {R}{R} disponibile: la copia è un Lightning Bolt gratis in più, quindi la usa
+    sempre (prima su una creatura che muore, altrimenti sull'avversario)."""
+    if migliore := _creatura_uccidibile(partita, nome, DANNI_BOLT, carta):
+        return f"carta:{migliore.id}"
+    return f"giocatore:{partita.avversario_di(nome).nome}"
+
+
 def bolt_pagabili(partita: Partita, nome: str) -> int:
-    """Quanti Lightning Bolt della mano si possono lanciare adesso con il mana che c'è: i danni si contano per
+    """Quanti Bolt (o Chain Lightning) della mano si possono lanciare adesso con il mana che c'è: i danni si contano per
     mana, non per carte (Valerio Gregori, Mondiale 2022: due Bolt e una sola fonte rossa non fanno 6)."""
     from app.engine.validazione import fonti_di_mana
     g = partita.giocatore(nome)
-    in_mano = sum(1 for c in g[Zona.MANO] if c.nome == "Lightning Bolt")
+    in_mano = sum(1 for c in g[Zona.MANO] if c.nome in BRUCIATURE)
     fonti = fonti_di_mana(partita, nome)
     for n in range(in_mano, 0, -1):
         if mana.piano_pagamento(g.riserva, fonti, {"generico": 0, "R": n}) is not None:
@@ -147,16 +259,6 @@ def risposta_a_balance(partita: Partita, nome: str) -> bool:
     return creature(nome) > creature(partita.avversario_di(nome).nome)
 
 
-def poche_creature(partita: Partita, chi: str) -> bool:
-    """`chi` gioca un mazzo quasi senza creature: nessuna in campo e, tra almeno 6 magie viste, al massimo una
-    creatura. Contro di lui le rimozioni sono carte morte e i danni diretti vanno in faccia (mtg.wiki, Card
-    advantage). Con meno carte viste non si sa: le creature potrebbero solo non essere ancora uscite."""
-    g = partita.giocatore(chi)
-    viste = [c for c in [*g[Zona.CAMPO], *g[Zona.CIMITERO]] if not c.is_terra or c.nome == "Mishra's Factory"]
-    creature = sum(1 for c in viste if c.is_creatura or c.nome == "Mishra's Factory")
-    return len(viste) >= 6 and creature <= 1 and not any(c.is_creatura for c in g[Zona.CAMPO])
-
-
 def bersaglio_bolt(partita: Partita, nome: str, bolt: Carta | None = None) -> str | None:
     avversario = partita.avversario_di(nome)
     if avversario.vita <= DANNI_BOLT * bolt_pagabili(partita, nome):
@@ -167,23 +269,145 @@ def bersaglio_bolt(partita: Partita, nome: str, bolt: Carta | None = None) -> st
         return f"carta:{migliore.id}"
     if mirror_pronto(partita, avversario.nome):
         return None  # o lo si uccide in un colpo o niente: con il Mirror scambierebbe la vita
-    if partita.giocatore_attivo.nome != nome:
-        # «draw-go» contro un mazzo quasi senza creature (The Deck): il mana tenuto aperto per le risposte non si
-        # spreca, alla fine del turno avversario il Bolt va in faccia (mtg.wiki, Control deck)
-        fine_turno = partita.fase == Fase.FINALE and not partita.pila
-        return f"giocatore:{avversario.nome}" if fine_turno and poche_creature(partita, avversario.nome) else None
-    if (not partita.pila and partita.giocatore_attivo.nome == nome and partita.fase in FASI_PRINCIPALI
-            and (avversario.vita <= parametri.P["bolt_faccia_vita"]
-                 or len(partita.giocatore(nome)[Zona.MANO]) >= parametri.P["bolt_faccia_mano"])):
-        # in faccia solo verso la fine (o con la mano piena): prima conviene tenerlo per le creature
-        return f"giocatore:{avversario.nome}"
+    if partita.pila:
+        return None
+    if bolt is not None and "Instant" in bolt.tipo:
+        # da esperta: in faccia solo alla fine del turno avversario, così fino ad allora può ancora colpire
+        # la creatura che l'avversario lancia nel suo turno
+        momento = partita.giocatore_attivo.nome != nome and partita.fase == Fase.FINALE
+    else:  # Chain Lightning è una stregoneria
+        momento = partita.giocatore_attivo.nome == nome and partita.fase in FASI_PRINCIPALI
+    return f"giocatore:{avversario.nome}" if momento else None
+
+
+def valore_terra(c: Carta) -> tuple:
+    """Quanto conta una terra per chi la controlla: le non base (doppie, Library, Mishra's Factory...) di più, poi
+    quelle che producono più colori."""
+    fonte = mana.mana_prodotto(c)
+    return (c.nome not in TERRE_BASE, len(fonte.colori) if fonte else 0, not c.tappata)
+
+
+def paga_il_vuoto(partita: Partita, nome: str, costo: dict[str, int]) -> bool:
+    """Nether Void: con {3} in più per ogni Nether Void in campo, la magia si paga ancora? Altrimenti verrebbe
+    neutralizzata: meglio non lanciarla."""
+    from app.engine import speciali
+    from app.engine.validazione import fonti_di_mana
+    vuoti = len(speciali.vuoti_del_nulla(partita))
+    if not vuoti:
+        return True
+    totale = dict(costo)
+    totale["generico"] = totale.get("generico", 0) + 3 * vuoti
+    return mana.piano_pagamento(partita.giocatore(nome).riserva, fonti_di_mana(partita, nome), totale) is not None
+
+
+def _fonti_non_terra(partita: Partita, chi: str) -> int:
+    return sum(1 for c in partita.giocatore(chi)[Zona.CAMPO] if not c.is_terra and mana.mana_prodotto(c))
+
+
+def _fonti(partita: Partita, chi: str) -> int:
+    return sum(1 for c in partita.giocatore(chi)[Zona.CAMPO] if mana.mana_prodotto(c))
+
+
+def decidi_vermi(partita: Partita, nome: str, vermi: Carta) -> str | None:
+    """Worms of the Earth nel mantenimento: «vermi_terre» (sacrifica due terre), «vermi_danni» (5 danni) o None.
+    I suoi Worms non li toglie mai. Quelli avversari: li toglie solo se le servono terre (ne ha in mano e poche in
+    campo) e se lo può permettere."""
+    if any(c is vermi for c in partita.giocatore(nome)[Zona.CAMPO]):
+        return None
+    g = partita.giocatore(nome)
+    terre_in_campo = sum(1 for c in g[Zona.CAMPO] if c.is_terra)
+    terre_in_mano = sum(1 for c in g[Zona.MANO] if c.is_terra)
+    if not terre_in_mano:
+        return None
+    if terre_in_campo >= 6:
+        return "vermi_terre"  # ne ha abbastanza: due in meno, poi rigioca quelle in mano
+    if terre_in_campo < 5 and g.vita > 10 and g.vita - 5 > _forza_avversaria(partita, nome):
+        return "vermi_danni"
     return None
 
 
+def _forza_avversaria(partita: Partita, nome: str) -> int:
+    return sum(c.forza_attuale for c in partita.avversario_di(nome)[Zona.CAMPO] if c.is_creatura)
+
+
+def terra_da_stappare(partita: Partita, nome: str, terre: list[Carta]) -> Carta:
+    """Winter Orb: la terra da stappare è quella che dà i colori che servono alle carte in mano."""
+    servono = {k for c in partita.giocatore(nome)[Zona.MANO] if not c.is_terra
+               for k in mana.analizza_costo(c.costo) if k in mana.COLORI}
+
+    def utile(c: Carta) -> tuple:
+        fonte = mana.mana_prodotto(c)
+        colori = set(fonte.colori) if fonte else set()
+        return (len(colori & servono), bool(fonte), valore_terra(c))
+    return max(terre, key=utile)
+
+
+def terra_per_kudzu(partita: Partita, nome: str, terre: list[Carta]) -> Carta | None:
+    """Kudzu, dopo aver distrutto una sua terra: lo sposta sulla terra avversaria migliore (mai su una sua)."""
+    sue = [c for c in terre if c in partita.avversario_di(nome)[Zona.CAMPO]]
+    return max(sue, key=valore_terra) if sue else None
+
+
 def bersaglio_aura(partita: Partita, nome: str, aura: Carta) -> Carta | None:
-    """Le aure gestite sono tutte di potenziamento: vanno sulla propria creatura più forte che possono incantare."""
+    """Le aure di potenziamento vanno sulla propria creatura più forte che possono incantare; Paralyze (su una
+    stappata) e Control Magic sulla creatura avversaria più forte; Kudzu sulla terra avversaria migliore."""
+    from app.engine import speciali
+    if statici.is_aura_terra(aura):
+        gia = {a.attaccata_a for g in partita.giocatori for a in g[Zona.CAMPO]
+               if statici.is_aura_terra(a) and a.nome == aura.nome}
+        terre = [c for c in partita.avversario_di(nome)[Zona.CAMPO] if c.is_terra and not c.protetta_da(aura)
+                 and c.id not in gia]  # due Kudzu sulla stessa terra: il secondo andrebbe sprecato
+        if speciali.ha_riga(aura, speciali.EVIL_PRESENCE):
+            return presenza_su(partita, nome, terre)
+        return terra_per_kudzu(partita, nome, terre)
+    if speciali.ha_riga(aura, speciali.CONTROLLO) or speciali.ha_riga(aura, speciali.PARALISI[1]):
+        paralisi = speciali.ha_riga(aura, speciali.PARALISI[1])
+        sue = [c for c in partita.avversario_di(nome)[Zona.CAMPO] if c.is_creatura and not c.protetta_da(aura)
+               and not (paralisi and c.tappata)]
+        return max(sue, key=lambda c: (c.forza_attuale, c.costituzione_attuale)) if sue else None
     candidate = [c for c in partita.giocatore(nome)[Zona.CAMPO] if c.is_creatura and not c.protetta_da(aura)]
     return max(candidate, key=lambda c: (c.forza_attuale, c.costituzione_attuale)) if candidate else None
+
+
+# Artefatti che copiati fanno più male a lei che all'avversario (o niente): Copy Artifact non li copia.
+NON_DA_COPIARE = {"Winter Orb", "Ankh of Mishra", "Dingus Egg", "Howling Mine", "Meekstone", "Tormod's Crypt",
+                  "Armageddon Clock", "Copy Artifact", "Black Lotus"}  # il Lotus: {1}{U} per tre mana una volta
+SOGLIA_COPIA = 3  # sotto questo valore (Mox = 3, Sol Ring = 4) Copy Artifact resta in mano
+
+
+def artefatto_da_copiare(partita: Partita, nome: str, copia: Carta) -> Carta | None:
+    """Copy Artifact: l'artefatto in campo (anche avversario) che vale di più per lei, misurato come per Chaos Orb
+    (`valore_per_orb`); niente artefatti simmetrici o che la danneggiano (`NON_DA_COPIARE`) né quelli che valgono
+    meno di un Mox."""
+    from app.ai.politiche import valore_per_orb
+    candidati = [c for g in partita.giocatori for c in g[Zona.CAMPO]
+                 if c.nome not in NON_DA_COPIARE and bersaglio_legale(partita, "artefatto", f"carta:{c.id}", copia)
+                 and not (c.is_terra and c.animata)]  # Mishra's Factory animata: la copia sarebbe una terra
+    if not candidati:
+        return None
+
+    def valore(c: Carta) -> float:
+        corpo = 2 * (c.forza or 0) + (2 if c.ha("flying") else 0) if "Creature" in c.tipo else 0
+        return max(valore_per_orb(c), corpo)  # valori stampati: la copia non prende danni né bonus
+    migliore = max(candidati, key=lambda c: (valore(c), c.id))
+    return migliore if valore(migliore) >= SOGLIA_COPIA else None
+
+
+def presenza_su(partita: Partita, nome: str, terre: list[Carta]) -> Carta | None:
+    """Evil Presence: la terra avversaria che, diventando una Swamp, gli fa perdere di più: l'ultima fonte di un
+    colore che usa, poi una non base (Library, Maze, Factory, doppie). Mai su una Swamp (non cambierebbe niente)."""
+    from app.ai.politiche import _colori_che_usa, _fonti_per_colore
+    avv = partita.avversario_di(nome).nome
+    usati, fonti = _colori_che_usa(partita, avv), _fonti_per_colore(partita, avv)
+
+    def danno(c: Carta) -> float:
+        fonte = mana.mana_prodotto(c)
+        colori = [k for k in (fonte.colori if fonte else "") if k != "B"]
+        punti = sum((1 + usati.get(k, 0)) * (6 if len(fonti.get(k, [])) <= 1 else 2 / len(fonti[k])) for k in colori)
+        return punti + (4 if c.nome not in TERRE_BASE else 0) + (3 if analizza_abilita(c) else 0)
+    # una terra base qualunque tra tante dello stesso colore non vale l'aura: meglio tenerla
+    candidate = [c for c in terre if not c.palude and "Swamp" not in c.tipo_attuale and danno(c) >= 4]
+    return max(candidate, key=danno) if candidate else None
 
 
 CONTROMAGIE = ("Counterspell", "Mana Drain")
@@ -192,13 +416,12 @@ CONTROMAGIE = ("Counterspell", "Mana Drain")
 def lascia_contromagia(partita: Partita, nome: str, carta: Carta) -> bool:
     """Con una contromagia in mano (e l'avversario con carte in mano) non spende il mana che serve a lanciarla."""
     g = partita.giocatore(nome)
-    if (not any(c.nome in CONTROMAGIE for c in g[Zona.MANO])
-            or len(partita.avversario_di(nome)[Zona.MANO]) < parametri.P["tieni_uu_mano_avversaria"]):
+    if not any(c.nome in CONTROMAGIE for c in g[Zona.MANO]) or len(partita.avversario_di(nome)[Zona.MANO]) < 2:
         return True
-    if parametri.P["tieni_uu_solo_con_minaccia"] and not any(c.is_creatura for c in g[Zona.CAMPO]):
-        return True  # prima si mette in campo una minaccia, poi la si protegge con la contromagia
-    if len(g[Zona.MANO]) > 7:  # altrimenti a fine turno scarterebbe: meglio giocare le carte
-        return True
+    if mana.mana_prodotto(carta):
+        return True  # Birds of Paradise e simili: più mana anche per le contromagie dei turni dopo
+    if carta.is_creatura and not any(c.is_creatura and c.forza_attuale >= 2 for c in g[Zona.CAMPO]):
+        return True  # senza minacce in campo una contromagia non vince la partita: prima la creatura
     from app.engine.validazione import fonti_di_mana
     costo = mana.con_x(mana.analizza_costo(carta.costo), 0)
     costo["U"] = costo.get("U", 0) + 2
@@ -215,11 +438,41 @@ def _forza_terrestre(partita: Partita, chi: str) -> int:
     return creature + terre_animabili
 
 
+def valore_sotto_canzone(c: Carta) -> int:
+    """Quanto guadagna chi controlla l'artefatto non creatura `c` se diventa una creatura F/C = costo senza abilità
+    (Titania's Song): il corpo, meno quello che perde (un Mox muore, un Sol Ring non dà più mana...)."""
+    v = mana.valore(c.costo)
+    if v == 0:
+        return -3
+    perdita = 2 if mana.mana_prodotto(c) else (1 if analizza_abilita(c) or analizza_inneschi(c) else 0)
+    return v - perdita
+
+
+def esito_canzone(partita: Partita, nome: str) -> int:
+    """Titania's Song: quanto guadagna `nome` rispetto all'avversario (artefatti non creatura in campo)."""
+    def somma(chi):
+        return sum(valore_sotto_canzone(c) for c in partita.giocatore(chi)[Zona.CAMPO]
+                   if "Artifact" in c.tipo and not c.is_creatura)
+    return somma(nome) - somma(partita.avversario_di(nome).nome)
+
+
 def permanente_utile(partita: Partita, nome: str, carta: Carta) -> bool:
     """Gli incantesimi simmetrici solo quando fanno più male all'avversario."""
     avversario = partita.avversario_di(nome).nome
+    if statici.is_canzone(carta):  # Titania's Song
+        return not statici.canzone_attiva(partita) and esito_canzone(partita, nome) >= 2
+    if ("Artifact" in carta.tipo and not carta.is_creatura and statici.canzone_attiva(partita)
+            and mana.valore(carta.costo) == 0):
+        return False  # un Mox sotto Titania's Song è un 0/0: muore subito
     if "Creatures without flying can't attack." in carta.testo:  # Moat
         return _forza_terrestre(partita, nome) < _forza_terrestre(partita, avversario)
+    if speciali.ha_riga(carta, speciali.NETHER_VOID):  # tassa tutti di {3}: conviene a chi ha meno bisogno di magie
+        return not speciali.vuoti_del_nulla(partita) and _fonti(partita, avversario) <= _fonti(partita, nome)
+    if speciali.ha_riga(carta, speciali.WINTER_ORB):  # una terra a turno: conviene a chi ha Mox, Birds, Sol Ring
+        return _fonti_non_terra(partita, nome) >= _fonti_non_terra(partita, avversario)
+    if speciali.ha_riga(carta, speciali.VERMI[0]):  # nessuno gioca terre: conviene se lei ne ha almeno quante lui
+        return sum(1 for c in partita.giocatore(nome)[Zona.CAMPO] if c.is_terra) >= \
+            sum(1 for c in partita.giocatore(avversario)[Zona.CAMPO] if c.is_terra)
     if carta.nome == "The Abyss":
         def quante(chi):
             return sum(1 for c in partita.giocatore(chi)[Zona.CAMPO] if c.is_creatura and "Artifact" not in c.tipo_attuale)
@@ -227,7 +480,7 @@ def permanente_utile(partita: Partita, nome: str, carta: Carta) -> bool:
     return True
 
 
-def factory_da_animare(partita: Partita, nome: str, per_attaccare: bool):
+def factory_da_animare(partita: Partita, nome: str, per_attaccare: bool, solo_combattimento: bool = False):
     """Mishra's Factory (e simili): animata nella prima fase principale se può attaccare senza farsi uccidere,
     oppure nel combattimento avversario (dopo gli attacchi, prima dei blocchi) se può bloccare bene."""
     comb = partita.combattimento
@@ -239,9 +492,12 @@ def factory_da_animare(partita: Partita, nome: str, per_attaccare: bool):
         if c.animata or c.tappata or partita.ha_debolezza_da_evocazione(c) or c.entrata_nel_turno == partita.turno:
             continue
         for ab in analizza_abilita(c):
-            if ab.tipo != "anima" or puo_attivare(partita, nome, c, ab) is not None:
+            if (ab.tipo != "anima" or (solo_combattimento and not ab.solo_in_combattimento)
+                    or puo_attivare(partita, nome, c, ab) is not None):
                 continue
             f, cos = ab.forza, ab.costituzione
+            if not per_attaccare and _si_pompa_da_sola(c, ab):
+                f, cos = f + 1, cos + 1  # blocca e poi si tappa per darsi +1/+1 (vedi pompa_assembly)
             if per_attaccare:
                 bloccanti = combattimento.possibili_bloccanti(partita, avversario)
                 if not any(b.forza_attuale >= cos and f < b.costituzione_attuale - b.danni for b in bloccanti):
@@ -253,6 +509,52 @@ def factory_da_animare(partita: Partita, nome: str, per_attaccare: bool):
                             for x in attaccanti)
                 if buono or in_arrivo >= partita.giocatore(nome).vita:
                     return c, ab
+    return None
+
+
+def _si_pompa_da_sola(c: Carta, anima) -> bool:
+    """Mishra's Factory animata è un Assembly-Worker: in difesa (non si tappa bloccando) può darsi +1/+1 da sola."""
+    return "Assembly-Worker" in anima.tipo_animato and any(
+        x.tipo == "pompa_bersaglio" and x.tappa and not x.costo_mana for x in analizza_abilita(c))
+
+
+def _esito_scontro(creatura: Carta, avversari: list[Carta], bonus: int) -> tuple[bool, bool]:
+    """(sopravvive, uccide il primo avversario) per `creatura` con +bonus/+bonus contro chi la blocca o è bloccato
+    da lei. Chi colpisce per primo e la uccide le toglie i suoi danni."""
+    danni = sum(a.forza_attuale for a in avversari if not creatura.protetta_da(a))
+    vive = danni < creatura.costituzione_attuale + bonus - creatura.danni
+    primo = avversari[0]
+    colpita_prima = any(a.ha("first strike") for a in avversari) and not creatura.ha("first strike")
+    uccide = ((vive or not colpita_prima) and not primo.protetta_da(creatura)
+              and creatura.forza_attuale + bonus >= primo.costituzione_attuale - primo.danni)
+    return vive, uccide
+
+
+def pompa_assembly(partita: Partita, nome: str):
+    """Dopo i blocchi, prima dei danni: «{T}: Target Assembly-Worker creature gets +1/+1» (Mishra's Factory) su una
+    sua creatura in combattimento quando il +1/+1 la salva o le fa uccidere chi ha davanti. Anche la Factory che
+    blocca può tapparsi per pomparsi (il trucco classico: blocca da 2/2 e diventa 3/3)."""
+    comb = partita.combattimento
+    if not comb or not comb.bloccanti_dichiarati or comb.danni_inflitti:
+        return None
+    if any(o.controllore != nome for o in partita.pila):
+        return None
+    gia_pompate = {o.bersagli[0] for o in partita.pila if o.abilita and o.abilita.tipo == "pompa_bersaglio"}
+    for fonte, ab in _abilita_pronte(partita, nome, "pompa_bersaglio"):
+        for c in partita.giocatore(nome)[Zona.CAMPO]:
+            rif = f"carta:{c.id}"
+            if not c.is_creatura or rif in gia_pompate or not bersaglio_legale(partita, ab.bersaglio, rif, fonte):
+                continue
+            if c.id in comb.attaccanti:
+                avversari = [x for i in comb.blocchi.get(c.id, []) if (x := partita.trova_in_campo(i)) and (x := x[1])]
+            else:
+                avversari = [x for a, bl in comb.blocchi.items() if c.id in bl
+                             if (x := partita.trova_in_campo(a)) and (x := x[1])]
+            if not avversari:
+                continue
+            senza, con = _esito_scontro(c, avversari, 0), _esito_scontro(c, avversari, 1)
+            if (con[0] and not senza[0]) or (con[1] and not senza[1]):
+                return fonte, ab, [rif]
     return None
 
 
@@ -276,12 +578,12 @@ def decidi_mulligan(partita: Partita, nome: str) -> None:
     mano = partita.giocatore(nome)[Zona.MANO]
     if not stato.tenuta:
         terre = sum(c.is_terra for c in mano)
-        # Mox, Sol Ring e Fellwar Stone contano come fonti (mtg.wiki, Mulligan), ma serve almeno una terra vera
-        fonti = terre + sum(1 for c in mano if not c.is_terra and (
-            ("Artifact" in c.tipo and (mana.mana_prodotto(c) or mana.da_terre_avversarie(c)))
+        # Mox, Sol Ring, Black Lotus, Fellwar Stone: con una terra e due acceleratori la mano parte lo stesso
+        acceleratori = sum(1 for c in mano if not c.is_terra and (
+            ("Artifact" in c.tipo and ((mana.valore(c.costo) <= 1 and mana.mana_prodotto(c))
+                                      or mana.da_terre_avversarie(c)))
             or (c.is_creatura and mana.mana_prodotto(c) and mana.valore(c.costo) <= 1)))  # Birds of Paradise
-        if (terre >= 1 and 2 <= fonti and terre <= parametri.P["mulligan_terre_max"] and not senza_colori(mano)) \
-                or stato.fatti >= 2:
+        if ((2 <= terre <= 5 or (terre == 1 and acceleratori >= 2)) and not senza_colori(mano)) or stato.fatti >= 2:
             mulligan.tieni(partita, nome)
         else:
             mulligan.fai_mulligan(partita, nome)
@@ -306,6 +608,27 @@ def scelta_automatica(partita: Partita, nome: str, azione: str, candidate: list[
         return min(candidate, key=lambda c: (c.forza_attuale, c.costituzione_attuale))
     if azione == "riprendi":  # Recall: la migliore dal cimitero
         return max(candidate, key=valore_carta)
+    if azione == "sacrifica_scelta_avversario":  # Demonic Hordes avversaria: la sua terra migliore
+        return max(candidate, key=valore_terra)
+    if azione == "sacrifica" and all(c.is_terra for c in candidate):  # Worms of the Earth: la terra che conta meno
+        return min(candidate, key=valore_terra)
+    if azione == "stappa_terra":  # Winter Orb
+        return terra_da_stappare(partita, nome, candidate)
+    if azione in ("inversione", "circolo"):  # la fonte che sta per farle più danni (e non è già coperta)
+        g = partita.giocatore(nome)
+        coperte = set(getattr(g, "inversioni", [])) | set(getattr(g, "circoli", []))
+        return max(candidate, key=lambda c: (c.id not in coperte, danni_in_arrivo_da(partita, nome, c)))
+    if azione == "scarta_per_avversario":  # Psychic Purge: se la scarto per colpa sua, lei perde 5 vite
+        purga = next((c for c in candidate if c.nome == "Psychic Purge"), None)
+        if purga:
+            return purga
+        azione = "scarta"
+    if azione == "scarta":
+        # con poche terre in campo le terre in mano servono: scarta prima le magie che costano di più
+        terre_in_campo = sum(1 for c in partita.giocatore(nome)[Zona.CAMPO] if c.is_terra)
+        if terre_in_campo < 5 and any(not c.is_terra for c in candidate):
+            return min((c for c in candidate if not c.is_terra),
+                       key=lambda c: (valore_carta(c)[0], -mana.valore(c.costo)))
     return min(candidate, key=valore_carta)
 
 
@@ -320,12 +643,21 @@ def decidi_scelta(partita: Partita, nome: str) -> None:
         else:
             azioni.rispondi_scegli(partita, nome, scelta_automatica(partita, nome, partita.scelta.dati["azione"], candidate).id)
         return
+    if partita.scelta.tipo == "salta_turno":  # Time Vault: saltare e riattivarlo dà lo stesso turno, gioca
+        azioni.rispondi_salta_turno(partita, nome, False)
+        return
     if partita.scelta.tipo == "danni":
         from app.engine.combattimento import _assorbitore
         dati = partita.scelta.dati
         candidate = [t[1] for i in dati["candidate"] if (t := partita.trova_in_campo(i))]
         fonte = partita.trova_in_campo(dati["fonte"])[1]
         combattimento.assegna_danni(partita, nome, {_assorbitore(fonte, candidate).id: dati["danni"]})
+        return
+    s = partita.scelta
+    if s.oggetto and s.oggetto.innesco and s.oggetto.innesco.effetto in ("stappa_se_paga", "stappa_incantata_se_paga"):
+        # Mana Vault: {4} per stapparlo solo con tanto mana in più (altrimenti il turno ci rimette)
+        disponibile = sum(f.quantita for f in fonti_di_mana(partita, nome)) + sum(partita.giocatore(nome).riserva.values())
+        azioni.rispondi_scelta(partita, nome, disponibile >= 8 and azioni.puo_pagare_scelta(partita))
         return
     azioni.rispondi_scelta(partita, nome, azioni.puo_pagare_scelta(partita))
 
@@ -334,43 +666,14 @@ def _muore_a_fine_turno(c: Carta) -> bool:
     return any(i.momento == "finale" and i.effetto == "sacrifica" for i in analizza_inneschi(c))
 
 
-def _turni_per_uccidere(vita: int, forza: int) -> float:
-    return vita / forza if forza > 0 else float("inf")
-
-
-def _danni_del_contrattacco(partita: Partita, nome: str, a_casa: list[Carta]) -> int:
-    """Danni che l'avversario farebbe attaccando con tutto al prossimo turno, se lei blocca con le creature
-    rimaste a casa (ognuna ferma l'attaccante più forte che può bloccare)."""
-    avversario = partita.avversario_di(nome)
-    attaccanti = sorted((c for c in avversario[Zona.CAMPO] if c.is_creatura and not c.ha("defender")
-                         and "Wall" not in c.tipo_attuale), key=lambda c: -c.forza_attuale)
-    liberi = list(a_casa)
-    passano = 0
-    for a in attaccanti:
-        b = next((b for b in liberi if not a.ha("flying") or b.ha("flying") or b.ha("reach")), None)
-        if b is None:
-            passano += a.forza_attuale
-        else:
-            liberi.remove(b)
-    return passano
-
-
 SPAZZATE = {"Wrath of God", "Balance", "Earthquake", "Pestilence", "Nevinyrral's Disk"}
 CONTROMAGIE_VISTE = {"Counterspell", "Mana Drain", "Power Sink", "Spell Blast", "Force Spike"}
 
 
 def _viste(partita: Partita, chi: str) -> set[str]:
-    """Le carte di `chi` che si conoscono: in campo e nel cimitero. Se `chi` è Marco (l'umano), anche quelle che
-    gioca di solito, ricordate dal Dojo partita dopo partita (app/dojo.py): l'avversaria impara il suo stile."""
+    """Le carte di `chi` che si conoscono: in campo e nel cimitero."""
     g = partita.giocatore(chi)
-    viste = {c.nome for c in [*g[Zona.CAMPO], *g[Zona.CIMITERO]]}
-    if chi in partita.scelte_manuali:
-        try:
-            from app import dojo
-            viste |= dojo.carte_frequenti()
-        except Exception:
-            pass
-    return viste
+    return {c.nome for c in [*g[Zona.CAMPO], *g[Zona.CIMITERO]]}
 
 
 def _fonti_stappate(partita: Partita, chi: str, colore: str) -> int:
@@ -380,16 +683,16 @@ def _fonti_stappate(partita: Partita, chi: str, colore: str) -> int:
 
 
 def teme_spazzata(partita: Partita, nome: str) -> bool:
-    """Non mettere in campo tutto contro chi può spazzare il campo (Wrath of God, Balance): un giocatore esperto,
-    con già abbastanza pressione (2+ creature e 5+ di forza), tiene le altre in mano per ricostruire dopo."""
-    avv = partita.avversario_di(nome).nome
+    """Non mettere in campo tutto contro chi può spazzare il campo (Wrath of God, Balance; Dojo 2026-11-13): un
+    giocatore esperto, con già abbastanza pressione (2+ creature e 5+ di forza), tiene le altre in mano per
+    ricostruire dopo."""
+    avv = partita.avversario_di(nome)
     mie = [c for c in partita.giocatore(nome)[Zona.CAMPO] if c.is_creatura]
-    if len(mie) < parametri.P["spazzata_creature"] or sum(c.forza_attuale for c in mie) < parametri.P["spazzata_forza"]:
-        return False
-    if partita.avversario_di(nome).vita <= sum(c.forza_attuale for c in mie):
-        return False  # sta per vincere: niente prudenza
-    bianco = any((f := mana.mana_prodotto(c)) and "W" in f.colori for c in partita.giocatore(avv)[Zona.CAMPO])
-    return (bool(_viste(partita, avv) & SPAZZATE) or bianco) and len(partita.giocatore(avv)[Zona.MANO]) >= 2
+    forza = sum(c.forza_attuale for c in mie)
+    if len(mie) < 2 or forza < 5 or avv.vita <= forza:
+        return False  # poca pressione, o sta per vincere: niente prudenza
+    bianco = any((f := mana.mana_prodotto(c)) and "W" in f.colori for c in avv[Zona.CAMPO])
+    return (bool(_viste(partita, avv.nome) & SPAZZATE) or bianco) and len(avv[Zona.MANO]) >= 2
 
 
 def tiene_per_la_propria_spazzata(partita: Partita, nome: str, carta: Carta) -> bool:
@@ -414,20 +717,20 @@ def dopo_il_combattimento(partita: Partita, nome: str) -> bool:
 
 
 def teme_contromagia(partita: Partita, nome: str) -> bool:
-    """L'avversario ha {U}{U} stappati e gioca contromagie (viste, o almeno è blu): prima si lancia l'esca."""
+    """L'avversario ha {U}{U} stappati e gioca contromagie (viste, o almeno è molto blu): prima si lancia l'esca."""
     avv = partita.avversario_di(nome).nome
     if _fonti_stappate(partita, avv, "U") < 2 or not partita.giocatore(avv)[Zona.MANO]:
         return False
     return bool(_viste(partita, avv) & CONTROMAGIE_VISTE) or _fonti_stappate(partita, avv, "U") >= 3
 
 
-RISPOSTE_ALLA_FACTORY = {"Swords to Plowshares", "Disenchant", "Shatter", "Lightning Bolt"}
+RISPOSTE_ALLA_FACTORY = {"Swords to Plowshares", "Disenchant", "Shatter", "Lightning Bolt", "Chain Lightning"}
 
 
 def bloccanti_nascosti(partita: Partita, chi: str) -> list[Carta]:
     """Le terre di `chi` che possono diventare bloccanti (Mishra's Factory): stappate, non animate, con un altro
-    mana per pagare l'animazione. Rese come creature finte già pompate dalla loro abilità sugli Assembly-Worker
-    (la Factory blocca e poi si tappa per darsi +1/+1): un giocatore esperto ne tiene conto prima di attaccare."""
+    mana per pagare l'animazione. Rese come creature finte già pompate dalla loro abilità (la Factory blocca e poi
+    si tappa per darsi +1/+1): un giocatore esperto ne tiene conto prima di attaccare (Dojo 2026-11-13)."""
     g = partita.giocatore(chi)
     terre_altrui = partita.avversario_di(chi)[Zona.CAMPO]
     finte = []
@@ -438,11 +741,11 @@ def bloccanti_nascosti(partita: Partita, chi: str) -> list[Carta]:
         anima = next((ab for ab in abilita if ab.tipo == "anima"), None)
         if anima is None:
             continue
-        costo = mana.analizza_costo(anima.costo_mana)
         # le sue fonti stappate (non serve che abbia la priorità adesso: conta cosa potrà fare quando attacco)
-        fonti = [f for x in g[Zona.CAMPO] if x is not c and not x.tappata and not partita.ha_debolezza_da_evocazione(x)
+        fonti = [f for x in g[Zona.CAMPO] if x is not c and not x.tappata
+                 and not (x.is_creatura and partita.ha_debolezza_da_evocazione(x))
                  and (f := mana.fonte_in_partita(x, terre_altrui))]
-        if mana.piano_pagamento(g.riserva, fonti, costo) is None:
+        if mana.piano_pagamento(g.riserva, fonti, mana.analizza_costo(anima.costo_mana)) is None:
             continue
         pompa = next((ab for ab in abilita if ab.tipo == "pompa_bersaglio"), None)
         f, cos = anima.forza + (pompa.forza if pompa else 0), anima.costituzione + (pompa.costituzione if pompa else 0)
@@ -458,45 +761,65 @@ def _ha_risposta_alla_factory(partita: Partita, nome: str) -> bool:
 
 def scegli_attaccanti(partita: Partita, nome: str) -> list[Carta]:
     """Attacca con ogni creatura che nessun bloccante possibile (anche una Mishra's Factory avversaria pronta ad
-    animarsi, vedi bloccanti_nascosti) ucciderebbe senza morire a sua volta; se sta
-    vincendo la corsa (uccide prima di essere uccisa) attacca anche quando il blocco peggiore è uno scambio alla pari.
-    Tiene a casa i bloccanti che servono se il contrattacco avversario sarebbe letale.
-    Chi verrà sacrificato a fine turno (es. Ball Lightning) attacca sempre; tutti attaccano se il danno è letale."""
-    g = partita.giocatore(nome)
-    avversario = partita.avversario_di(nome)
-    difensori = combattimento.possibili_bloccanti(partita, avversario.nome)
+    animarsi, vedi bloccanti_nascosti) ucciderebbe senza morire a sua volta.
+    Chi verrà sacrificato a fine turno (es. Ball Lightning) attacca sempre."""
+    avversario = partita.avversario_di(nome).nome
+    difensori = combattimento.possibili_bloccanti(partita, avversario)
+    nascosti = [] if _ha_risposta_alla_factory(partita, nome) else bloccanti_nascosti(partita, avversario)
+    scelti = []
+    for a in combattimento.possibili_attaccanti(partita, nome):
+        if a.forza_attuale <= 0 and not _muore_a_fine_turno(a):
+            continue  # Birds of Paradise e simili: attaccare non fa danni e le tappa (niente mana dopo)
+        possibili = [b for b in difensori if combattimento.puo_bloccare_contro(partita, avversario, b, a) is None]
+        possibili += [b for b in nascosti if not a.ha("flying") and not a.protetta_da(b)]
+        cattivo_scambio = any(b.forza_attuale >= a.costituzione_attuale - a.danni and not a.protetta_da(b)
+                              and (a.forza_attuale < b.costituzione_attuale - b.danni or b.protetta_da(a))
+                              for b in possibili)
+        if not cattivo_scambio or _muore_a_fine_turno(a):
+            scelti.append(a)
     tutti = combattimento.possibili_attaccanti(partita, nome)
-    # Mishra's Factory avversaria: può animarsi, bloccare e pomparsi, a meno di avere la risposta in mano
-    nascosti = [] if _ha_risposta_alla_factory(partita, nome) else bloccanti_nascosti(partita, avversario.nome)
     # attacco con tutto se, anche bloccando i più forti, i danni che passano bastano
     forze = sorted((a.forza_attuale for a in tutti), reverse=True)
-    if sum(forze[len(difensori) + len(nascosti):]) >= avversario.vita:
+    if sum(forze[len(difensori) + len(nascosti):]) >= partita.avversario_di(nome).vita:
         return tutti
-    mia_forza = sum(c.forza_attuale for c in g[Zona.CAMPO] if c.is_creatura)
-    sua_forza = sum(c.forza_attuale for c in avversario[Zona.CAMPO] if c.is_creatura)
-    in_vantaggio = _turni_per_uccidere(avversario.vita, mia_forza) <= _turni_per_uccidere(g.vita, sua_forza)
-    scelti = []
-    for a in tutti:
-        if a.forza_attuale <= 0:
-            continue  # Birds of Paradise e simili: attaccare non fa danni e le tappa (niente mana dopo)
-        possibili = [b for b in difensori if combattimento.puo_bloccare_contro(partita, avversario.nome, b, a) is None]
-        possibili += [b for b in nascosti if not a.ha("flying") and not a.protetta_da(b)]
-        uccidono = [b for b in possibili if b.forza_attuale >= a.costituzione_attuale - a.danni and not a.protetta_da(b)]
-        cattivo_scambio = any(a.forza_attuale < b.costituzione_attuale - b.danni or b.protetta_da(a) for b in uccidono)
-        alla_pari = any(a.forza_attuale >= b.costituzione_attuale - b.danni for b in uccidono)
-        if parametri.P["scambi_pari"] == "vantaggio" and alla_pari and not in_vantaggio:
-            cattivo_scambio = True
-        if _muore_a_fine_turno(a) or not cattivo_scambio:
-            scelti.append(a)
-    # chi ha cautela non si tappa: resta un bloccante anche se attacca
-    a_casa = lambda: [c for c in g[Zona.CAMPO] if c.is_creatura and not c.tappata
-                      and (c not in scelti or c.ha("vigilance"))]
-    while scelti and _danni_del_contrattacco(partita, nome, a_casa()) >= g.vita:
-        candidati = [c for c in scelti if not _muore_a_fine_turno(c) and not c.ha("vigilance")]
-        if not candidati:
-            break
-        scelti.remove(max(candidati, key=lambda c: (c.costituzione_attuale, c.forza_attuale)))
-    return scelti
+    return _trattieni_difensori(partita, nome, scelti)
+
+
+def _danni_al_contrattacco(partita: Partita, nome: str, difensori: list[Carta]) -> int:
+    """Stima dei danni che le creature avversarie le farebbero al prossimo turno se a bloccare restano solo
+    questi difensori (ognuno ferma l'attaccante più forte che può bloccare)."""
+    avversario = partita.avversario_di(nome)
+    attaccanti = sorted((c for c in avversario[Zona.CAMPO] if c.is_creatura and not c.ha("defender")
+                         and c.forza_attuale > 0), key=lambda c: -c.forza_attuale)
+    liberi = list(difensori)
+    passano = 0
+    for a in attaccanti:
+        bloccante = next((b for b in liberi if not a.ha("flying") or b.ha("flying") or b.ha("reach")), None)
+        if bloccante is None:
+            passano += a.forza_attuale
+        else:
+            liberi.remove(bloccante)
+    return passano
+
+
+def _trattieni_difensori(partita: Partita, nome: str, scelti: list[Carta]) -> list[Carta]:
+    """Da esperta: non lascia la porta aperta. Se dopo l'attacco le creature avversarie la ucciderebbero al prossimo
+    turno, tiene a casa i difensori che servono (prima quelli che bloccano meglio); se morirebbe comunque, attacca."""
+    vita = partita.giocatore(nome).vita
+    creature = [c for c in partita.giocatore(nome)[Zona.CAMPO] if c.is_creatura]
+
+    def dietro(attaccanti):  # chi potrà bloccare al prossimo turno: chi resta a casa e chi attacca con cautela
+        in_attacco = {c.id for c in attaccanti}
+        return [c for c in creature if c.id not in in_attacco or c.ha("vigilance")]
+    if _danni_al_contrattacco(partita, nome, dietro(scelti)) < vita:
+        return scelti
+    if _danni_al_contrattacco(partita, nome, dietro([])) >= vita:
+        return scelti  # anche tenendo tutti a casa non basta: tanto vale correre
+    rimasti = sorted(scelti, key=lambda c: (c.ha("flying") or c.ha("reach"), c.costituzione_attuale), reverse=True)
+    while rimasti and _danni_al_contrattacco(partita, nome, dietro(rimasti)) >= vita:
+        rimasti.pop(0)
+    tenuti = {c.id for c in rimasti}
+    return [c for c in scelti if c.id in tenuti]
 
 
 def scegli_bande(attaccanti: list[Carta]) -> list[list[Carta]]:
@@ -530,20 +853,24 @@ def scegli_bloccanti(partita: Partita, nome: str) -> list[tuple[Carta, Carta]]:
                       if vita(b) > a.forza_attuale or b.protetta_da(a) or _potra_rigenerare(partita, nome, b)]
         scelta = (next((b for b in uccide if b in sopravvive), None)
                   or (min(sopravvive, key=lambda b: b.forza_attuale) if sopravvive else None)
-                  or (next((b for b in uccide if b.forza_attuale <= a.forza_attuale), None)
-                      if parametri.P["blocchi_scambio"] else None))
+                  or next((b for b in uccide if b.forza_attuale <= a.forza_attuale), None))
         if scelta:
             blocchi.append((scelta, a))
             disponibili.remove(scelta)
-    # Scavenger Folk e simili: bloccano l'attaccante libero più forte e poi, prima dei danni, si sacrificano per
-    # distruggere un artefatto (politiche._sacrificio_in_combattimento). Contro travolgere il blocco non ferma niente.
+    # Scavenger Folk e simili (Dojo, kata 18): bloccano l'attaccante libero più forte e poi, prima dei danni, si
+    # sacrificano per distruggere un artefatto (politiche._sacrificio_artefatto). Contro travolgere non ferma niente.
     for a in [a for a in attaccanti if a.id not in {x.id for _, x in blocchi} and not a.ha("trample")]:
         if folk := next((b for b in legali(a) if politiche.pronta_a_sacrificarsi(partita, nome, b)), None):
             blocchi.append((folk, a))
             disponibili.remove(folk)
     bloccati = {a.id for _, a in blocchi}
     liberi = [a for a in attaccanti if a.id not in bloccati]
-    if sum(a.forza_attuale for a in liberi) >= partita.giocatore(nome).vita - parametri.P["blocco_disperato_margine"]:
+    in_arrivo = sum(a.forza_attuale for a in liberi)
+    labirinto_stappato = any(ab.tipo == "labirinto" and not c.tappata
+                             for c in partita.giocatore(nome)[Zona.CAMPO] for ab in analizza_abilita(c))
+    if liberi and labirinto_stappato:
+        in_arrivo -= max(a.forza_attuale for a in liberi)  # Maze of Ith fermerà il più forte
+    if in_arrivo >= partita.giocatore(nome).vita:
         for a in liberi:
             if not legali(a):
                 continue
@@ -553,83 +880,380 @@ def scegli_bloccanti(partita: Partita, nome: str) -> list[tuple[Carta, Carta]]:
     return blocchi
 
 
-def _per_id(partita: Partita, ids) -> list[Carta]:
-    return [t[1] for i in ids if (t := partita.trova_in_campo(i))]
+def _abilita_pronte(partita: Partita, nome: str, tipo: str) -> list[tuple[Carta, object]]:
+    return [(c, ab) for c in partita.giocatore(nome)[Zona.CAMPO] for ab in analizza_abilita(c)
+            if ab.tipo == tipo and puo_attivare(partita, nome, c, ab) is None]
 
 
-def _attacco_con_previsione(partita: Partita, nome: str, scelti: list[Carta]) -> list[Carta]:
-    """Confronta l'attacco delle regole con: tutti all'attacco, nessuno, solo chi nessuno può uccidere bloccando."""
+def _peso_per_il_disco(c: Carta) -> int:
+    """Quanto pesa perdere questo permanente quando salta Nevinyrral's Disk."""
+    punti = mana.valore(c.costo) + (c.forza_attuale if c.is_creatura else 0)
+    if not c.is_terra and mana.mana_prodotto(c):
+        punti = max(punti, 3)  # Moxen, Sol Ring, Fellwar Stone: costano poco ma valgono molto
+    if c.is_terra:
+        punti += 2  # Mishra's Factory animata: si perde anche una terra
+    if c.nome in CARTE_MIGLIORI:
+        punti += 3
+    if any(ab.tipo != "rigenera" for ab in analizza_abilita(c)):
+        punti += 2  # motori come Millstone o Royal Assassin
+    return punti
+
+
+def disco_da_far_saltare(partita: Partita, nome: str) -> tuple[Carta, object] | None:
+    """Nevinyrral's Disk (a pila vuota): lo fa saltare se l'avversario perde chiaramente di più, oppure se le sue
+    creature in campo bastano a ucciderla e lo scambio non è in perdita. Le creature che possono rigenerarsi
+    (Sedge Troll con {B} libero) non contano: sopravvivono."""
+    pronti = _abilita_pronte(partita, nome, "distruggi_tutto")
+    if partita.pila or not pronti or partita.fase == Fase.STAP:  # nello stap nessuno ha la priorità
+        return None
+    fonte, ab = pronti[0]
+    avv = partita.avversario_di(nome)
+
+    def colpiti(chi):
+        return [c for c in partita.giocatore(chi)[Zona.CAMPO] if c is not fonte and azioni.colpita_dal_disco(c)
+                and not (c.is_creatura and _potra_rigenerare(partita, chi, c))]
+
+    sue, mie = sum(map(_peso_per_il_disco, colpiti(avv.nome))), sum(map(_peso_per_il_disco, colpiti(nome)))
+    minaccia = sum(c.forza_attuale for c in colpiti(avv.nome) if c.is_creatura)
+    if sue >= mie + 4 or (minaccia >= partita.giocatore(nome).vita and sue >= mie):
+        return fonte, ab
+    return None
+
+
+def labirinto_da_usare(partita: Partita, nome: str) -> tuple[Carta, object, list[str]] | None:
+    """Maze of Ith in difesa, dopo i blocchi e prima dei danni: sull'attaccante non bloccato più forte; se sono tutti
+    bloccati, su quello che ucciderebbe un suo bloccante senza morire (i danni che riceve sono prevenuti anche loro)."""
+    comb = partita.combattimento
+    if (partita.pila or comb is None or partita.giocatore_attivo.nome == nome or not comb.bloccanti_dichiarati
+            or comb.danni_inflitti):
+        return None
+    pronti = _abilita_pronte(partita, nome, "labirinto")
+    if not pronti:
+        return None
+    attaccanti = [a for a in combattimento.attaccanti_in_campo(partita)
+                  if not a.senza_danni_da_combattimento and a.forza_attuale > 0]
+    liberi = [a for a in attaccanti if a.id not in comb.blocchi]
+
+    def salva_un_bloccante(a):
+        bloccanti = [t[1] for i in comb.blocchi.get(a.id, []) if (t := partita.trova_in_campo(i))]
+        muore_lui = sum(b.forza_attuale for b in bloccanti if not a.protetta_da(b)) >= _vita(a)
+        return not muore_lui and any(_vita(b) <= a.forza_attuale and not b.protetta_da(a) for b in bloccanti)
+
+    candidati = liberi or [a for a in attaccanti if salva_un_bloccante(a)]
+    if not candidati:
+        return None
+    scelto = max(candidati, key=lambda a: (a.forza_attuale, a.ha("trample")))
+    fonte, ab = pronti[0]
+    return fonte, ab, [f"carta:{scelto.id}"]
+
+
+def orb_da_lanciare(partita: Partita, nome: str) -> tuple[Carta, object, list[str], bool] | None:
+    """Chaos Orb: (fonte, abilità, bersagli, pensaci) o None.
+    - In risposta a un Chaos Orb avversario su un suo permanente: lo lancia sull'Orb avversario (che, non essendo più
+      in campo, non cade su niente) se il suo permanente vale almeno quanto il miglior permanente avversario;
+      altrimenti sul migliore dei suoi (il suo permanente muore comunque).
+    - Se il suo Orb sta per andarsene (bersaglio di una magia o abilità avversaria, Nevinyrral's Disk in pila): lo usa
+      subito sul miglior permanente avversario.
+    - Nella sua fase principale, a pila vuota: sul miglior permanente avversario che vale almeno SOGLIA_ORB
+      (Sylvan Library, Moat, creature con forza 3 o più...); sui motori elencati senza la ricerca, che in pochi turni
+      simulati non vede quanto vale il vantaggio carte."""
+    pronti = _abilita_pronte(partita, nome, "chaos_orb")
+    if not pronti or partita.fase == Fase.STAP:
+        return None
+    fonte, ab = pronti[0]
+    avv = partita.avversario_di(nome)
+    mie = {c.id for c in partita.giocatore(nome)[Zona.CAMPO]}
+
+    def bersagli(escluso=None):
+        return [t for t in avv[Zona.CAMPO] if t is not escluso and bersaglio_legale(partita, "permanente", f"carta:{t.id}", fonte)]
+
+    def migliore(candidati):
+        return max(candidati, key=lambda t: (politiche.valore_per_orb(t), valore_carta(t)), default=None)
+
+    for o in reversed(partita.pila):
+        if o.controllore == nome:
+            continue
+        colpiti = {r.removeprefix("carta:") for r in o.bersagli if r.startswith("carta:")}
+        orb_avversario = o.abilita and o.abilita.tipo == "chaos_orb" and partita.trova_in_campo(o.carta.id)
+        if fonte.id in colpiti or (o.abilita and o.abilita.tipo == "distruggi_tutto"):
+            if scelto := migliore(bersagli()):  # il suo Orb se ne va comunque: che cada su qualcosa
+                return fonte, ab, [f"carta:{scelto.id}"], False
+        elif orb_avversario and colpiti & mie:
+            minacciato = partita.trova_in_campo(next(iter(colpiti & mie)))[1]
+            altro = migliore(bersagli(escluso=o.carta))
+            valore_altro = politiche.valore_per_orb(altro) if altro else 0
+            if politiche.valore_per_orb(minacciato) >= valore_altro and bersaglio_legale(
+                    partita, "permanente", f"carta:{o.carta.id}", fonte):
+                return fonte, ab, [f"carta:{o.carta.id}"], False
+            if altro and valore_altro >= 3:
+                return fonte, ab, [f"carta:{altro.id}"], False
+
+    # in difesa: se gli attaccanti che passano la uccidono, sul più forte (anche una Factory animata)
+    if danni_minacciati(partita, nome) >= partita.giocatore(nome).vita:
+        liberi = [t for t in attaccanti_liberi(partita, nome) if t in bersagli()]
+        if liberi:
+            return fonte, ab, [f"carta:{max(liberi, key=lambda t: t.forza_attuale).id}"], False
+
+    if partita.giocatore_attivo.nome == nome and partita.fase in FASI_PRINCIPALI and not partita.pila:
+        scelto = migliore(bersagli())
+        if scelto and politiche.valore_per_orb(scelto) >= politiche.SOGLIA_ORB:
+            return fonte, ab, [f"carta:{scelto.id}"], scelto.nome not in politiche.VALORE_PER_ORB
+    return None
+
+
+def rituale_utile(partita: Partita, nome: str) -> Carta | None:
+    """Dark Ritual nella sua fase principale solo se fa lanciare adesso un permanente da 3 o più che altrimenti non
+    potrebbe lanciare (Hypnotic Specter al primo turno, Sengir Vampire con quattro terre)."""
+    from app.engine.validazione import fonti_di_mana
+    g = partita.giocatore(nome)
+    if partita.fase not in FASI_PRINCIPALI or partita.pila or partita.giocatore_attivo.nome != nome:
+        return None  # è un istantaneo, ma il mana serve nella fase principale (a fine fase la riserva si svuota)
+    rituale = next((c for c in g[Zona.MANO] if c.nome == "Dark Ritual" and puo_lanciare(partita, nome, c) is None), None)
+    if rituale is None:
+        return None
+    for c in g[Zona.MANO]:
+        if (c is rituale or not c.is_permanente or c.is_terra or c.is_aura or mana.valore(c.costo) < 3
+                or puo_lanciare(partita, nome, c) is None or not permanente_utile(partita, nome, c)):
+            continue
+        costo, bonus = mana.con_x(mana.analizza_costo(c.costo), 0), 3  # {B}{B}{B}: prima il nero, poi il generico
+        dal_nero = min(costo.get("B", 0), bonus)
+        costo["B"] = costo.get("B", 0) - dal_nero + 1  # +1: il {B} del rituale stesso
+        costo["generico"] -= min(costo["generico"], bonus - dal_nero)
+        if mana.piano_pagamento(g.riserva, fonti_di_mana(partita, nome), costo) is not None:
+            return rituale
+    return None
+
+
+def _creatura_uccidibile(partita: Partita, nome: str, danni: int, fonte: Carta | None = None) -> Carta | None:
+    avversario = partita.avversario_di(nome)
+    uccidibili = [c for c in avversario[Zona.CAMPO] if c.is_creatura and not c.protetta_da(fonte)
+                  and 0 < _vita(c) - _danni_in_arrivo(partita, nome, c) <= danni]
+    return max(uccidibili, key=lambda c: politiche.valore_bersaglio(partita, c)) if uccidibili else None
+
+
+MAX_OPZIONI = 6
+
+
+def _aggiungi_opzione(opzioni: list, nuova: list, chiave) -> None:
+    if len(opzioni) < MAX_OPZIONI and chiave(nuova) not in [chiave(o) for o in opzioni]:
+        opzioni.append(nuova)
+
+
+def attacco_da_esperta(partita: Partita, nome: str) -> list[Carta]:
+    """Gli attaccanti delle regole, messi a confronto (ricerca.py) con: tutti, nessuno, uno in più o in meno."""
+    base = scegli_attaccanti(partita, nome)
     tutti = combattimento.possibili_attaccanti(partita, nome)
+    if not ricerca.attiva or not tutti:
+        return base
+
+    def chiave(o):
+        return frozenset(c.id for c in o)
+    opzioni = [base]
+    for altra in [tutti, []] + [[x for x in base if x is not c] if c in base else base + [c] for c in tutti]:
+        _aggiungi_opzione(opzioni, altra, chiave)
+
+    def applica(p, ids):
+        carte = [p.trova_in_campo(i)[1] for i in ids]
+        combattimento.dichiara_attaccanti(p, nome, carte, scegli_bande(carte))
+    return opzioni[ricerca.scegli(partita, nome, [[c.id for c in o] for o in opzioni], applica, "attacco")]
+
+
+def blocchi_da_esperta(partita: Partita, nome: str) -> list[tuple[Carta, Carta]]:
+    """I blocchi delle regole, messi a confronto (ricerca.py) con: nessun blocco, un blocco in meno, e un blocco in
+    più (anche solo per prendere tempo) su ogni attaccante libero."""
+    base = scegli_bloccanti(partita, nome)
+    attaccanti = sorted(combattimento.attaccanti_in_campo(partita), key=lambda c: -c.forza_attuale)
+    if not ricerca.attiva or not attaccanti or not combattimento.possibili_bloccanti(partita, nome):
+        return base
+
+    def chiave(o):
+        return frozenset((b.id, a.id) for b, a in o)
+    opzioni = [base]
+    _aggiungi_opzione(opzioni, [], chiave)
+    for blocco in base:
+        _aggiungi_opzione(opzioni, [x for x in base if x is not blocco], chiave)
+    usati = {b.id for b, _ in base}
+    bloccati = {a.id for _, a in base}
+    for a in attaccanti:
+        legali = [b for b in combattimento.possibili_bloccanti(partita, nome) if b.id not in usati
+                  and combattimento.puo_bloccare_contro(partita, nome, b, a) is None]
+        if a.id not in bloccati and legali:
+            _aggiungi_opzione(opzioni, base + [(min(legali, key=lambda b: (b.forza_attuale, b.costituzione_attuale)), a)], chiave)
+
+    def applica(p, coppie):
+        combattimento.dichiara_bloccanti(p, nome, [(p.trova_in_campo(b)[1], p.trova_in_campo(a)[1]) for b, a in coppie])
+    return opzioni[ricerca.scegli(partita, nome, [[(b.id, a.id) for b, a in o] for o in opzioni], applica,
+                                  "blocco")]
+
+
+def mana_in_piu_serve(partita: Partita, nome: str) -> bool:
+    """Una terra in più servirebbe adesso? Sì se in mano c'è una magia che con il mana di ora non si paga (o con X)."""
+    g = partita.giocatore(nome)
+    fonti = fonti_di_mana(partita, nome)
+    for c in g[Zona.MANO]:
+        if c.is_terra or not c.costo:
+            continue
+        if "{X}" in c.costo or mana.piano_pagamento(g.riserva, fonti, mana.analizza_costo(c.costo),
+                                                    "Artifact" in c.tipo) is None:
+            return True
+    return False
+
+
+def terra_da_giocare(partita: Partita, nome: str) -> Carta | None:
+    """La terra da giocare adesso, o None. Con Ankh of Mishra in campo (di chiunque) ogni terra costa vita: un pro non
+    gioca mai la terra che lo uccide e non paga vita per una terra che non gli serve (la tiene in mano per dopo)."""
+    terra = next((c for c in partita.giocatore(nome)[Zona.MANO] if puo_giocare_terra(partita, nome, c) is None), None)
+    if terra is None:
+        return None
+    danni = azioni.danni_per_una_terra(partita, nome)
+    if not danni:
+        return terra
+    vita = partita.giocatore(nome).vita
+    if vita <= danni or not mana_in_piu_serve(partita, nome):
+        return None
+    if vita - danni <= DANNI_BOLT:  # resterebbe a portata di un Bolt: lo fa solo se la ricerca dice che conviene
+        def fai(p):
+            azioni.gioca_terra(p, nome, next(c for c in p.giocatore(nome)[Zona.MANO] if c.id == terra.id))
+        if _meglio_aspettare(partita, nome, fai):
+            return None
+    return terra
+
+
+def agisci(partita: Partita, nome: str) -> None:
+    g = partita.giocatore(nome)
+    mano = list(g[Zona.MANO])
     avversario = partita.avversario_di(nome).nome
-    difensori = combattimento.possibili_bloccanti(partita, avversario)
-    sicuri = [a for a in tutti if not any(
-        combattimento.puo_bloccare_contro(partita, avversario, b, a) is None
-        and b.forza_attuale >= a.costituzione_attuale - a.danni and not a.protetta_da(b) for b in difensori)]
-    opzioni = []
-    for gruppo in (scelti, tutti, [], sicuri):
-        ids = tuple(sorted(c.id for c in gruppo))
-        if ids not in opzioni:
-            opzioni.append(ids)
 
-    def applica(copia: Partita, ids) -> None:
-        attaccanti = _per_id(copia, ids)
-        combattimento.dichiara_attaccanti(copia, nome, attaccanti, scegli_bande(attaccanti))
-    return _per_id(partita, previsione.migliore(partita, nome, opzioni, applica, "attacco"))
+    if combattimento.deve_dichiarare_bloccanti(partita, nome):
+        combattimento.dichiara_bloccanti(partita, nome, blocchi_da_esperta(partita, nome))
+        return
+    if combattimento.deve_dichiarare_attaccanti(partita, nome):
+        attaccanti = attacco_da_esperta(partita, nome)
+        combattimento.dichiara_attaccanti(partita, nome, attaccanti, scegli_bande(attaccanti))
+        return
+
+    if (salvabile := da_rigenerare(partita, nome)) and _attiva(partita, nome, *salvabile):
+        return
+
+    growth = next((c for c in mano if c.nome == "Giant Growth" and puo_lanciare(partita, nome, c) is None), None)
+    if (growth and (da_salvare := bersaglio_growth(partita, nome, growth))
+            and _lancia(partita, nome, growth, [f"carta:{da_salvare.id}"])):
+        return
+
+    for fonte, ab in _abilita_pronte(partita, nome, "danno"):
+        if (ab.bersaglio in ("qualsiasi", "creatura") and (vittima := _creatura_uccidibile(partita, nome, ab.danni, fonte))
+                and _attiva(partita, nome, fonte, ab, [f"carta:{vittima.id}"])):
+            return
+
+    if (labirinto := labirinto_da_usare(partita, nome)) and _attiva(partita, nome, *labirinto):
+        return
+    if (orb := orb_da_lanciare(partita, nome)) and _attiva(partita, nome, *orb[:3], pensaci=orb[3]):
+        return
+    # prima delle magie: non distrugge ciò che ha appena lanciato
+    if (disco := disco_da_far_saltare(partita, nome)) and _attiva(partita, nome, *disco, pensaci=True):
+        return
+
+    if (scelta := politiche.scegli_magia(partita, nome)) and _lancia(partita, nome, *scelta, pensaci=True):
+        return
+    if scelta := politiche.scegli_abilita(partita, nome):
+        fonte, ab, bersagli = scelta
+        # pescare e macinare non valgono la vita: con City of Brass solo se resta sopra i 5 punti
+        if _attiva(partita, nome, fonte, ab, bersagli, margine=5 if ab.tipo in ("pesca", "macina") else 0, pensaci=True):
+            return
+
+    bolt = next((c for c in mano if c.nome in BRUCIATURE and puo_lanciare(partita, nome, c) is None), None)
+    if bolt:
+        rif = bersaglio_bolt(partita, nome, bolt)
+        if (rif and (rif.startswith("carta:") or partita.giocatore_attivo.nome != nome)
+                and _lancia(partita, nome, bolt, [rif], pensaci=True)):
+            return
+
+    if partita.giocatore_attivo.nome == nome and not partita.pila:
+        terra = terra_da_giocare(partita, nome)
+        if terra:
+            azioni.gioca_terra(partita, nome, terra)
+            return
+        acceleratori = [c for c in mano if "Artifact" in c.tipo and not c.is_creatura
+                        and (mana.mana_prodotto(c) or mana.da_terre_avversarie(c))  # anche Fellwar Stone
+                        and puo_lanciare(partita, nome, c) is None and not statici.canzone_attiva(partita)]
+        # Mox, Sol Ring, Black Lotus: subito, sono mana in più
+        if acceleratori and _lancia(partita, nome, acceleratori[0]):
+            return
+        if (rituale := rituale_utile(partita, nome)) and _lancia(partita, nome, rituale):
+            return
+        lanciabili = [c for c in mano if c.is_creatura and puo_lanciare(partita, nome, c) is None
+                      and lascia_contromagia(partita, nome, c)]
+        if lanciabili and teme_spazzata(partita, nome):
+            lanciabili = []  # ha già abbastanza pressione in campo: le altre creature restano in mano
+        lanciabili = [c for c in lanciabili if not tiene_per_la_propria_spazzata(partita, nome, c)]
+        if lanciabili and dopo_il_combattimento(partita, nome):
+            lanciabili = [c for c in lanciabili if c.ha("haste")]
+        if not lanciabili:  # poi le aure, sulla sua creatura migliore
+            for aura in (c for c in mano if c.is_aura and puo_lanciare(partita, nome, c) is None):
+                if (bersaglio := bersaglio_aura(partita, nome, aura)) and _lancia(partita, nome, aura, [f"carta:{bersaglio.id}"]):
+                    return
+        if not lanciabili:  # Copy Artifact, sull'artefatto migliore in campo (suo o avversario)
+            for copia in (c for c in mano if c.copia_artefatto and puo_lanciare(partita, nome, c) is None):
+                if ((modello := artefatto_da_copiare(partita, nome, copia))
+                        and _lancia(partita, nome, copia, [f"carta:{modello.id}"], pensaci=True)):
+                    return
+        if not lanciabili:  # poi gli altri permanenti (artefatti, incantesimi globali)
+            lanciabili = [c for c in mano if c.is_permanente and not c.is_terra and not c.is_aura
+                          and not c.copia_artefatto
+                          and not c.is_creatura and puo_lanciare(partita, nome, c) is None and permanente_utile(partita, nome, c)
+                          and lascia_contromagia(partita, nome, c)]
+        if lanciabili:
+            costo = lambda c: sum(mana.analizza_costo(c.costo).values())
+            # contro contromagie pronte prima l'esca (la carta meno cara), altrimenti la minaccia migliore
+            scelta = min(lanciabili, key=costo) if teme_contromagia(partita, nome) else max(lanciabili, key=costo)
+            if _lancia(partita, nome, scelta, pensaci=True):
+                return
+        if bolt and (rif := bersaglio_bolt(partita, nome, bolt)) and _lancia(partita, nome, bolt, [rif], pensaci=True):
+            return
+        if (partita.fase == Fase.PRINCIPALE_1 and (factory := factory_da_animare(partita, nome, per_attaccare=True))
+                and _attiva(partita, nome, *factory)):
+            return
+
+    if (factory := factory_da_animare(partita, nome, per_attaccare=False)) and _attiva(partita, nome, *factory):
+        return
+    comb = partita.combattimento
+    if (comb and not comb.attaccanti_dichiarati and not partita.pila and partita.giocatore_attivo.nome == nome
+            and (statua := factory_da_animare(partita, nome, per_attaccare=True, solo_combattimento=True))
+            and _attiva(partita, nome, *statua)):
+        return  # Jade Statue: si anima nel combattimento, prima di dichiarare gli attaccanti
+
+    if (pompa := pompa_assembly(partita, nome)) and _attiva(partita, nome, *pompa):
+        return
+
+    comb = partita.combattimento
+    solo_miei_pompaggi = all(o.controllore == nome and o.abilita and o.abilita.tipo == "pompa" for o in partita.pila)
+    if (comb and comb.bloccanti_dichiarati and not comb.danni_inflitti and solo_miei_pompaggi
+            and partita.giocatore_attivo.nome == nome):
+        for fonte, ab in _abilita_pronte(partita, nome, "pompa"):
+            creatura = azioni.creatura_pompata(partita, fonte, ab)
+            if (creatura and creatura.id in comb.attaccanti and creatura.id not in comb.blocchi and ab.forza > 0
+                    and not ab.sacrifica_tipo and _attiva(partita, nome, fonte, ab)):
+                return
+
+    if not partita.pila and partita.fase == Fase.FINALE and partita.giocatore_attivo.nome == avversario:
+        for fonte, ab in _abilita_pronte(partita, nome, "danno"):
+            if (ab.tappa and ab.bersaglio in ("qualsiasi", "giocatore")
+                    and _attiva(partita, nome, fonte, ab, [f"giocatore:{avversario}"])):
+                return
+
+    azioni.passa_priorita(partita, nome)
 
 
-def _blocchi_con_previsione(partita: Partita, nome: str, blocchi: list[tuple[Carta, Carta]]) -> list[tuple[Carta, Carta]]:
-    """Confronta i blocchi delle regole con: nessun blocco, i blocchi più un blocco «di sacrificio» sull'attaccante
-    libero più forte, uno scambio (bloccante che lo uccide anche morendo) e un blocco doppio che lo uccide."""
-    opzioni = [tuple((b.id, a.id) for b, a in blocchi), ()]
-    usati = {b.id for b, _ in blocchi}
-    bloccati = {a.id for _, a in blocchi}
-    liberi = sorted((a for a in combattimento.attaccanti_in_campo(partita) if a.id not in bloccati),
-                    key=lambda a: -a.forza_attuale)
-    disponibili = [b for b in combattimento.possibili_bloccanti(partita, nome) if b.id not in usati]
-    for a in liberi[:1]:
-        legali = [b for b in disponibili if combattimento.puo_bloccare_contro(partita, nome, b, a) is None]
-        if legali:
-            piccola = min(legali, key=lambda b: (b.forza_attuale, b.costituzione_attuale))
-            opzioni.append(opzioni[0] + ((piccola.id, a.id),))
-            vita_a = a.costituzione_attuale - a.danni
-            uccidono = [b for b in legali if b.forza_attuale >= vita_a and not a.protetta_da(b)]
-            if uccidono:
-                scambio = min(uccidono, key=lambda b: (b.forza_attuale + b.costituzione_attuale))
-                opzioni.append(opzioni[0] + ((scambio.id, a.id),))
-            else:
-                coppia = sorted((b for b in legali if not a.protetta_da(b)), key=lambda b: -b.forza_attuale)[:2]
-                if len(coppia) == 2 and sum(b.forza_attuale for b in coppia) >= vita_a:
-                    opzioni.append(opzioni[0] + tuple((b.id, a.id) for b in coppia))
-    opzioni = list(dict.fromkeys(opzioni))
 
-    def applica(copia: Partita, coppie) -> None:
-        combattimento.dichiara_bloccanti(copia, nome, [(copia.trova_in_campo(b)[1], copia.trova_in_campo(a)[1])
-                                                       for b, a in coppie])
-    scelta = previsione.migliore(partita, nome, opzioni, applica, "blocco")
-    return [(partita.trova_in_campo(b)[1], partita.trova_in_campo(a)[1]) for b, a in scelta]
-
+# --- Per il Maestro Miyagi (app/ai/maestro.py, dalla versione per il browser): le giocate possibili adesso e come
+# eseguirle su una copia della partita. Non cambiano le scelte dell'avversaria (quelle passano da ricerca.py).
 
 REGOLE = ("regole",)
 PASSA = ("passa",)
 MAX_GIOCATE = 7
 
 
-def _momento_importante(partita: Partita, nome: str) -> bool:
-    """Quando vale la pena pensare: sua fase principale a pila vuota, risposta a una magia avversaria,
-    fase finale dell'avversario, attaccanti avversari appena dichiarati (prima dei blocchi), dopo i blocchi."""
-    attivo = partita.giocatore_attivo.nome
-    comb = partita.combattimento
-    return ((attivo == nome and partita.fase in FASI_PRINCIPALI and not partita.pila)
-            or (partita.pila and partita.pila[-1].controllore != nome)
-            or (attivo != nome and partita.fase == Fase.FINALE and not partita.pila)
-            or bool(comb and attivo != nome and comb.attaccanti_dichiarati and not comb.bloccanti_dichiarati
-                    and comb.attaccanti and not partita.pila)
-            or bool(comb and comb.bloccanti_dichiarati and not comb.danni_inflitti and not partita.pila))
-
-
 def _bersagli_candidati(partita: Partita, nome: str, carta: Carta, tipo: str) -> list[str]:
-    from app.engine.carte_implementate import valore_carta
-    from app.engine.effetti import bersaglio_legale
     avversario = partita.avversario_di(nome)
     rif = [f"pila:{o.id}" for o in reversed(partita.pila) if o.controllore != nome]
     ordine = ((lambda c: politiche.punteggio_terra(partita, nome, c) if c.is_terra else -1) if tipo == "terra"
@@ -698,148 +1322,3 @@ def _esegui(partita: Partita, nome: str, giocata: tuple) -> None:
         _, id_carta, bersagli, x = giocata
         carta = next(c for c in partita.giocatore(nome)[Zona.MANO] if c.id == id_carta)
         azioni.lancia(partita, nome, carta, list(bersagli), x)
-
-
-def _giocata_con_previsione(partita: Partita, nome: str) -> tuple:
-    giocate = giocate_possibili(partita, nome)
-    if len(giocate) <= 2:  # niente da lanciare: decidono le regole
-        return REGOLE
-    return previsione.migliore(partita, nome, giocate, lambda copia, g: _esegui(copia, nome, g))
-
-
-def _abilita_pronte(partita: Partita, nome: str, tipo: str) -> list[tuple[Carta, object]]:
-    return [(c, ab) for c in partita.giocatore(nome)[Zona.CAMPO] for ab in analizza_abilita(c)
-            if ab.tipo == tipo and puo_attivare(partita, nome, c, ab) is None]
-
-
-def _creatura_uccidibile(partita: Partita, nome: str, danni: int, fonte: Carta | None = None) -> Carta | None:
-    avversario = partita.avversario_di(nome)
-    uccidibili = [c for c in avversario[Zona.CAMPO] if c.is_creatura and not c.protetta_da(fonte)
-                  and 0 < _vita(c) - _danni_in_arrivo(partita, nome, c) <= danni]
-    return max(uccidibili, key=lambda c: politiche.valore_bersaglio(partita, c)) if uccidibili else None
-
-
-def agisci(partita: Partita, nome: str) -> None:
-    g = partita.giocatore(nome)
-    mano = list(g[Zona.MANO])
-    avversario = partita.avversario_di(nome).nome
-
-    if combattimento.deve_dichiarare_bloccanti(partita, nome):
-        blocchi = scegli_bloccanti(partita, nome)
-        if previsione.attiva():
-            blocchi = _blocchi_con_previsione(partita, nome, blocchi)
-        combattimento.dichiara_bloccanti(partita, nome, blocchi)
-        return
-    if combattimento.deve_dichiarare_attaccanti(partita, nome):
-        attaccanti = scegli_attaccanti(partita, nome)
-        if previsione.attiva():
-            attaccanti = _attacco_con_previsione(partita, nome, attaccanti)
-        combattimento.dichiara_attaccanti(partita, nome, attaccanti, scegli_bande(attaccanti))
-        return
-
-    if salvabile := da_rigenerare(partita, nome):
-        azioni.attiva(partita, nome, *salvabile)
-        return
-
-    growth = next((c for c in mano if c.nome == "Giant Growth" and puo_lanciare(partita, nome, c) is None), None)
-    if growth and (da_salvare := bersaglio_growth(partita, nome, growth)):
-        azioni.lancia(partita, nome, growth, [f"carta:{da_salvare.id}"])
-        return
-
-    for fonte, ab in _abilita_pronte(partita, nome, "danno"):
-        if ab.bersaglio in ("qualsiasi", "creatura") and (vittima := _creatura_uccidibile(partita, nome, ab.danni, fonte)):
-            azioni.attiva(partita, nome, fonte, ab, [f"carta:{vittima.id}"])
-            return
-
-    if partita.giocatore_attivo.nome == nome and not partita.pila and partita.fase in FASI_PRINCIPALI:
-        # la terra prima di tutto: più mana per le magie del turno
-        if terra := next((c for c in mano if puo_giocare_terra(partita, nome, c) is None), None):
-            azioni.gioca_terra(partita, nome, terra)
-            return
-
-    if previsione.attiva() and _momento_importante(partita, nome):
-        giocata = _giocata_con_previsione(partita, nome)
-        if giocata != REGOLE:
-            _esegui(partita, nome, giocata)
-            return
-
-    if scelta := politiche.scegli_magia(partita, nome):
-        carta, bersagli, x = scelta
-        azioni.lancia(partita, nome, carta, bersagli, x)
-        return
-    if scelta := politiche.scegli_abilita(partita, nome):
-        fonte, ab, bersagli = scelta
-        azioni.attiva(partita, nome, fonte, ab, bersagli)
-        return
-
-    bolt = next((c for c in mano if c.nome == "Lightning Bolt" and puo_lanciare(partita, nome, c) is None), None)
-    if bolt:
-        rif = bersaglio_bolt(partita, nome, bolt)
-        # in faccia fuori dal proprio turno solo se letale o nel «draw-go» (bersaglio_bolt decide quando)
-        if rif and (rif.startswith("carta:") or partita.giocatore_attivo.nome != nome):
-            azioni.lancia(partita, nome, bolt, [rif])
-            return
-
-    if partita.giocatore_attivo.nome == nome and not partita.pila:
-        terra = next((c for c in mano if puo_giocare_terra(partita, nome, c) is None), None)
-        if terra:
-            azioni.gioca_terra(partita, nome, terra)
-            return
-        acceleratori = [c for c in mano if "Artifact" in c.tipo and not c.is_creatura
-                        and (mana.mana_prodotto(c) or mana.da_terre_avversarie(c))  # anche Fellwar Stone
-                        and puo_lanciare(partita, nome, c) is None]
-        if acceleratori:  # Mox, Sol Ring, Black Lotus: subito, sono mana in più
-            azioni.lancia(partita, nome, acceleratori[0])
-            return
-        lanciabili = [c for c in mano if c.is_creatura and puo_lanciare(partita, nome, c) is None
-                      and lascia_contromagia(partita, nome, c)]
-        if lanciabili and teme_spazzata(partita, nome):
-            lanciabili = []  # ha già abbastanza pressione in campo: le altre creature restano in mano
-        lanciabili = [c for c in lanciabili if not tiene_per_la_propria_spazzata(partita, nome, c)
-                      and not politiche.spreca_il_lotus(partita, nome, c)]
-        if lanciabili and dopo_il_combattimento(partita, nome):
-            lanciabili = [c for c in lanciabili if c.ha("haste")]
-        if not lanciabili:  # poi le aure, sulla sua creatura migliore
-            for aura in (c for c in mano if c.is_aura and puo_lanciare(partita, nome, c) is None):
-                if bersaglio := bersaglio_aura(partita, nome, aura):
-                    azioni.lancia(partita, nome, aura, [f"carta:{bersaglio.id}"])
-                    return
-        if not lanciabili:  # poi gli altri permanenti (artefatti, incantesimi globali)
-            lanciabili = [c for c in mano if c.is_permanente and not c.is_terra and not c.is_aura
-                          and not c.is_creatura and not politiche.spreca_il_lotus(partita, nome, c) and puo_lanciare(partita, nome, c) is None and permanente_utile(partita, nome, c)
-                          and lascia_contromagia(partita, nome, c)]
-        if lanciabili:
-            costo = lambda c: sum(mana.analizza_costo(c.costo).values())
-            # contro contromagie pronte prima l'esca (la carta meno importante), altrimenti la minaccia migliore
-            scelta = min(lanciabili, key=costo) if teme_contromagia(partita, nome) else max(lanciabili, key=costo)
-            azioni.lancia(partita, nome, scelta)
-            return
-        if bolt and (rif := bersaglio_bolt(partita, nome, bolt)):
-            azioni.lancia(partita, nome, bolt, [rif])
-            return
-        if partita.fase == Fase.PRINCIPALE_1 and (factory := factory_da_animare(partita, nome, per_attaccare=True)):
-            azioni.attiva(partita, nome, *factory)
-            return
-
-    if factory := factory_da_animare(partita, nome, per_attaccare=False):
-        azioni.attiva(partita, nome, *factory)
-        return
-
-    comb = partita.combattimento
-    solo_miei_pompaggi = all(o.controllore == nome and o.abilita and o.abilita.tipo == "pompa" for o in partita.pila)
-    if (comb and comb.bloccanti_dichiarati and not comb.danni_inflitti and solo_miei_pompaggi
-            and partita.giocatore_attivo.nome == nome):
-        for fonte, ab in _abilita_pronte(partita, nome, "pompa"):
-            creatura = azioni.creatura_pompata(partita, fonte, ab)
-            if (creatura and creatura.id in comb.attaccanti and creatura.id not in comb.blocchi and ab.forza > 0
-                    and not ab.sacrifica_tipo):
-                azioni.attiva(partita, nome, fonte, ab)
-                return
-
-    if not partita.pila and partita.fase == Fase.FINALE and partita.giocatore_attivo.nome == avversario:
-        for fonte, ab in _abilita_pronte(partita, nome, "danno"):
-            if ab.tappa and ab.bersaglio in ("qualsiasi", "giocatore"):
-                azioni.attiva(partita, nome, fonte, ab, [f"giocatore:{avversario}"])
-                return
-
-    azioni.passa_priorita(partita, nome)

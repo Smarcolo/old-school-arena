@@ -15,6 +15,22 @@ Gioca a Magic Old School 93/94 (regole Swedish) sul tuo PC contro un'avversaria 
 - Sull'iPad: tocco = clic; **tieni premuta una carta** per vederla grande.
 - Funziona solo in casa (stessa rete). Il PC deve restare acceso con la finestra nera aperta.
 
+## PC di casa (gioco installato)
+Installato con l'installatore in `%LOCALAPPDATA%\OldSchoolArena` (`python\`, `gioco\`, `dati\`, `Avvia.bat`).
+- **Aggiornamenti**: a ogni avvio il gioco controlla su GitHub (archivio privato `Smarcolo/old-school-arena-pc`) se
+  c'è una versione nuova e la installa da solo. Serve un codice di accesso: un token GitHub *fine-grained* di sola
+  lettura (permesso «Contents: Read-only», solo l'archivio `old-school-arena-pc`). Se manca o è scaduto, la finestra
+  nera chiede di incollarlo (tasto destro o Ctrl+V, poi Invio; solo Invio = salta) e lo salva in
+  `dati\aggiornamenti.json`. Il codice non va mai nel progetto né nell'installatore.
+- **Mazzi dal negozio**: il 1° di ogni mese alle 9:00 il PC del negozio pubblica i suoi mazzi (operazione pianificata
+  «Old School Arena - pubblica mazzi», `tools\pubblica_mazzi.bat`, registro in `data\pubblica_mazzi.log`; solo se
+  qualcosa è cambiato). A casa, a ogni avvio, il gioco li scarica se sono nuovi e scrive per esempio «Mazzi
+  sincronizzati: 2 nuovi, 3 aggiornati». I mazzi fatti solo a casa non si toccano, quelli eliminati a casa non
+  tornano, uno cambiato a casa resta com'è finché al negozio non cambia di nuovo. Pagina Mazzi: «Sincronizza mazzi
+  adesso». Senza rete si gioca con i mazzi che ci sono.
+- Al negozio, a mano: `.venv\Scripts\python.exe tools\pubblica_mazzi.py` (`--forza` per caricare comunque;
+  `registra` per rifare l'operazione pianificata).
+
 ## Primo avvio: carte e mazzi dei tornei
 Nell'editor dei mazzi («Mazzi» in alto):
 1. «Importa carte da Scryfall»: scarica tutte le carte dei set ammessi (pochi secondi, serve internet).

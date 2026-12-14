@@ -124,7 +124,7 @@ def test_dice_quale_colore_manca():
     a[Zona.CAMPO][:] = [isola(), isola()]
     campo = Carta("Field of Dreams", "World Enchantment", "{W}{U}", None, None, "")
     a[Zona.MANO][:] = [campo]
-    assert puo_lanciare(p, "A", campo).endswith("ti manca il bianco")
+    assert puo_lanciare(p, "A", campo).endswith("produce mana bianco")
 
 
 def test_il_generico_si_paga_prima_con_le_fonti_incolori():

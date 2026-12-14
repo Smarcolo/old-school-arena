@@ -4,7 +4,7 @@ from app.ai.avversaria import agisci
 from app.commands.esegui import esegui
 from app.commands.parser import analizza
 from app.engine import azioni
-from app.engine.stato import Carta, nuova_partita
+from app.engine.stato import Carta, Fase, nuova_partita
 from app.engine.validazione import AzioneIllegale
 from app.engine.zone import Zona
 
@@ -124,7 +124,12 @@ def test_ai_risponde_a_giant_growth(p):
 
 
 def test_ai_bolta_la_faccia_senza_creature(p):
+    """Senza creature da uccidere il Bolt va in faccia, ma da esperta alla fine del turno avversario: fino ad allora
+    resta pronto per la creatura che l'avversario lancerà nel suo turno."""
     azioni.distruggi(p, azioni.trova_in_zona(p, "B", Zona.CAMPO, "grizzly bears"))
     agisci(p, "A")  # prima gioca la terra
+    agisci(p, "A")
+    assert not p.pila  # nella sua fase principale lo tiene
+    p.attivo, p.priorita, p.fase = 1, 0, Fase.FINALE
     agisci(p, "A")
     assert p.pila[-1].bersagli == ["giocatore:B"]

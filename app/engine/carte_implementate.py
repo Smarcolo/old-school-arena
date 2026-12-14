@@ -38,6 +38,75 @@ def lightning_bolt(partita, oggetto):
     _az().infliggi_danno(partita, oggetto.carta, oggetto.bersagli[0], 3)
 
 
+@effetto("Chain Lightning", bersaglio="qualsiasi")
+def chain_lightning(partita, oggetto):
+    """Chain Lightning deals 3 damage to any target. Then that player or that permanent's controller may pay {R}{R}.
+    If the player does, they may copy this spell and may choose a new target for that copy.
+    La copia va in pila (si può rispondere) e non è una carta: risolta o neutralizzata, sparisce."""
+    rif = oggetto.bersagli[0]
+    if rif.startswith("giocatore:"):
+        colpito = rif.removeprefix("giocatore:")
+    else:
+        trovato = partita.trova_in_campo(rif.removeprefix("carta:"))
+        colpito = trovato[0].nome if trovato else None  # chi la controlla, prima che muoia per i danni
+    _az().infliggi_danno(partita, oggetto.carta, rif, 3)
+    if colpito:
+        _az().offri_copia_chain(partita, colpito, oggetto.carta)
+
+
+@effetto("Drain Life", bersaglio="qualsiasi", x_colore="B")
+def drain_life(partita, oggetto):
+    """Spend only black mana on X. Drain Life deals X damage to any target. You gain life equal to the damage dealt,
+    but not more life than the player's life total before the damage was dealt [...] or the creature's toughness.
+    La X si paga solo con mana nero (`x_colore`); con la protezione dal nero i danni sono prevenuti e non guadagni."""
+    bersaglio = _bersaglio(partita, oggetto)
+    if isinstance(bersaglio, Carta):
+        tetto = 0 if bersaglio.protetta_da(oggetto.carta) else bersaglio.costituzione_attuale
+    else:
+        tetto = max(bersaglio.vita, 0)
+    _az().infliggi_danno(partita, oggetto.carta, oggetto.bersagli[0], oggetto.x)
+    if guadagno := min(oggetto.x, tetto):
+        _az().modifica_vita(partita, oggetto.controllore, guadagno, "(Drain Life)")
+
+
+@effetto("Divine Offering", bersaglio="artefatto")
+def divine_offering(partita, oggetto):
+    """Destroy target artifact. You gain life equal to its mana value."""
+    artefatto = _bersaglio(partita, oggetto)
+    valore = mana.valore(artefatto.costo)
+    _az().distruggi(partita, artefatto, "(Divine Offering)")
+    if valore:
+        _az().modifica_vita(partita, oggetto.controllore, valore, "(Divine Offering)")
+
+
+@effetto("Crumble", bersaglio="artefatto")
+def crumble(partita, oggetto):
+    """Destroy target artifact. It can't be regenerated. That artifact's controller gains life equal to its mana value.
+    La vita va a chi lo controllava (di solito l'avversaria), presa prima che lasci il campo."""
+    artefatto = _bersaglio(partita, oggetto)
+    valore = mana.valore(artefatto.costo)
+    controllore, _ = partita.trova_in_campo(artefatto.id)
+    _az().distruggi(partita, artefatto, "(Crumble)", rigenerabile=False)
+    if valore:
+        _az().modifica_vita(partita, controllore.nome, valore, "(Crumble)")
+
+
+@effetto("Reverse Damage")
+def reverse_damage(partita, oggetto):
+    """The next time a source of your choice would deal damage to you this turn, prevent that damage. You gain life
+    equal to the damage prevented this way.
+    La fonte si sceglie alla risoluzione (`azioni.fonti_da_scegliere`: magie e abilità in pila, permanenti in campo);
+    lo scudo resta fino a fine turno in `Giocatore.inversioni` e lo usa `azioni._inversione`."""
+    chi = oggetto.controllore
+    fonti = _az().fonti_da_scegliere(partita, chi)
+    in_pila = {o.carta.id for o in partita.pila}
+    avversario = partita.avversario_di(chi)
+    etichette = {c.id: c.nome + (" (in pila)" if c.id in in_pila else " (tua)" if c not in avversario[Zona.CAMPO]
+                                 else f" ({avversario.nome})") for c in fonti}
+    _az().scegli_o_decidi(partita, chi, "Reverse Damage", "inversione", fonti,
+                          "Reverse Damage: scegli la fonte dei prossimi danni da trasformare in vita", etichette=etichette)
+
+
 @effetto("Psionic Blast", bersaglio="qualsiasi")
 def psionic_blast(partita, oggetto):
     """Psionic Blast deals 4 damage to any target and 2 damage to you."""
@@ -114,6 +183,138 @@ def shatter(partita, oggetto):
     _az().distruggi(partita, _bersaglio(partita, oggetto), "(Shatter)")
 
 
+@effetto("Twiddle", bersaglio="artefatto_creatura_o_terra")
+def twiddle(partita, oggetto):
+    """You may tap or untap target artifact, creature, or land.
+    Semplificazione: se è tappato lo stappa, altrimenti lo tappa (l'unica scelta che cambia qualcosa)."""
+    bersaglio = _bersaglio(partita, oggetto)
+    bersaglio.tappata = not bersaglio.tappata
+    _az()._log(partita, oggetto.controllore, "tappa" if bersaglio.tappata else "stappa",
+               f"Twiddle {'tappa' if bersaglio.tappata else 'stappa'} {bersaglio.nome}")
+
+
+@effetto("Desert Twister", bersaglio="permanente")
+def desert_twister(partita, oggetto):
+    """Destroy target permanent."""
+    _az().distruggi(partita, _bersaglio(partita, oggetto), "(Desert Twister)")
+
+
+@effetto("Hurkyl's Recall", bersaglio="giocatore")
+def hurkyls_recall(partita, oggetto):
+    """Return all artifacts target player owns to their hand. (Anche quelli controllati dall'altro giocatore.)"""
+    bersaglio = _bersaglio(partita, oggetto)
+    for g in partita.giocatori:
+        for c in list(g[Zona.CAMPO]):
+            if "Artifact" in c.tipo_attuale and (c.proprietario or g.nome) == bersaglio.nome:
+                _az().torna_in_mano(partita, c)
+
+
+@effetto("Mana Short", bersaglio="giocatore")
+def mana_short(partita, oggetto):
+    """Tap all lands target player controls and that player loses all unspent mana."""
+    bersaglio = _bersaglio(partita, oggetto)
+    for c in list(bersaglio[Zona.CAMPO]):
+        if c.is_terra:
+            _az().diventa_tappata(partita, c)  # Kudzu: si innesca
+    bersaglio.riserva = dict.fromkeys(bersaglio.riserva, 0)
+    _az()._log(partita, oggetto.controllore, "tappa", f"Mana Short tappa tutte le terre di {bersaglio.nome} e le "
+                                                      "svuota la riserva di mana")
+
+
+def _e_artefatto(c: Carta) -> bool:
+    return "Artifact" in c.tipo
+
+
+@effetto("Transmute Artifact")
+def transmute_artifact(partita, oggetto):
+    """Sacrifice an artifact. If you do, search your library for an artifact card. If that card's mana value is less
+    than or equal to the sacrificed artifact's mana value, put it onto the battlefield. If it's greater, you may pay
+    {X}, where X is the difference. If you do, put it onto the battlefield. If you don't, put it into its owner's
+    graveyard. Then shuffle.
+    In tre passi: scelta dell'artefatto da sacrificare, ricerca, eventuale pagamento (seguiti "transmute")."""
+    chi = oggetto.controllore
+    artefatti = [c for c in partita.giocatore(chi)[Zona.CAMPO] if "Artifact" in c.tipo_attuale]
+    _az().scegli_o_decidi(partita, chi, "Transmute Artifact", "sacrifica", artefatti,
+                          "Transmute Artifact: scegli un tuo artefatto da sacrificare", seguito=("transmute", chi))
+
+
+def continua_transmute(partita, chi: str, valore: int, id_trovata: str | None = None, paga: bool | None = None) -> None:
+    g = partita.giocatore(chi)
+    fonte = Carta("Transmute Artifact", "Sorcery")
+    if id_trovata is None:  # artefatto sacrificato: si cerca
+        _az().cerca_nel_grimorio(partita, chi, fonte, scegli_migliore, filtro=_e_artefatto,
+                                 seguito=("transmute", chi, valore), cosa="un artefatto")
+        return
+    carta = next((c for c in g[Zona.GRIMORIO] if c.id == id_trovata), None)
+    if carta is None:
+        return
+    differenza = mana.valore(carta.costo) - valore
+    if differenza > 0 and paga is None:
+        from app.engine.stato import Scelta
+        partita.scelta = Scelta(chi, OggettoPila(carta, chi), "{" + str(differenza) + "}",
+                                f"pagare {{{differenza}}} per mettere {carta.nome} in campo (altrimenti va al cimitero)?",
+                                dati={"seguito": ("transmute", chi, valore, id_trovata)})
+        return
+    if differenza <= 0 or paga:
+        _az().in_campo_dal_grimorio(partita, chi, carta, "Transmute Artifact")
+    else:
+        g[Zona.GRIMORIO].remove(carta)
+        partita.giocatore(carta.proprietario or chi)[Zona.CIMITERO].append(carta)
+        _az()._log(partita, chi, "cimitero", f"{carta.nome} va al cimitero (Transmute Artifact, differenza non pagata)")
+    partita.rng.shuffle(g[Zona.GRIMORIO])
+
+
+@effetto("Psychic Purge", bersaglio="qualsiasi")
+def psychic_purge(partita, oggetto):
+    """Psychic Purge deals 1 damage to any target. (Lo scarto per colpa dell'avversario è in azioni.scarta.)"""
+    _az().infliggi_danno(partita, oggetto.carta, oggetto.bersagli[0], 1)
+
+
+@effetto("Tsunami")
+def tsunami(partita, oggetto):
+    """Destroy all Islands. (Anche le terre doppie con il tipo Island.)"""
+    import re
+    _distruggi_tutti(partita, lambda c: c.is_terra and re.search(r"\bIsland\b", c.tipo), "(Tsunami)", True)
+
+
+@effetto("Tranquility")
+def tranquility(partita, oggetto):
+    """Destroy all enchantments."""
+    _distruggi_tutti(partita, lambda c: "Enchantment" in c.tipo, "(Tranquility)", True)
+
+
+@effetto("Shatterstorm")
+def shatterstorm(partita, oggetto):
+    """Destroy all artifacts. They can't be regenerated."""
+    _distruggi_tutti(partita, lambda c: "Artifact" in c.tipo_attuale, "(Shatterstorm)", False, oggetto)
+
+
+@effetto("Power Sink", bersaglio="magia")
+def power_sink(partita, oggetto):
+    """Counter target spell unless its controller pays {X}. If that player doesn't, they tap all lands with mana
+    abilities they control and lose all unspent mana."""
+    magia = _bersaglio(partita, oggetto)
+    if oggetto.x <= 0:
+        return  # {0} si paga sempre
+    from app.engine.stato import Scelta
+    partita.scelta = Scelta(magia.controllore, magia, "{" + str(oggetto.x) + "}",
+                            f"pagare {{{oggetto.x}}} perché Power Sink non neutralizzi {magia.carta.nome}?",
+                            dati={"seguito": ("power_sink", magia.id)})
+
+
+def continua_power_sink(partita, id_magia: str, paga: bool) -> None:
+    magia = next((o for o in partita.pila if o.id == id_magia), None)
+    if paga or magia is None:
+        return
+    g = partita.giocatore(magia.controllore)
+    _az().neutralizza(partita, magia, "Power Sink")
+    for c in list(g[Zona.CAMPO]):
+        if c.is_terra and mana.mana_prodotto(c):
+            _az().diventa_tappata(partita, c)
+    g.riserva = dict.fromkeys(g.riserva, 0)
+    _az()._log(partita, g.nome, "tappa", f"Power Sink: {g.nome} tappa tutte le terre e perde il mana in riserva")
+
+
 @effetto("Stone Rain", bersaglio="terra")
 def stone_rain(partita, oggetto):
     _az().distruggi(partita, _bersaglio(partita, oggetto), "(Stone Rain)")
@@ -158,23 +359,6 @@ def wrath_of_god(partita, oggetto):
 @effetto("Armageddon")
 def armageddon(partita, oggetto):
     _distruggi_tutti(partita, lambda c: c.is_terra, "(Armageddon)", rigenerabile=True, oggetto=oggetto)
-
-
-@effetto("Shatterstorm")
-def shatterstorm(partita, oggetto):
-    """Destroy all artifacts. They can't be regenerated."""
-    _distruggi_tutti(partita, lambda c: "Artifact" in c.tipo_attuale, "(Shatterstorm)", rigenerabile=False, oggetto=oggetto)
-
-
-@effetto("Twiddle", bersaglio="artefatto_creatura_o_terra")
-def twiddle(partita, oggetto):
-    """You may tap or untap target artifact, creature, or land. Qui: tappa se è stappato, altrimenti lo stappa."""
-    carta = _bersaglio(partita, oggetto)
-    if carta is None:
-        return
-    carta.tappata = not carta.tappata
-    _az()._log(partita, oggetto.controllore, "twiddle",
-               f"Twiddle {'tappa' if carta.tappata else 'stappa'} {carta.nome}", carta=carta.id)
 
 
 # --- Contromagie -------------------------------------------------------------------------------
@@ -235,7 +419,7 @@ def wheel_of_fortune(partita, oggetto):
     """Each player discards their hand, then draws seven cards."""
     for g in partita.giocatori:
         for c in list(g[Zona.MANO]):
-            _az().scarta(partita, g.nome, c, "(Wheel of Fortune)")
+            _az().scarta(partita, g.nome, c, "(Wheel of Fortune)", causato_da=oggetto.controllore)
     for g in partita.giocatori:
         _az().pesca(partita, g.nome, 7)
 
@@ -243,7 +427,8 @@ def wheel_of_fortune(partita, oggetto):
 @effetto("Mind Twist", bersaglio="giocatore")
 def mind_twist(partita, oggetto):
     """Target player discards X cards at random."""
-    _az().scarta_a_caso(partita, _bersaglio(partita, oggetto).nome, oggetto.x, "(Mind Twist)")
+    _az().scarta_a_caso(partita, _bersaglio(partita, oggetto).nome, oggetto.x, "(Mind Twist)",
+                        causato_da=oggetto.controllore)
 
 
 @effetto("Demonic Tutor")
@@ -358,7 +543,12 @@ def continua_sylvan(partita, chi: str, fatte: int, gestite: tuple) -> None:
 # Scelte che riprendono un effetto a metà. Per "sylvan" l'ultimo argomento (carte già gestite) riceve anche
 # la carta appena scelta (vedi azioni.rispondi_scegli).
 SEGUITI = {"balance": continua_balance, "recall": continua_recall, "sylvan": continua_sylvan,
-           "fine_turno": lambda partita: _az().passa_fase(partita)}  # scarto a 7 carte: riprende il cambio di turno
+           "transmute": continua_transmute, "power_sink": continua_power_sink,
+           "fine_turno": lambda partita: _az().passa_fase(partita),  # scarto a 7 carte: riprende il cambio di turno
+           "fine_stap": lambda partita: _az().passa_fase(partita),  # Winter Orb: scelta la terra, si va al mantenimento
+           "nether_void": lambda partita, *a: _az().continua_nether_void(partita, *a),
+           "vermi": lambda partita, *a: _az().continua_vermi(partita, *a),
+           "vermi_sacrifica": lambda partita, *a: _az().vermi_sacrifica(partita, *a)}
 
 
 # --- Creature e potenziamenti ------------------------------------------------------------------

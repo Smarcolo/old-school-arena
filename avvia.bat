@@ -11,8 +11,9 @@ if not exist .venv (
 )
 REM Aggiornamento automatico: se su GitHub c'e' una versione nuova la scarica (i mazzi e i salvataggi restano)
 python -m app.aggiorna
-start "" http://127.0.0.1:8000
-python -m uvicorn app.api.main:app --host 127.0.0.1 --port 8000
+REM app.avvio apre il browser e non fa partire un secondo server se il gioco e' gia' acceso
+python -m app.avvio
+pause
 goto :eof
 :errore
 echo Qualcosa e' andato storto. Serve Python 3.11 o superiore installato e nel PATH.

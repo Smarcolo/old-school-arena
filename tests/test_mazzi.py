@@ -1,3 +1,5 @@
+from urllib.parse import quote
+
 from fastapi.testclient import TestClient
 
 from app.api.main import app
@@ -70,8 +72,26 @@ def test_mazzi_predefiniti():
     assert {"Verde (prova)", "Rosso (prova)"} <= nomi
 
 
+def test_mazzo_di_prova_eliminato_non_ricompare(conn):
+    mazzi.salva_se_manca(conn, "Verde (prova)", {"Forest": 40})
+    assert mazzi.elimina(conn, "Verde (prova)")
+    mazzi.salva_se_manca(conn, "Verde (prova)", {"Forest": 40})  # come al riavvio del server
+    assert mazzi.leggi(conn, "Verde (prova)") is None
+    mazzi.salva(conn, "Verde (prova)", {"Forest": 30}, {})  # salvato di nuovo dall'editor: torna
+    mazzi.elimina(conn, "Altro")  # un nome che non c'è non si ricorda
+    assert not mazzi.eliminato(conn, "Verde (prova)") and not mazzi.eliminato(conn, "Altro")
+    assert mazzi.leggi(conn, "Verde (prova)") == ({"Forest": 30}, {})
+
+
 def test_pagina_mazzi():
     assert "Aggiungi carte" in client.get("/mazzi.html").text
+
+
+def test_dojo_nel_gioco():
+    """Le lezioni del Dojo (2026-11-15) dentro il gioco: pulsante nel tavolo e pagina con ritorno al tavolo."""
+    assert 'href="dojo.html"' in client.get("/index.html").text
+    dojo = client.get("/dojo.html")
+    assert dojo.status_code == 200 and "Il Dojo Old School" in dojo.text and 'href="index.html"' in dojo.text
 
 
 def test_avviso_colore_mancante(conn):
@@ -96,3 +116,15 @@ def test_trasferimento_mazzi_tra_pc_e_ipad():
     assert client.get("/api/mazzi/Da trasferire").json()["sideboard"] == {"Giant Growth": 2}
     assert client.post("/api/trasferimento-mazzi", json={"testo": "4 Lightning Bolt"}).status_code == 400
     client.delete("/api/mazzi/Da trasferire")
+def test_nome_con_la_lista_incollata_rifiutato():
+    nome = "Thomas Nilsen playing Robots\tPosition: 5 Deck Name: Enchanter\tSideboard Creatures [8] 4 Su-Chi"
+    r = client.put("/api/mazzi/" + quote(nome), json={"testo": "20 Forest\n20 Grizzly Bears"})
+    assert r.status_code == 400 and "Testo" in r.json()["detail"]
+    r = client.put("/api/mazzi/" + "x" * 81, json={"testo": "20 Forest\n20 Grizzly Bears"})
+    assert r.status_code == 400
+    assert client.get("/api/mazzi/" + "x" * 81).status_code == 404
+
+
+def test_stato_del_database_carte():
+    s = client.get("/api/carte/stato").json()
+    assert s["carte"] > 0 and s["solo_prova"] == (s["carte"] < 500)

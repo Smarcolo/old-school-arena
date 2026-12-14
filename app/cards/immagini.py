@@ -21,7 +21,7 @@ HEADERS = {"User-Agent": "OldSchoolArena/0.1", "Accept": "image/*"}
 URL_SCRYFALL = "https://api.scryfall.com/cards/named?format=image&version=normal&exact={nome}"
 URL_RICERCA = "https://api.scryfall.com/cards/search?unique=prints&order=released&dir=asc&q={q}"
 # Stampe preferite per l'immagine: prima i bordi neri, poi Unlimited e Summer Magic
-STAMPE_PREFERITE = ["leb", "lea", "arn", "atq", "leg", "drk", "2ed", "psum"]
+STAMPE_PREFERITE = ["leb", "lea", "arn", "atq", "leg", "drk", "2ed", "sum"]
 _falliti: dict[str, float] = {}  # nome -> fino a quando non riprovare (inf = la carta non esiste su Scryfall)
 RIPROVA_DOPO = 60  # secondi, per i fallimenti di rete o i limiti di Scryfall
 PAUSA = 0.12  # Scryfall chiede al massimo ~10 richieste al secondo

@@ -1,6 +1,8 @@
 """Database locale delle carte (SQLite). Si popola con carte_base.json o con l'import da Scryfall."""
 import json
+import re
 import sqlite3
+import unicodedata
 from pathlib import Path
 
 from app.config import DB_CARTE
@@ -23,6 +25,9 @@ CREATE TABLE IF NOT EXISTS mazzi (
     sideboard TEXT NOT NULL DEFAULT '{}',
     aggiornato TEXT DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS mazzi_eliminati (  -- eliminati dall'utente: i mazzi di prova non si ricreano all'avvio
+    nome TEXT PRIMARY KEY
+);
 """
 
 CARTE_BASE = Path(__file__).with_name("carte_base.json")
@@ -40,10 +45,11 @@ def connetti(percorso: Path | str = DB_CARTE) -> sqlite3.Connection:
     return conn
 
 
-def salva(conn: sqlite3.Connection, righe: list[dict], solo_se_di_prova: bool = False) -> int:
-    """Inserisce o aggiorna le carte. Un indirizzo d'immagine vuoto non cancella quello che c'è. Con
-    solo_se_di_prova aggiorna solo le carte scritte a mano (senza set): quelle importate da Scryfall restano."""
-    condizione = " WHERE carte.set_codici = ''" if solo_se_di_prova else ""
+def salva(conn: sqlite3.Connection, righe: list[dict], sopra_scryfall: bool = True) -> int:
+    """Inserisce o aggiorna le carte. Con `sopra_scryfall=False` (carte di prova) una carta già importata da Scryfall
+    (set_codici non vuoto) non si tocca: fino al 2026-10-28 le carte di prova la sovrascrivevano a ogni avvio, e
+    Field of Dreams risultava {W} invece di {U}."""
+    condizione = "" if sopra_scryfall else " WHERE carte.set_codici = ''"
     conn.executemany(
         """INSERT INTO carte (nome, tipo, costo, forza, costituzione, testo, set_codici, immagine_url)
            VALUES (:nome, :tipo, :costo, :forza, :costituzione, :testo, :set_codici, :immagine_url)
@@ -62,16 +68,63 @@ def salva(conn: sqlite3.Connection, righe: list[dict], solo_se_di_prova: bool = 
 
 
 def carica_carte_base(conn: sqlite3.Connection) -> int:
-    """Le carte di prova: aggiungono quelle mancanti e aggiornano solo quelle non ancora importate da Scryfall."""
-    return salva(conn, json.loads(CARTE_BASE.read_text(encoding="utf-8")), solo_se_di_prova=True)
+    return salva(conn, json.loads(CARTE_BASE.read_text(encoding="utf-8")), sopra_scryfall=False)
+
+
+def _senza_accenti(testo: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFKD", testo) if not unicodedata.combining(c)).casefold()
+
+
+def _ripara_codifica(testo: str) -> str:
+    """«JuzÃ¡m Djinn» (UTF-8 letto come Windows-1252, anche più volte) → «Juzám Djinn»; altrimenti invariato."""
+    for _ in range(3):
+        try:
+            riparato = testo.encode("cp1252").decode("utf-8")
+        except (UnicodeEncodeError, UnicodeDecodeError):
+            return testo
+        if riparato == testo:
+            return testo
+        testo = riparato
+    return testo
 
 
 def cerca(conn: sqlite3.Connection, nome: str) -> Carta | None:
-    r = conn.execute("SELECT * FROM carte WHERE nome = ? COLLATE NOCASE", (nome.strip(),)).fetchone()
+    """Per nome, senza badare a maiuscole; poi riparando le lettere accentate rovinate da un copia-incolla
+    («JuzÃ¡m») e infine senza accenti («Juzam Djinn», «Ifh-Biff Efreet»)."""
+    nome = nome.strip()
+    r = conn.execute("SELECT * FROM carte WHERE nome = ? COLLATE NOCASE", (nome,)).fetchone()
+    if not r and (riparato := _ripara_codifica(nome)) != nome:
+        r = conn.execute("SELECT * FROM carte WHERE nome = ? COLLATE NOCASE", (riparato,)).fetchone()
+    if not r:
+        chiave = _senza_accenti(_ripara_codifica(nome))
+        candidati = [row for row in conn.execute("SELECT * FROM carte WHERE nome GLOB '*[^ -~]*'")
+                     if _senza_accenti(row["nome"]) == chiave]  # solo i nomi con lettere non ASCII
+        r = candidati[0] if len(candidati) == 1 else None
     if not r:
         return None
     return Carta(nome=r["nome"], tipo=r["tipo"], costo=r["costo"], forza=r["forza"],
-                 costituzione=r["costituzione"], testo=r["testo"])
+                 costituzione=r["costituzione"], testo=testo_classico(r["nome"], r["testo"]))
+
+
+# Il testo Oracle attuale di Scryfall è scritto in modo diverso da quello che il motore riconosce (quello delle carte
+# di prova): stesse regole, parole diverse. testo_classico torna alla forma riconosciuta, senza cambiare il significato.
+_SE_STESSA = re.compile(r"\b[Tt]his (?:artifact|land|creature|enchantment)\b")  # «Sacrifice this artifact»
+_PROMEMORIA = re.compile(r"\s*\([^()]*\)")  # «Flying (This creature can't be blocked...)»: testo di promemoria
+_ENTRA = re.compile(r"\benters\b(?! the battlefield)")  # «enters with three +1/+1 counters», «As X enters»
+_IN_MANO = re.compile(r"\bcards in hand\b")  # Library of Alexandria: «seven cards in hand»
+
+
+def testo_classico(nome: str, testo: str) -> str:
+    righe = []
+    for riga in (testo or "").splitlines():
+        riga = _SE_STESSA.sub(nome, riga)
+        riga = _ENTRA.sub("enters the battlefield", riga)
+        riga = _IN_MANO.sub("cards in your hand", riga)
+        ridotta = _PROMEMORIA.sub("", riga).strip()
+        if ridotta:  # una riga fatta solo di promemoria (es. «({T}: Add {W} or {U}.)» delle doppie) resta com'è
+            riga = ridotta
+        righe.append(riga)
+    return "\n".join(righe)
 
 
 def mazzo_da_lista(conn: sqlite3.Connection, lista: dict[str, int]) -> list[Carta]:

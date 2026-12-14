@@ -41,3 +41,21 @@ def test_le_carte_di_prova_non_cancellano_quelle_di_scryfall(conn):
     database.carica_carte_base(conn)  # come a ogni avvio
     riga = conn.execute("SELECT set_codici, immagine_url FROM carte WHERE nome = 'Counterspell'").fetchone()
     assert riga["immagine_url"] == "https://cards.scryfall.io/leb/counterspell.jpg" and riga["set_codici"] == "lea,leb"
+def test_le_carte_di_prova_non_coprono_quelle_di_scryfall(conn):
+    """Regressione (2026-10-28): a ogni avvio carte_base.json sovrascriveva i dati di Scryfall di 119 carte, e Field of
+    Dreams (blu, {U}) risultava {W}."""
+    database.salva(conn, [{"nome": "Serra Angel", "tipo": "Creature — Angel", "costo": "{3}{W}{W}", "forza": 4,
+                           "costituzione": 4, "testo": "Flying\nVigilance", "set_codici": "lea,leb",
+                           "immagine_url": "https://cards.scryfall.io/x.jpg"}])
+    conn.execute("DELETE FROM carte WHERE nome = 'Grizzly Bears'")
+    conn.execute("UPDATE carte SET costo = '{9}' WHERE nome = 'Llanowar Elves'")  # carta di prova rimasta di prova
+    database.carica_carte_base(conn)  # come all'avvio del server
+    angelo = conn.execute("SELECT testo, set_codici FROM carte WHERE nome = 'Serra Angel'").fetchone()
+    assert tuple(angelo) == ("Flying\nVigilance", "lea,leb")  # Scryfall resta
+    assert database.cerca(conn, "Grizzly Bears").forza == 2  # la mancante si aggiunge
+    assert database.cerca(conn, "Llanowar Elves").costo == "{G}"  # una carta di prova si aggiorna dal JSON
+
+
+def test_field_of_dreams_e_blu(conn):
+    carta = database.cerca(conn, "Field of Dreams")
+    assert carta.costo == "{U}" and carta.colori == {"U"}

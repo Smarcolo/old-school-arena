@@ -1,11 +1,11 @@
 """Esegue un Comando sulla partita e ritorna un messaggio in italiano per l'interfaccia."""
-from app.commands.parser import Comando
+from app.commands.parser import Comando, analizza
 import re
 
 from app.engine import azioni, combattimento, mana, mulligan
 from app.engine.abilita import analizza_abilita
 from app.engine.stato import Partita
-from app.engine.validazione import AzioneIllegale, max_bersagli
+from app.engine.validazione import AzioneIllegale, costo_abilita, costo_di_lancio, fonti_di_mana, max_bersagli
 from app.engine.zone import Zona
 
 COLORI_PAROLE = {"bianco": "W", "blu": "U", "nero": "B", "rosso": "R", "verde": "G", "incolore": "C"}
@@ -74,6 +74,49 @@ def _dividi_danni(partita: Partita, giocatore: str, argomento: str) -> str:
     return "Danni divisi."
 
 
+def _sylvan(partita: Partita, giocatore: str, argomento: str) -> str:
+    """«sylvan pesco» / «sylvan non pesco»; poi «sylvan tieni <carte> cima <carte>» (carte per id o nome, separate da
+    virgole; in «cima» la prima finisce in cima al grimorio). Si può omettere una delle due parti."""
+    scelta = partita.scelta
+    if scelta is None or scelta.tipo != "sylvan":
+        return "Ora non c'è da decidere per Sylvan Library."
+    t = argomento.strip()
+    if scelta.dati["fase"] == "pesca":
+        if t in ("pesco", "pesca", "si", "sì"):
+            azioni.rispondi_sylvan(partita, giocatore, pesca_due=True)
+            return "Peschi due carte in più: ora scegli due carte pescate in questo turno."
+        if t in ("non pesco", "non pescare", "no"):
+            azioni.rispondi_sylvan(partita, giocatore, pesca_due=False)
+            return "Non peschi carte in più."
+        return "Scrivi «sylvan pesco» oppure «sylvan non pesco»."
+    m = re.fullmatch(r"(?:tieni\s+(?P<tieni>.*?))?\s*(?:cima\s+(?P<cima>.*))?", t)
+    if not m or not (m["tieni"] or m["cima"]):
+        return "Scrivi «sylvan tieni <carta> cima <carta>» (la prima di «cima» finisce in cima al grimorio)."
+    carte, usate = scelta.dati["carte"], set()
+
+    def ids(testo: str | None) -> list[str] | str:
+        risultato = []
+        for nome in re.split(r",|\s+e\s+", testo or ""):
+            n = nome.strip()
+            if not n:
+                continue
+            id_ = next((i for i, x in carte.items() if i not in usate and (i == n or x.lower() == n)), None)
+            if id_ is None:
+                return f"«{n}» non è tra le carte pescate in questo turno ({', '.join(carte.values())})."
+            usate.add(id_)
+            risultato.append(id_)
+        return risultato
+
+    tieni, cima = ids(m["tieni"]), ids(m["cima"])
+    for errore in (tieni, cima):
+        if isinstance(errore, str):
+            return errore
+    azioni.rispondi_sylvan(partita, giocatore, tieni=tieni, in_cima=cima)
+    parti = ([f"paghi {4 * len(tieni)} vite e tieni {', '.join(carte[i] for i in tieni)}"] if tieni else []) + \
+        ([f"rimetti in cima {', '.join(carte[i] for i in cima)}"] if cima else [])
+    return "Sylvan Library: " + "; ".join(parti) + "."
+
+
 def _attacca(partita: Partita, giocatore: str, argomento: str) -> str:
     """«attacca con a, b e c»; con «+» si forma una banda: «attacca con benalish hero + grizzly bears, hill giant»."""
     possibili = combattimento.possibili_attaccanti(partita, giocatore)
@@ -124,6 +167,85 @@ def _blocca(partita: Partita, giocatore: str, argomento: str) -> str:
     return "Blocchi: " + "; ".join(f"{b.nome} blocca {a.nome}" for b, a in coppie) + "."
 
 
+def _fonti_scelte(partita: Partita, giocatore: str, testo: str) -> list | str | None:
+    """«pagando 12ab:w, 34cd, black lotus:blu» -> [(carta, "W"), (carta, None), ...]; None se non c'è (paga il gioco);
+    una stringa con l'errore se una fonte non si trova."""
+    if not testo:
+        return None
+    if testo.strip() == "riserva":  # nessuna carta scelta: paga solo il mana in riserva
+        return []
+    fonti = []
+    for parte in re.split(r"\s*,\s*|\s+e\s+", testo.strip()):
+        if not parte:
+            continue
+        nome, colore = parte, None
+        if m := re.match(r"^(.+?)\s*(?::|\s+per\s+)\{?([wubrgc]|bianco|blu|nero|rosso|verde|incolore)\}?$", parte):
+            nome, colore = m.group(1), COLORI_PAROLE.get(m.group(2), m.group(2).upper())
+        usate = {c.id for c, _ in fonti}
+        carta = next((c for c in partita.giocatore(giocatore)[Zona.CAMPO]
+                      if c.id not in usate and (c.id == nome.strip() or c.nome.lower() == nome.strip())
+                      and not c.tappata), None) or azioni.trova_in_zona(partita, giocatore, Zona.CAMPO, nome)
+        if carta is None:
+            return f"Non hai «{nome.strip()}» sul campo per pagare."
+        fonti.append((carta, colore))
+    return fonti
+
+
+def testo_costo(costo: dict[str, int]) -> str:
+    """{'generico': 2, 'W': 2} -> '{2}{W}{W}'."""
+    return ((f"{{{costo['generico']}}}" if costo.get("generico") else "")
+            + "".join(f"{{{k}}}" * n for k, n in costo.items() if k in mana.COLORI)) or "{0}"
+
+
+def proposta_pagamento(partita: Partita, giocatore: str, testo: str) -> dict | None:
+    """Per il riquadro «Paga il mana» del tavolo (2026-11-28, Marco: «voglio selezionare io il mana... spesso mi
+    tappa la Library che vorrei usare per pescare»): costo della magia o abilità del comando, le fonti che possono
+    pagarla adesso e le fonti che sceglierebbe il gioco (`piano`). `scelta` dice se c'è davvero da scegliere: con
+    tre Island per {U} no. None se il comando non paga mana o non si può pagare (allora si manda com'è)."""
+    cmd = analizza(testo)
+    if cmd.azione not in ("gioca", "lancia", "attiva") or cmd.pagando:
+        return None
+    g = partita.giocatore(giocatore)
+    if cmd.azione == "attiva":
+        nome, indice = cmd.argomento, 0
+        if m := re.match(r"^(.+?)\s+(\d)$", nome):
+            nome, indice = m.group(1), int(m.group(2)) - 1
+        carta = azioni.trova_in_zona(partita, giocatore, Zona.CAMPO, nome)
+        abilita = analizza_abilita(carta) if carta else []
+        if not 0 <= indice < len(abilita):
+            return None
+        costo, artefatto = costo_abilita(partita, carta, abilita[indice]), False
+        esclusa = carta if abilita[indice].tappa else None
+        piano = azioni.piano_abilita(partita, giocatore, carta, abilita[indice], costo)
+    else:
+        carta = azioni.trova_in_zona(partita, giocatore, Zona.MANO, cmd.argomento)
+        if carta is None or carta.is_terra:
+            return None
+        quanti = 0
+        if cmd.bersaglio:
+            quanti = len(re.split(r"\s*,\s*|\s+e\s+", cmd.bersaglio)) if max_bersagli(carta) != 1 else 1
+        costo, artefatto, esclusa = costo_di_lancio(carta, cmd.x, quanti, partita), "Artifact" in carta.tipo, None
+        piano = azioni.piano_con_riserva_tenuta(g.riserva, fonti_di_mana(partita, giocatore), costo, artefatto,
+                                                azioni.colori_che_servono(g, carta))
+    fonti = [f for f in fonti_di_mana(partita, giocatore, esclusa) if artefatto or not f.solo_artefatti]
+    if piano is None or not fonti or not any(n for k, n in costo.items() if k != "X"):
+        return None
+    usate = {f.carta.id for f, _ in piano}
+    nomi_usati = {f.carta.nome for f, _ in piano}
+    scelta = (bool(piano) and (any(f.carta.id not in usate and f.carta.nome not in nomi_usati for f in fonti)
+                               or any(len(f.colori) > 1 and f.quantita > 1 for f, _ in piano))  # Black Lotus
+              # mana in riserva (Black Lotus tappato prima): puoi pagare con altre carte e tenerlo per dopo
+              or any(n for k, n in g.riserva.items() if k != "A"))
+    preferiti = azioni.colori_che_servono(g, None if cmd.azione == "attiva" else carta)
+    return {"carta": carta.nome, "costo": costo, "costo_testo": testo_costo(costo), "artefatto": artefatto,
+            "preferiti": preferiti,
+            "riserva": {k: n for k, n in g.riserva.items() if n},
+            "piano": [[f.carta.id, colore] for f, colore in piano], "scelta": scelta,
+            "fonti": [{"id": f.carta.id, "nome": f.carta.nome, "colori": f.colori, "quantita": f.quantita,
+                       "sacrifica": f.sacrifica, "danno": f.danno,
+                       "altri_usi": f.altri_usi, "solo_artefatti": f.solo_artefatti} for f in fonti]}
+
+
 def esegui(partita: Partita, giocatore: str, cmd: Comando, giudice=None) -> str:
     try:
         match cmd.azione:
@@ -159,7 +281,10 @@ def esegui(partita: Partita, giocatore: str, cmd: Comando, giudice=None) -> str:
                         if rif is None:
                             return f"Non trovo il bersaglio «{testo}»."
                         bersagli.append(rif)
-                azioni.lancia(partita, giocatore, carta, bersagli, cmd.x)
+                fonti = _fonti_scelte(partita, giocatore, cmd.pagando)
+                if isinstance(fonti, str):
+                    return fonti
+                azioni.lancia(partita, giocatore, carta, bersagli, cmd.x, fonti)
                 return f"Hai lanciato {carta.nome}: è in pila. Scrivi «passa» per farla risolvere."
             case "attiva":
                 nome, indice = cmd.argomento, 0
@@ -182,11 +307,15 @@ def esegui(partita: Partita, giocatore: str, cmd: Comando, giudice=None) -> str:
                 sacrificio = None
                 if cmd.bersaglio and abilita[indice].sacrifica_tipo and not abilita[indice].bersaglio:
                     sacrificio = azioni.trova_in_zona(partita, giocatore, Zona.CAMPO, cmd.bersaglio)
-                    if sacrificio is None:  # non si sceglie a caso al posto tuo
-                        cosa = "artefatto" if abilita[indice].sacrifica_tipo == "artefatto" else "creatura"
+                    if sacrificio is None:  # non si sceglie a caso al posto tuo (Atog)
+                        cosa = {"artefatto": "artefatto", "foresta": "Forest"}.get(abilita[indice].sacrifica_tipo,
+                                                                                    "creatura")
                         return f"Da sacrificare puoi scegliere solo un tuo {cosa} in campo."
                     bersagli = []
-                azioni.attiva(partita, giocatore, carta, abilita[indice], bersagli, sacrificio)
+                fonti = _fonti_scelte(partita, giocatore, cmd.pagando)
+                if isinstance(fonti, str):
+                    return fonti
+                azioni.attiva(partita, giocatore, carta, abilita[indice], bersagli, sacrificio, fonti)
                 if sacrificio is not None:
                     return f"Hai sacrificato {sacrificio.nome}: l'abilità di {carta.nome} è in pila."
                 return f"Hai attivato l'abilità di {carta.nome}: è in pila."
@@ -252,8 +381,28 @@ def esegui(partita: Partita, giocatore: str, cmd: Comando, giudice=None) -> str:
                     return "Carta presa e grimorio rimescolato."
                 azioni.rispondi_scegli(partita, giocatore, id_)
                 return "Fatto."
+            case "sylvan":
+                return _sylvan(partita, giocatore, cmd.argomento)
+            case "chain":
+                if partita.scelta is None or partita.scelta.tipo != "chain":
+                    return "Ora non c'è da decidere se copiare Chain Lightning."
+                t = cmd.argomento.strip()
+                if t in ("non copio", "no", "non pago"):
+                    azioni.rispondi_chain(partita, giocatore, None)
+                    return "Non copi Chain Lightning."
+                m = re.fullmatch(r"copia\s+su\s+(.+)", t)
+                if not m:
+                    return "Scrivi «chain copia su <bersaglio>» oppure «chain non copio»."
+                rif = trova_bersaglio(partita, giocatore, m.group(1))
+                if rif is None:
+                    return f"Non trovo il bersaglio «{m.group(1)}»."
+                azioni.rispondi_chain(partita, giocatore, rif)
+                return "Hai pagato {R}{R}: la copia di Chain Lightning è in pila."
             case "danni":
                 return _dividi_danni(partita, giocatore, cmd.argomento)
+            case "saltoturno" | "giocoturno":
+                azioni.rispondi_salta_turno(partita, giocatore, cmd.azione == "saltoturno")
+                return "Salti il turno e stappi Time Vault." if cmd.azione == "saltoturno" else "Giochi il turno."
             case "paga" | "nonpago":
                 azioni.rispondi_scelta(partita, giocatore, cmd.azione == "paga")
                 return "Hai pagato." if cmd.azione == "paga" else "Non hai pagato."

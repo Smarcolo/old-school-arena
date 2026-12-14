@@ -11,3 +11,13 @@ data/tcdecks_diagnosi/
 sito/
 ipad/.cache/
 data/github_token.txt
+dist/
+*.lnk
+data/mazzi.json
+data/pubblica_mazzi.json
+data/pubblica_mazzi.log
+data/sincro_mazzi.json
+data/aggiornamenti.json
+data/memoria_*.jsonl
+_to_delete/
+data/dojo.json

@@ -63,9 +63,32 @@ def test_vincere_il_torneo(conn):
         assert t.crea_incontro_umano({"Tu"}) is inc  # stessa sfida, stesso incontro
         vinci(inc)
         t.registra_incontro(inc)
-    assert t.campione.umano and t.stato()["campione"] == "Tu (Mio)"
+    assert t.campione.umano and t.stato()["campione"] == "Tu (Mio)" and t.stato()["campione_umano"]
     with pytest.raises(ValueError):
         t.crea_incontro_umano({"Tu"})
+
+
+def test_torneo_vinto_solo_dalla_finale_dell_umano(conn, monkeypatch):
+    """Animazione da campione nel tavolo (2026-10-28): `torneo_vinto` solo nell'incontro della finale vinta."""
+    t = Torneo("Prova", partecipanti(posto_umano=3), costruttore(conn), seed=3)
+    monkeypatch.setitem(main.tornei, t.id, t)
+    giocati = []
+    for _ in range(3):
+        inc = t.crea_incontro_umano({"Tu"})
+        inc.torneo = t.id
+        assert not main.vista_incontro(inc)["incontro"]["torneo_vinto"]
+        vinci(inc)
+        t.registra_incontro(inc)
+        giocati.append(inc)
+    viste = [main.vista_incontro(inc)["incontro"] for inc in giocati]
+    assert [v["torneo_vinto"] for v in viste] == [False, False, True] and viste[2]["nome_torneo"] == "Prova"
+    perso = Torneo("Prova", partecipanti(), costruttore(conn), seed=2)
+    monkeypatch.setitem(main.tornei, perso.id, perso)
+    inc = perso.crea_incontro_umano({"Tu"})
+    inc.torneo = perso.id
+    perdi(inc)
+    perso.registra_incontro(inc)
+    assert not main.vista_incontro(inc)["incontro"]["torneo_vinto"] and not perso.stato()["campione_umano"]
 
 
 def test_partita_ai_contro_ai_finisce(conn):
@@ -85,18 +108,28 @@ def test_top_otto_dai_mazzi_salvati(conn):
     assert "uso i mazzi già salvati" in top.errori[0]
 
 
-def test_api_torneo_completo(monkeypatch):
-    voci = [(tcdecks.VoceMazzo(str(i), f"Archetipo {i}", i, f"G{i}"), ROSSO if i % 2 else VERDE, {}) for i in range(1, 9)]
-    voci[2] = (voci[2][0], {**ROSSO, "Carta Mai Vista": 2}, {})
-    monkeypatch.setattr(tcdecks, "carica_torneo", lambda conn, nome: tcdecks.TopOtto("The Plague 5 (Swe)", voci))
+def test_api_torneo_con_i_tuoi_mazzi():
+    """La top 8 si fa solo con i mazzi caricati dall'utente: il suo più 7 a caso, posti sorteggiati, niente TCDecks."""
+    for i in range(7):
+        mazzi.salva(main.conn_carte, f"Torneo {i}", ROSSO if i % 2 else VERDE, {})
+    mazzi.salva(main.conn_carte, "Il mio", VERDE, {})
+    mazzi.salva(main.conn_carte, "TC 1° Importato · Torneo vero", ROSSO, {}, origine="tcdecks",
+                info={"torneo": "Torneo vero", "posizione": 1, "giocatore": "", "url": ""})
     client = TestClient(main.app)
-    r = client.post("/api/tornei", json={"torneo": "Plague 5", "posto": 8}).json()
-    assert r["nome"] == "The Plague 5 (Swe)" and r["da_giocare"]
-    assert any("Archetipo 3: 2 carte sconosciute" in a for a in r["avvisi"])
-    assert r["turni"][0]["sfide"][0]["b"].startswith("Tu (")
+    r = client.post("/api/tornei", json={"mazzo": "Il mio"})
+    assert r.status_code == 200, r.text
+    r = r.json()
+    assert r["nome"] == "Top 8 dei tuoi mazzi" and r["da_giocare"] and not r["avvisi"]
+    assert sorted(p["posto"] for p in r["partecipanti"]) == list(range(1, 9))
+    avversari = [p["nome"] for p in r["partecipanti"] if not p["umano"]]
+    assert len(avversari) == 7 and not any("Il mio" in n or "Importato" in n for n in avversari)
+    salvato = next(s for s in main.archivio.elenco() if s["id"] == r["id"])
+    assert salvato["descrizione"].startswith("Top 8 dei tuoi mazzi: ")
     inc = client.post(f"/api/tornei/{r['id']}/gioca").json()
-    assert inc["incontro"]["torneo"] == r["id"] and inc["incontro"]["mazzo_avversaria"].startswith("#1 Archetipo 1")
-    for _ in range(2):
+    assert inc["incontro"]["torneo"] == r["id"]
+    for _ in range(6):  # perdi il tuo incontro: il resto del torneo si gioca da solo
+        if inc["incontro"]["vincitore"]:
+            break
         if inc["richiesta"] == "mulligan":
             inc = client.post(f"/api/partite/{inc['id']}/comando", json={"testo": "tengo"}).json()["partita"]
         inc = client.post(f"/api/partite/{inc['id']}/comando", json={"testo": "concedo"}).json()["partita"]
@@ -106,9 +139,20 @@ def test_api_torneo_completo(monkeypatch):
     assert stato["fase"] == "Finito" and stato["campione"] and not stato["da_giocare"]
 
 
-def test_api_posto_non_valido():
-    client = TestClient(main.app)
-    assert client.post("/api/tornei", json={"posto": 9}).status_code == 400
+def test_api_torneo_con_pochi_mazzi(monkeypatch):
+    monkeypatch.setattr(main.mazzi, "tuoi_mazzi_giocabili", lambda conn, escludi=None: ["Rosso (prova)"])
+    r = TestClient(main.app).post("/api/tornei", json={"mazzo": "Verde (prova)"})
+    assert r.status_code == 200, r.text
+    r = r.json()
+    assert len([p for p in r["partecipanti"] if not p["umano"]]) == 7  # 7 volte lo stesso mazzo
+    assert all("Rosso (prova)" in p["nome"] for p in r["partecipanti"] if not p["umano"])
+    assert any("compare più di una volta" in a for a in r["avvisi"])
+
+
+def test_api_torneo_senza_altri_mazzi(monkeypatch):
+    monkeypatch.setattr(main.mazzi, "tuoi_mazzi_giocabili", lambda conn, escludi=None: [])
+    r = TestClient(main.app).post("/api/tornei", json={"mazzo": "Verde (prova)"})
+    assert r.status_code == 400 and "altri mazzi" in r.json()["detail"]
 
 
 def test_la_sideboard_non_passa_al_turno_dopo():
@@ -122,19 +166,38 @@ def test_la_sideboard_non_passa_al_turno_dopo():
     assert lista.mazzo == {"Forest": 20, "Grizzly Bears": 20} and lista.sideboard == {"War Mammoth": 2}
 
 
-def test_api_torneo_dagli_ultimi_tornei_tcdecks(monkeypatch):
-    from fastapi.testclient import TestClient
-    from app.api.main import app
-    from app.cards import tcdecks
-    lista = {"Forest": 20, "Grizzly Bears": 20}
-    dati = {"aggiornato": "2026-10-27T05:17", "tornei": [{"id": "77", "nome": "Old School Online Monthly #63", "data": "26/10/2026",
-            "giocatori": 31, "url": "u", "mazzi": [{"posizione": i, "nome": f"Orsi {i}", "giocatore": "G", "mazzo": lista,
-                                                     "sideboard": {}} for i in range(1, 9)]}]}
-    monkeypatch.setattr(tcdecks, "elenco_tornei", lambda get=None: dati)
-    client = TestClient(app)
-    elenco = client.get("/api/tornei-tcdecks").json()
-    assert elenco["tornei"] == [{"id": "77", "nome": "Old School Online Monthly #63", "data": "26/10/2026",
-                                 "giocatori": 31, "mazzi": 8}]
-    r = client.post("/api/tornei", json={"torneo": "tc:77", "mazzo": "Verde (prova)", "posto": 8})
-    assert r.status_code == 200, r.text
-    assert r.json()["nome"] == "Old School Online Monthly #63"
+def _risposta_403(url, **kw):
+    import httpx
+    if "format.php" in url:
+        return httpx.Response(200, text='<a href="deck.php?id=44640">The Plague 5 (Swe)</a>', request=httpx.Request("GET", url))
+    return httpx.Response(403, request=httpx.Request("GET", url))
+
+
+def test_pagina_del_torneo_rifiutata_usa_i_mazzi_salvati(conn):
+    for i in range(1, 8):  # sette su otto: la top 8 non è completa, quindi si prova a scaricarla
+        mazzi.salva(conn, f"TC {i}° Mazzo{i} · The Plague 5 (Swe)", ROSSO, {}, origine="tcdecks",
+                    info={"torneo": "The Plague 5 (Swe)", "posizione": i, "giocatore": f"G{i}", "url": ""})
+    top = tcdecks.carica_torneo(conn, "plague", get=_risposta_403, pausa=0)
+    assert [v.posizione for v, _, _ in top.mazzi] == list(range(1, 8))
+    assert "errore 403" in top.errori[0] and "uso i mazzi già salvati" in top.errori[0]
+
+
+def test_top_otto_completa_non_si_riscarica(conn):
+    for i in range(1, 9):
+        mazzi.salva(conn, f"TC {i}° Mazzo{i} · The Plague 5 (Swe)", ROSSO, {}, origine="tcdecks",
+                    info={"torneo": "The Plague 5 (Swe)", "posizione": i, "giocatore": f"G{i}", "url": ""})
+    richieste = []
+    def get(url, **kw):
+        richieste.append(url)
+        return _risposta_403(url, **kw)
+    top = tcdecks.carica_torneo(conn, "plague", get=get, pausa=0)
+    assert [v.posizione for v, _, _ in top.mazzi] == list(range(1, 9)) and not top.errori
+    assert len(richieste) == 1 and "format.php" in richieste[0]  # solo l'elenco dei tornei
+
+
+def test_i_mazzi_di_prova_solo_se_non_ce_ne_sono_altri(conn):
+    mazzi.salva(conn, "Verde (prova)", VERDE, {})
+    assert mazzi.tuoi_mazzi_giocabili(conn) == ["Verde (prova)"]
+    mazzi.salva(conn, "Il mio", ROSSO, {})
+    assert mazzi.tuoi_mazzi_giocabili(conn) == ["Il mio"]
+    assert mazzi.tuoi_mazzi_giocabili(conn, escludi="Il mio") == ["Verde (prova)"]

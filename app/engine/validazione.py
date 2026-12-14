@@ -1,5 +1,6 @@
 """Controlli di legalità delle azioni. Ogni funzione ritorna None se l'azione è legale, altrimenti il motivo."""
-from app.engine import mana
+from app.engine import mana, speciali
+from app.engine.arabian_nights import di_arabian_nights
 from app.engine.effetti import EFFETTI, bersaglio_legale
 from app.engine.stato import Carta, Fase, Partita
 from app.engine.zone import Zona
@@ -50,6 +51,8 @@ def puo_giocare_terra(partita: Partita, nome_giocatore: str, carta: Carta) -> st
     g = partita.giocatore(nome_giocatore)
     if partita.vincitore:
         return "la partita è finita"
+    if motivo := vietata_da_bottiglia(partita, carta):
+        return motivo
     if partita.scelta:
         return "c'è una scelta in sospeso"
     if _mulligan_in_corso(partita):
@@ -62,6 +65,9 @@ def puo_giocare_terra(partita: Partita, nome_giocatore: str, carta: Carta) -> st
         return motivo
     if not carta.is_terra:
         return f"{carta.nome} non è una terra"
+    from app.engine.speciali import vermi_in_campo
+    if vermi := vermi_in_campo(partita):
+        return f"con {vermi.nome} in campo nessuno può giocare terre"
     if carta not in g[Zona.MANO]:
         return f"{carta.nome} non è nella tua mano"
     if g.terre_giocate_nel_turno >= 1:
@@ -86,13 +92,31 @@ def puo_tappare(partita: Partita, nome_giocatore: str, carta: Carta) -> str | No
 
 def fonti_di_mana(partita: Partita, nome_giocatore: str, esclusa: Carta | None = None) -> list:
     """Fonti di mana (mana.FonteMana) su permanenti stappati che possono produrre mana adesso."""
+    from dataclasses import replace
+    from app.engine import speciali
     fonti = []
     terre_avversarie = partita.avversario_di(nome_giocatore)[Zona.CAMPO]
+    aure = [a for g in partita.giocatori for a in g[Zona.CAMPO] if a.attaccata_a]
     for c in partita.giocatore(nome_giocatore)[Zona.CAMPO]:
         fonte = mana.fonte_in_partita(c, terre_avversarie)
         if fonte and c is not esclusa and puo_tappare(partita, nome_giocatore, c) is None:
+            # Psychic Venom sulla terra: tapparla costa vita come City of Brass (il pagamento la usa per ultima e
+            # l'AI non si uccide); i danni veri li fa l'innesco in diventa_tappata, non tappa()
+            if veleno := sum(speciali.danni_veleno(a) for a in aure if a.attaccata_a == c.id):
+                fonte = replace(fonte, danno=fonte.danno + veleno)
             fonti.append(fonte)
     return fonti
+
+
+def _colori_mancanti(riserva: dict[str, int], fonti: list, costo: dict[str, int]) -> str:
+    """Per i messaggi: «: nessuna fonte che puoi usare adesso produce mana bianco» se un colore del costo non ha
+    proprio fonti (né in riserva). Vuoto se il problema è solo la quantità."""
+    from app.engine.stato import NOMI_COLORI
+    mancanti = [NOMI_COLORI[c] for c in mana.COLORI
+                if costo.get(c, 0) and not riserva.get(c, 0) and not any(c in f.colori for f in fonti)]
+    if not mancanti:
+        return ""
+    return f": nessuna fonte che puoi usare adesso produce mana {' né '.join(mancanti)}"
 
 
 def _motivo_bersaglio(partita: Partita, rif: str, fonte: Carta, altrimenti: str) -> str:
@@ -105,9 +129,13 @@ def _motivo_bersaglio(partita: Partita, rif: str, fonte: Carta, altrimenti: str)
 
 
 def tipo_bersaglio(carta: Carta) -> str | None:
-    from app.engine.statici import is_aura_creatura
+    from app.engine.statici import is_aura_creatura, is_aura_terra
     if is_aura_creatura(carta):
         return "creatura"
+    if is_aura_terra(carta):
+        return "terra"
+    if carta.copia_artefatto:  # l'artefatto da copiare si sceglie al lancio, come il bersaglio di un'aura
+        return "artefatto"
     effetto = EFFETTI.get(carta.nome)
     return effetto.bersaglio if effetto else None
 
@@ -118,6 +146,8 @@ def puo_lanciare(partita: Partita, nome_giocatore: str, carta: Carta, bersagli: 
     if partita.combattimento and partita.combattimento.attesa_bloccanti:
         return "prima vanno dichiarati i bloccanti"
     if motivo := _priorita(partita, nome_giocatore):
+        return motivo
+    if motivo := vietata_da_bottiglia(partita, carta):
         return motivo
     if carta not in g[Zona.MANO]:
         return f"{carta.nome} non è nella tua mano"
@@ -146,23 +176,14 @@ def puo_lanciare(partita: Partita, nome_giocatore: str, carta: Carta, bersagli: 
             return f"{carta.nome} non ha bersagli"
     if x < 0:
         return "X non può essere negativo"
-    costo = costo_di_lancio(carta, x, len(bersagli or []))
+    costo = costo_di_lancio(carta, x, len(bersagli or []), partita)
     fonti = fonti_di_mana(partita, nome_giocatore)
-    if mana.piano_pagamento(g.riserva, fonti, costo) is None:
+    if mana.piano_pagamento(g.riserva, fonti, costo, "Artifact" in carta.tipo) is None:
         con = f" con X={x}" if "X" in carta.costo else ""
         extra = f" per {len(bersagli)} bersagli" if bersagli and len(bersagli) > 1 else ""
-        return f"non hai abbastanza mana per {carta.nome} ({carta.costo}{con}{extra}){_colori_mancanti(g.riserva, fonti, costo)}"
+        return (f"non hai abbastanza mana per {carta.nome} ({carta.costo}{con}{extra})"
+                + _colori_mancanti(g.riserva, fonti, costo))
     return None
-
-
-NOMI_COLORI = {"W": "bianco", "U": "blu", "B": "nero", "R": "rosso", "G": "verde"}
-
-
-def _colori_mancanti(riserva: dict[str, int], fonti: list, costo: dict[str, int]) -> str:
-    """«: ti manca il bianco» quando un colore del costo non si può proprio produrre (es. solo mana blu per {W}{U})."""
-    mancanti = [NOMI_COLORI[c] for c in NOMI_COLORI if costo.get(c, 0)
-                and riserva.get(c, 0) + sum(f.quantita for f in fonti if c in f.colori) < costo[c]]
-    return f": ti manca il {' e il '.join(mancanti)}" if mancanti else ""
 
 
 def max_bersagli(carta: Carta) -> int:
@@ -170,14 +191,36 @@ def max_bersagli(carta: Carta) -> int:
     return effetto.max_bersagli if effetto else 1
 
 
-def costo_di_lancio(carta: Carta, x: int = 0, n_bersagli: int = 1) -> dict[str, int]:
-    """Costo con X scelto, più l'eventuale costo per ogni bersaglio oltre il primo (Fireball)."""
+def costo_di_lancio(carta: Carta, x: int = 0, n_bersagli: int = 1, partita: Partita | None = None) -> dict[str, int]:
+    """Costo con X scelto, più l'eventuale costo per ogni bersaglio oltre il primo (Fireball) e Gloom (con la
+    partita)."""
     costo = mana.con_x(mana.analizza_costo(carta.costo), x)
+    if tassa := speciali.tassa_gloom(partita, carta):
+        costo["generico"] = costo.get("generico", 0) + tassa
     effetto = EFFETTI.get(carta.nome)
+    if effetto and effetto.x_colore and x:  # la parte X si paga solo con quel colore (Drain Life)
+        quante = mana.analizza_costo(carta.costo).get("X", 0) * x
+        costo["generico"] -= quante
+        costo[effetto.x_colore] = costo.get(effetto.x_colore, 0) + quante
     if effetto and effetto.costo_per_bersaglio and n_bersagli > 1:
         for colore, q in mana.analizza_costo(effetto.costo_per_bersaglio).items():
             costo[colore] = costo.get(colore, 0) + q * (n_bersagli - 1)
     return costo
+
+
+def costo_abilita(partita: Partita | None, carta: Carta, abilita) -> dict[str, int]:
+    """Il costo di mana di un'abilità, con Gloom sulle abilità degli incantesimi bianchi."""
+    costo = mana.analizza_costo(abilita.costo_mana)
+    if tassa := speciali.tassa_gloom_abilita(partita, carta):
+        costo["generico"] = costo.get("generico", 0) + tassa
+    return costo
+
+
+def vietata_da_bottiglia(partita: Partita, carta: Carta) -> str | None:
+    """City in a Bottle: niente magie né terre con un nome di Arabian Nights."""
+    if di_arabian_nights(carta.nome) and speciali.in_campo_con(partita, speciali.BOTTIGLIA[1]):
+        return f"con City in a Bottle in campo non si gioca {carta.nome} (è di Arabian Nights)"
+    return None
 
 
 def puo_passare(partita: Partita, nome_giocatore: str) -> str | None:
@@ -197,6 +240,8 @@ def puo_attivare(partita: Partita, nome_giocatore: str, carta: Carta, abilita, b
     if abilita.solo_nel_mantenimento and (partita.giocatore_attivo.nome != nome_giocatore
                                           or partita.fase != Fase.MANTENIMENTO):
         return f"{carta.nome}: si attiva solo nel tuo mantenimento"
+    if abilita.solo_in_combattimento and partita.fase != Fase.COMBATTIMENTO:
+        return f"{carta.nome}: si attiva solo durante il combattimento"
     if abilita.solo_nel_tuo_turno and partita.giocatore_attivo.nome != nome_giocatore:
         return f"{carta.nome}: si attiva solo nel tuo turno"
     if abilita.tappa and (motivo := puo_tappare(partita, nome_giocatore, carta)):
@@ -206,16 +251,13 @@ def puo_attivare(partita: Partita, nome_giocatore: str, carta: Carta, abilita, b
     if abilita.solo_con_sette and len(partita.giocatore(nome_giocatore)[Zona.MANO]) != 7:
         return f"{carta.nome}: si attiva solo con esattamente sette carte in mano"
     if abilita.sacrifica_tipo and not da_sacrificare(partita, nome_giocatore, carta, abilita.sacrifica_tipo):
-        return f"non hai un {'artefatto' if abilita.sacrifica_tipo == 'artefatto' else 'creatura'} da sacrificare"
-    # una terra che si anima (Mishra's Factory) non si paga col proprio mana: resterebbe tappata e non potrebbe
-    # né attaccare né bloccare
-    esclusa = carta if abilita.tappa or abilita.tipo == "anima" else None
-    fonti = fonti_di_mana(partita, nome_giocatore, esclusa)
-    if mana.piano_pagamento(partita.giocatore(nome_giocatore).riserva, fonti, mana.analizza_costo(abilita.costo_mana)) is None:
-        if abilita.tipo == "anima":
-            return (f"per animare {carta.nome} serve un altro mana ({abilita.costo_mana}): se la tappi per pagare "
-                    "resta tappata e non può né attaccare né bloccare")
-        return f"non hai abbastanza mana per l'abilità di {carta.nome} ({abilita.costo_mana})"
+        return {"artefatto": "non hai un artefatto da sacrificare", "creatura": "non hai una creatura da sacrificare",
+                "foresta": "non hai una Foresta da sacrificare"}[abilita.sacrifica_tipo]
+    fonti = fonti_di_mana(partita, nome_giocatore, carta if abilita.tappa else None)
+    riserva, costo = partita.giocatore(nome_giocatore).riserva, costo_abilita(partita, carta, abilita)
+    if mana.piano_pagamento(riserva, fonti, costo) is None:
+        return (f"non hai abbastanza mana per l'abilità di {carta.nome} ({abilita.costo_mana})"
+                + _colori_mancanti(riserva, fonti, costo))
     if bersagli is not None:
         if abilita.bersaglio and len(bersagli) != 1:
             return f"l'abilità di {carta.nome} ha bisogno di un bersaglio ({NOMI_BERSAGLI[abilita.bersaglio]})"
@@ -225,7 +267,10 @@ def puo_attivare(partita: Partita, nome_giocatore: str, carta: Carta, abilita, b
 
 
 def da_sacrificare(partita: Partita, nome_giocatore: str, fonte: Carta, tipo: str) -> list[Carta]:
-    """Permanenti che si possono sacrificare per un costo «Sacrifice an artifact / a creature»."""
+    """Permanenti che si possono sacrificare per un costo «Sacrifice an artifact / a creature / a Forest» (le terre
+    doppie con il tipo Forest contano: Bayou, Savannah...)."""
     def adatto(c: Carta) -> bool:
+        if tipo == "foresta":
+            return c.is_terra and "Forest" in c.tipo
         return ("Artifact" in c.tipo_attuale) if tipo == "artefatto" else c.is_creatura
     return [c for c in partita.giocatore(nome_giocatore)[Zona.CAMPO] if adatto(c)]

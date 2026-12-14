@@ -13,13 +13,14 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from app import aggiornamento, allenatore, maestro, sapere_da_pro, sincro_mazzi
 from app.cards import condivisione, database, immagini, mazzi, scryfall, tcdecks
 from app.cards.regole_swedish import carica_regole
 from app.engine import combattimento, mana
 from app.engine.eventi import Evento
 from app.engine.abilita import analizza_abilita
 from app.engine.azioni import descrivi_bersaglio
-from app.engine.stato import NOMI_COLORI, PAROLE_CHIAVE, PROTEZIONI_INGLESE, Fase, Partita
+from app.engine.stato import NOMI_COLORI, PAREGGIO, PAROLE_CHIAVE, PROTEZIONI_INGLESE, Fase, Partita
 from app.engine.effetti import bersaglio_legale
 from app.engine.validazione import puo_attivare, puo_giocare_terra, puo_lanciare, puo_tappare, tipo_bersaglio
 from app.engine.zone import Zona
@@ -28,6 +29,7 @@ from app.ai import consigli
 from app.ai.sideboard import scegli_cambi
 from app.incontro import Incontro, Lista
 from app.torneo import Partecipante, Torneo
+from app.commands.esegui import proposta_pagamento
 from app.regia import avanza, esegui_comando
 from app.salvataggio import Archivio
 from app.versione import VERSIONE
@@ -86,7 +88,7 @@ for _t in tornei.values():
     partite.update(_t.incontri)  # gli incontri di un torneo stanno dentro il torneo: stesso oggetto
 costruttore = database.CostruttoreMazzi()
 conn_carte = database.connetti()
-database.carica_carte_base(conn_carte)  # idempotente: aggiorna le carte di prova se il JSON cambia
+database.carica_carte_base(conn_carte)  # aggiunge le carte di prova mancanti; quelle di Scryfall non si toccano
 MAZZO_UMANO_PREDEFINITO = "Verde (prova)"
 MAZZO_AI_PREDEFINITO = "Rosso (prova)"
 mazzi.salva_se_manca(conn_carte, MAZZO_UMANO_PREDEFINITO, MAZZO_VERDE)
@@ -107,18 +109,28 @@ giudice = Giudice()
 
 class RichiestaComando(BaseModel):
     testo: str
+    forza: bool = False  # con l'allenatore acceso: esegui senza farla controllare (scelta già fatta nel pop-up)
 
 
-AUTOMATICO = "auto"  # l'avversaria sceglie un mazzo dalla top 8 dei tornei (TCDecks)
+class RichiestaAllenatore(BaseModel):
+    attivo: bool
+
+
+AUTOMATICO = "auto"  # l'avversaria sceglie a caso uno dei tuoi mazzi
 
 
 class RichiestaPartita(BaseModel):
     mazzo: str = MAZZO_UMANO_PREDEFINITO
     mazzo_avversaria: str = AUTOMATICO
+    allenamento: bool = False
 
 
 class TestoMazzo(BaseModel):
     testo: str
+
+
+LUNGHEZZA_MASSIMA_NOME = 80
+CARTE_MINIME_IMPORTATE = 500  # sotto questo numero il database ha solo le carte di prova (carte_base.json)
 
 
 class CambiSideboard(BaseModel):
@@ -167,6 +179,71 @@ def _giocabile(p: Partita, c, in_mano: bool) -> bool:
     return tipo is None or any(bersaglio_legale(p, tipo, r, c) for r in _bersagli_possibili(p))
 
 
+# Magie che distruggono il bersaglio: tra le risposte a una giocata dell'avversaria si propongono solo se hanno almeno
+# un bersaglio legale dell'avversaria (Disenchant non è una risposta a una creatura se gli artefatti in campo sono
+# tuoi). Restano lanciabili dalla mano anche sui tuoi permanenti, perché le regole lo permettono.
+_SOLO_CONTRO_AVVERSARIA = {"artefatto_o_incantesimo", "artefatto", "terra", "creatura_non_nera_non_artefatto"}
+
+
+def _bersagli_legali(p: Partita, tipo: str | None, fonte) -> list[str]:
+    """Riferimenti («carta:<id>», «giocatore:<nome>», «pila:<id>», «cimitero:<id>») bersagliabili adesso da `fonte`."""
+    if not tipo:
+        return []
+    return [r for r in _bersagli_possibili(p) if bersaglio_legale(p, tipo, r, fonte)]
+
+
+def _ora_e_bersagli(p: Partita, g, z, c, a) -> dict:
+    ora = g.nome == UMANO and z == Zona.CAMPO and puo_attivare(p, UMANO, c, a) is None
+    bersagli = _bersagli_legali(p, a.bersaglio, c) if ora and a.bersaglio and a.bersaglio != "avversario" else []
+    if ora and a.bersaglio and a.bersaglio != "avversario" and not bersagli:
+        ora = False  # niente bersagli legali: l'abilità non si può attivare
+    motivo = puo_attivare(p, UMANO, c, a) if g.nome == UMANO and z == Zona.CAMPO else None
+    return {"ora": ora, "bersagli": bersagli, "motivo": motivo,
+            "in_combattimento": not ora and _anima_in_combattimento(p, g, z, c, a)}
+
+
+def _anima_in_combattimento(p: Partita, g, z, c, a) -> bool:
+    """Jade Statue (2026-11-21, «jade statue non va ancora»): si anima solo in combattimento, ma nella principale 1
+    la si toccava come le creature per attaccare e il tavolo rispondeva «ora non può...». Qui si dice se, andando al
+    combattimento, l'abilità si potrebbe attivare e la carta attaccare: il tavolo offre «Anima e vai al combattimento»."""
+    if not (a.solo_in_combattimento and a.tipo == "anima" and g.nome == UMANO and z == Zona.CAMPO):
+        return False
+    if (p.fase != Fase.PRINCIPALE_1 or p.vincitore or p.pila or p.scelta or c.tappata
+            or p.giocatore_attivo.nome != UMANO or p.giocatore_con_priorita.nome != UMANO
+            or c.animata or c.entrata_nel_turno == p.turno):  # appena lanciata: animata non potrebbe attaccare
+        return False
+    p.fase = Fase.COMBATTIMENTO  # solo per chiedere alla validazione; la vista non cambia la partita
+    try:
+        return puo_attivare(p, UMANO, c, a) is None
+    finally:
+        p.fase = Fase.PRINCIPALE_1
+
+
+def _risposta_sensata(p: Partita, c) -> bool:
+    """Il riquadro della giocata avversaria propone le magie che distruggono permanenti solo se colpiscono qualcosa
+    legato a quella giocata: la carta che l'ha generata (Chaos Orb attivato, Hypnotic Specter che si innesca) o un
+    suo bersaglio. Disenchant su Sol Ring non è una risposta a Sedge Troll (resta lanciabile dalla mano)."""
+    tipo = tipo_bersaglio(c)
+    if tipo not in _SOLO_CONTRO_AVVERSARIA:
+        return True
+
+    def dell_avversaria(rif: str) -> bool:
+        trovato = p.trova_in_campo(rif.split(":", 1)[1]) if rif.startswith("carta:") else None
+        return trovato is not None and trovato[0].nome != UMANO
+
+    candidati = _bersagli_possibili(p)
+    cima = p.pila[-1] if p.pila else None
+    # Balance, Mind Twist, Armageddon...: stregonerie e istantanei senza bersaglio toccano tutto. In risposta ha senso
+    # usare l'istantaneo su un suo permanente invece di perderlo (2026-11-28, Marco: «quando fa Balance devo poter
+    # rispondere con un instant e non me lo fa fare»)
+    globale = (cima is not None and not cima.abilita and not cima.innesco and not cima.bersagli
+               and ("Sorcery" in cima.carta.tipo or "Instant" in cima.carta.tipo))
+    if cima is not None and cima.controllore != UMANO and not globale:
+        legati = {f"carta:{cima.carta.id}", *cima.bersagli}
+        candidati = [r for r in candidati if r in legati]
+    return any(dell_avversaria(r) and bersaglio_legale(p, tipo, r, c) for r in candidati)
+
+
 def _mana_della_carta(p: Partita, g, c, z) -> dict:
     """Per tappare a mano le terre (e gli artefatti di mana) prima di lanciare: quali colori può dare adesso."""
     if g.nome != UMANO or z != Zona.CAMPO:
@@ -193,21 +270,25 @@ def vista(p: Partita) -> dict:
                  "costituzione": c.costituzione_attuale if c.is_creatura else None,
                  "danni": c.danni, "bersaglio": tipo_bersaglio(c),
                  "incanta": _nome_incantata(p, c), "abilita": _abilita(c), "scudi": c.scudi_rigenerazione,
-                 "attivabili": [{"testo": a.testo, "bersaglio": a.bersaglio, "tipo": a.tipo, "sacrifica": a.sacrifica_tipo,
-                                 "ora": not (motivo := puo_attivare(p, UMANO, c, a)) if g.nome == UMANO and z == Zona.CAMPO else False,
-                                 "motivo": motivo if g.nome == UMANO and z == Zona.CAMPO else None}
+                 "attivabili": [{"testo": a.testo, "bersaglio": a.bersaglio, "tipo": a.tipo,
+                                 "sacrifica": a.sacrifica_tipo, **_ora_e_bersagli(p, g, z, c, a)}
                                 for a in analizza_abilita(c)],
+                 # solo i bersagli legali adesso: il tavolo evidenzia questi e non accetta altro
+                 "bersagli": _bersagli_legali(p, tipo_bersaglio(c), c)
+                 if g.nome == UMANO and z == Zona.MANO and tipo_bersaglio(c) else [],
                  "puo_attaccare": g.nome == UMANO and z == Zona.CAMPO and _puo_attaccare_ora(p, c),
                  **_mana_della_carta(p, g, c, z),
-                 "x": "X" in c.costo,
+                 "x": "X" in c.costo, "pedina": c.pedina,
+                 "copia_di": (getattr(c, "copia_da", None) or {}).get("nome"),  # Copy Artifact che copia questa carta
                  "appena_entrata": p.ha_debolezza_da_evocazione(c),
-                 "giocabile": g.nome == UMANO and z in (Zona.MANO, Zona.CAMPO) and _giocabile(p, c, z == Zona.MANO)}
+                 "giocabile": g.nome == UMANO and z in (Zona.MANO, Zona.CAMPO) and _giocabile(p, c, z == Zona.MANO),
+                 "risposta": g.nome == UMANO and z == Zona.MANO and _risposta_sensata(p, c)}
                 for c in g[z]]
 
     giocatori = []
     rivelate = any(c.nome == "Field of Dreams" for g in p.giocatori for c in g[Zona.CAMPO])
     for g in p.giocatori:
-        dati = {"nome": g.nome, "vita": g.vita, "grimorio": len(g[Zona.GRIMORIO]),
+        dati = {"nome": g.nome, "vita": g.vita, "veleno": g.veleno, "grimorio": len(g[Zona.GRIMORIO]),
                 "riserva": mana.formatta(g.riserva),
                 "campo": zona(g, Zona.CAMPO), "cimitero": zona(g, Zona.CIMITERO),
                 "mano": zona(g, Zona.MANO) if g.nome == UMANO else len(g[Zona.MANO]),
@@ -243,8 +324,22 @@ def _vista_scelta(p: Partita) -> dict | None:
     if s is None or s.giocatore != UMANO:
         return None
     if s.tipo in ("cerca", "scegli"):
+        # dal_cimitero: tutte le candidate sono nel tuo cimitero (Recall): il tavolo apre il pop-up del cimitero
+        cimitero = {c.id for c in p.giocatore(UMANO)[Zona.CIMITERO]}
         return {"tipo": "cerca", "testo": s.testo, "fonte": s.dati["fonte"],
+                "dal_cimitero": s.tipo == "scegli" and all(i in cimitero for i in s.dati["carte"]),
                 "carte": [{"id": i, "nome": n} for i, n in s.dati["carte"].items()]}
+    if s.tipo == "sylvan":
+        return {"tipo": "sylvan", "fase": s.dati["fase"], "testo": s.testo, "fonte": s.dati["fonte"],
+                "testo_carta": s.dati.get("testo_carta", ""), "vita": p.giocatore(UMANO).vita,
+                "da_scegliere": s.dati.get("da_scegliere", 0),
+                "carte": [{"id": i, "nome": n} for i, n in s.dati.get("carte", {}).items()]}
+    if s.tipo == "chain":
+        from app.engine.azioni import COSTO_COPIA_CHAIN, bersagli_copia_chain
+        return {"tipo": "chain", "testo": s.testo, "fonte": s.dati["fonte"], "costo": COSTO_COPIA_CHAIN,
+                "bersagli": bersagli_copia_chain(p, s.dati["carta"])}
+    if s.tipo == "salta_turno":
+        return {"tipo": "salta_turno", "testo": s.testo, "fonte": s.dati["fonte"]}
     if s.tipo == "danni":
         return {"tipo": "danni", "testo": s.testo, "danni": s.dati["danni"], "fonte": s.dati["nome_fonte"],
                 "candidate": [{"id": i, "nome": n} for i, n in s.dati["candidate"].items()]}
@@ -271,7 +366,7 @@ def _vista_combattimento(p: Partita) -> dict | None:
 
 @app.get("/api/salute")
 def salute() -> dict:
-    return {"ok": True, "partite": len(partite)}
+    return {"ok": True, "partite": len(partite), "rete": bool(os.environ.get("OSA_PASSWORD"))}
 
 
 def _carica_lista(nome: str) -> Lista:
@@ -284,16 +379,33 @@ def _carica_lista(nome: str) -> Lista:
         motivi = motivi or [f"servono almeno {mazzi.MINIMO_PER_GIOCARE} carte"]
         raise HTTPException(400, f"il mazzo «{nome}» non si può usare: " + "; ".join(motivi))
     sideboard = {n: q for n, q in analisi["sideboard"].items() if database.cerca(conn_carte, n)}
-    return Lista(analisi["mazzo"], sideboard)
+    return Lista(analisi["mazzo"], mazzi.sideboard_nei_limiti(analisi["mazzo"], sideboard))
+
+
+# «Annulla mossa»: per ogni incontro, com'era prima di ciascuno degli ultimi comandi dell'umano che hanno cambiato la
+# partita (testo del comando, incontro in pickle). Solo in memoria: dopo un riavvio non si annulla più. Il caso della
+# partita (partita.rng) è dentro lo stato, quindi rigiocando la stessa mossa esce lo stesso risultato.
+MAX_ANNULLABILI = 20
+annullabili: dict[str, list[tuple[str, bytes]]] = {}
+
+
+def _torneo_vinto(inc: Incontro) -> bool:
+    """L'umano ha appena vinto la finale del torneo di questo incontro (animazione da campione nel tavolo)."""
+    t = tornei.get(inc.torneo) if inc.torneo else None
+    return bool(t and t.campione and t.campione.umano and t.turni[-1][0].id_incontro == inc.id)
 
 
 def vista_incontro(inc: Incontro) -> dict:
-    return {**vista(inc.partita), "id": inc.id, "incontro": {
+    pila_annulla = annullabili.get(inc.id, [])
+    return {**vista(inc.partita), "id": inc.id, "revisione": revisioni.get(inc.id, 0), "incontro": {
+        "annullabili": len(pila_annulla), "da_annullare": pila_annulla[-1][0] if pila_annulla else None,
         "numero": inc.numero, "vittorie": inc.vittorie, "esiti": inc.esiti, "lancio_moneta": inc.lancio_moneta,
         "vincitore": inc.vincitore, "prossima_possibile": bool(inc.partita.vincitore and not inc.vincitore),
-        "annullabili": len(storia.get(inc.id, [])),
         "mazzo_avversaria": inc.avversaria,
+        "allenamento": inc.allenamento,
         "torneo": inc.torneo or None,
+        "torneo_vinto": _torneo_vinto(inc),
+        "nome_torneo": tornei[inc.torneo].nome if inc.torneo in tornei else None,
         "liste": ({"mazzo": inc.liste[UMANO].mazzo, "sideboard": inc.liste[UMANO].sideboard}
                   if inc.partita.vincitore and not inc.vincitore else None)}}
 
@@ -305,13 +417,14 @@ def crea_partita(richiesta: RichiestaPartita | None = None) -> dict:
     regole = carica_regole()
     mazzo_ai = richiesta.mazzo_avversaria
     if mazzo_ai == AUTOMATICO:
-        mazzo_ai = mazzi.scegli_mazzo_avversaria(conn_carte, random.Random()) or MAZZO_AI_PREDEFINITO
+        mazzo_ai = mazzi.scegli_mazzo_avversaria(conn_carte, random.Random(), richiesta.mazzo) or MAZZO_AI_PREDEFINITO
     inc = Incontro(
         [UMANO, AI],
         {UMANO: _carica_lista(richiesta.mazzo), AI: _carica_lista(mazzo_ai)},
         costruttore,
         opzioni={"mana_burn": regole.mana_burn, "mulligan": regole.mulligan == "london"},
         scelte_manuali={UMANO}, avversaria=mazzo_ai, mazzo_umano=richiesta.mazzo)
+    inc.allenamento = richiesta.allenamento
     partite[inc.id] = inc
     inc.partita.registro.aggiungi(Evento(1, "inizio", AI, "mazzo", f"L'avversaria gioca «{mazzo_ai}»"))
     avanza(inc.partita, UMANO, AI)
@@ -319,18 +432,35 @@ def crea_partita(richiesta: RichiestaPartita | None = None) -> dict:
     return vista_incontro(inc)
 
 
+# Sincronia tra dispositivi (PC e iPad aperti sullo stesso server): ogni salvataggio fa un «giro» in più e ricorda
+# cosa è cambiato per ultimo; il tavolo e la pagina del torneo chiedono /api/sincronia ogni secondo e mezzo e, se
+# qualcosa è cambiato altrove, si ridisegnano (o passano all'incontro che si sta giocando sull'altro dispositivo).
+sincronia = {"giro": 0, "tipo": None, "id": None}
+revisioni: dict[str, int] = {}  # id di incontro o torneo -> numero di modifiche da quando il server è partito
+
+
+def _cambiato(tipo: str, id_: str) -> None:
+    sincronia["giro"] += 1
+    sincronia["tipo"], sincronia["id"] = tipo, id_
+    revisioni[id_] = revisioni.get(id_, 0) + 1
+
+
 def _salva(inc: Incontro) -> None:
     """Salva l'incontro, o il torneo che lo contiene."""
     if inc.torneo and inc.torneo in tornei:
         _salva_torneo(tornei[inc.torneo])
+        _cambiato("incontro", inc.id)
         return
+    _cambiato("incontro", inc.id)
     punteggio = "-".join(str(inc.vittorie[g]) for g in inc.giocatori)
     stato = f"vince {inc.vincitore}" if inc.vincitore else f"partita {inc.numero}"
     archivio.salva("incontro", inc.id, inc, f"Contro «{inc.avversaria}», {punteggio}, {stato}")
 
 
 def _salva_torneo(t: Torneo) -> None:
-    archivio.salva("torneo", t.id, t, f"Top 8 di {t.nome}: {t.fase}")
+    nome = t.nome if t.nome.startswith("Top 8") else f"Top 8 di {t.nome}"  # i tornei salvati prima: nomi TCDecks
+    _cambiato("torneo", t.id)
+    archivio.salva("torneo", t.id, t, f"{nome}: {t.fase}")
 
 
 def _incontro(id_partita: str) -> Incontro:
@@ -348,7 +478,7 @@ def leggi_partita(id_partita: str) -> dict:
 # [(partita prima della mossa, comando)]. Solo in memoria; le analisi fatte vanno in data/dojo.json.
 DECISIONI = ("gioca", "attiva", "attacca", "blocca", "nessun blocco", "non blocco", "non attacco", "passa", "fine turno")
 MAX_DECISIONI = 150
-diario: dict[tuple[str, int], list[tuple[bytes, str]]] = {}
+decisioni_dojo: dict[tuple[str, int], list[tuple[bytes, str]]] = {}
 analisi_fatte: dict[tuple[str, int], dict] = {}
 STUDIO_AUTOMATICO = True  # a fine partita il Maestro studia da solo (spento nei test)
 carte_registrate: set[tuple[str, int]] = set()
@@ -356,7 +486,7 @@ carte_registrate: set[tuple[str, int]] = set()
 
 def _registra_decisione(inc: Incontro, prima_partita: bytes, testo: str, numero: int) -> None:
     if testo.strip().lower().startswith(DECISIONI):
-        voci = diario.setdefault((inc.id, numero), [])
+        voci = decisioni_dojo.setdefault((inc.id, numero), [])
         if len(voci) < MAX_DECISIONI:
             voci.append((prima_partita, testo.strip()))
 
@@ -374,30 +504,157 @@ def _carte_giocate_da_marco(inc: Incontro, numero: int) -> None:
                                     if not c.is_terra and c.proprietario in ("", UMANO)))
     except OSError:
         pass
+# Diario del Maestro (app/maestro.py): per ogni incontro le decisioni importanti dell'umano, con la posizione di
+# prima, rivedute subito in processi a parte (`maestro.avvia`) e raccolte a fine partita. Solo in memoria, come «Annulla mossa»: chiudendo il gioco si perde.
+diario: dict[str, list[dict]] = {}
+
+
+def _chiudi_fermata(inc: Incontro, testo: str, forza: bool) -> dict | None:
+    """Dopo un «✋ Aspetta!» dell'allenatore: ricorda nella pagella se l'umano ha seguito il consiglio."""
+    fermata, inc.fermata = inc.fermata, None
+    if not fermata:
+        return None
+    if forza and fermata["comandi"] and testo.strip() == fermata["comandi"][0]:
+        esito = "seguito"
+    elif forza and testo.strip() == fermata["testo"]:
+        esito = "ignorato"
+    else:
+        esito = "ripensato"  # «Ci ripenso» e poi un'altra mossa
+    nota = {k: v for k, v in fermata.items() if k != "maestro"}
+    inc.note_allenatore.append({**nota, "esito": esito})
+    return {**fermata, "esito": esito}
+
+
+@app.post("/api/partite/{id_partita}/pagamento")
+def pagamento(id_partita: str, richiesta: RichiestaComando) -> dict:
+    """Riquadro «Paga il mana»: costo, fonti e scelta automatica per il comando, prima di mandarlo."""
+    inc = _incontro(id_partita)
+    return {"proposta": proposta_pagamento(inc.partita, UMANO, richiesta.testo)}
 
 
 @app.post("/api/partite/{id_partita}/comando")
 def comando(id_partita: str, richiesta: RichiestaComando) -> dict:
     inc = _incontro(id_partita)
-    prima = pickle.dumps(inc)
+    p = inc.partita
+    nota = None
+    importante = not p.vincitore and allenatore.da_controllare(richiesta.testo)
+    giudicata, giudizio = False, None  # per il Maestro: mossa già giudicata dall'allenatore, e come
+    if inc.allenamento and not richiesta.forza and importante:
+        verdetto = allenatore.esamina(p, UMANO, AI, richiesta.testo, inc.viste[AI])
+        if verdetto and verdetto.ferma:  # la mossa NON si esegue: prima l'umano sceglie nel pop-up
+            inc.fermata = {"tipo": "fermata", "testo": richiesta.testo.strip(), "partita": inc.numero,
+                           "turno": p.turno, "differenza": verdetto.differenza,
+                           **verdetto.vista(), "maestro": maestro.giudizio(verdetto, p, UMANO)}
+            return {"messaggio": "", "allenatore": verdetto.vista(), "partita": vista_incontro(inc)}
+        giudicata, giudizio = True, maestro.giudizio(verdetto, p, UMANO)
+        if verdetto and not verdetto.vuoto:
+            nota = verdetto.vista()
+            if verdetto.lode:
+                inc.note_allenatore.append({"tipo": "lode", "partita": inc.numero, "turno": p.turno,
+                                            "testo": richiesta.testo.strip(), "lode": verdetto.lode})
+    if inc.fermata:
+        chiusa = _chiudi_fermata(inc, richiesta.testo, richiesta.forza)
+        if chiusa and chiusa["esito"] != "ripensato":  # consiglio ignorato = errore; seguito = mossa giusta
+            giudicata, giudizio = True, chiusa.get("maestro") if chiusa["esito"] == "ignorato" else None
+    # le mosse forzate senza fermata sono i comandi successivi di «Fai come dico io»: già giuste
+    da_rivedere = importante and not giudicata and not richiesta.forza
+    voce = maestro.voce_da_rivedere(inc.numero, richiesta.testo, p, inc.viste[AI]) if da_rivedere else None
+    if importante and giudicata:
+        voce = maestro.voce_gia_rivista(inc.numero, richiesta.testo, p, giudizio)
     numero = inc.numero
-    prima_partita = pickle.dumps(inc.partita) if inc.partita and not inc.partita.vincitore else None
+    prima_partita = pickle.dumps(p) if p and not p.vincitore else None  # per il Dojo del Maestro Miyagi
+    prima, eventi_prima = pickle.dumps(inc), len(inc.partita.registro.eventi)
     messaggio = esegui_comando(inc.partita, UMANO, AI, richiesta.testo, giudice)
+    if len(inc.partita.registro.eventi) != eventi_prima:  # la mossa ha cambiato la partita (ogni modifica ha il suo evento)
+        pila_annulla = annullabili.setdefault(inc.id, [])
+        pila_annulla.append((richiesta.testo.strip(), prima))
+        del pila_annulla[:-MAX_ANNULLABILI]
+        if voce:
+            diario.setdefault(inc.id, []).append(voce)
+            maestro.avvia(voce, UMANO, AI)  # il Maestro la rivede subito, in un processo a parte
+        if prima_partita:
+            _registra_decisione(inc, prima_partita, richiesta.testo, numero)
     inc.registra_esito()
     _carte_giocate_da_marco(inc, numero)
-    if prima_partita and pickle.dumps(inc) != prima:
-        _registra_decisione(inc, prima_partita, richiesta.testo, numero)
-    if pickle.dumps(inc) != prima:  # le mosse non valide o le domande («mano», «giudice») non si annullano
-        storia.setdefault(inc.id, []).append(prima)
-        del storia[inc.id][:-MOSSE_ANNULLABILI]
     if inc.partita and inc.partita.vincitore and STUDIO_AUTOMATICO:
         _studia_da_sola(inc, numero)
-    if inc.vincitore:
-        storia.pop(inc.id, None)  # incontro finito (e magari torneo avanzato): non si torna indietro
-        if inc.torneo in tornei:
-            tornei[inc.torneo].registra_incontro(inc)
+    if inc.vincitore and inc.torneo in tornei:
+        tornei[inc.torneo].registra_incontro(inc)
+        annullabili.pop(inc.id, None)  # il risultato è già nel tabellone del torneo
     _salva(inc)
-    return {"messaggio": messaggio, "partita": vista_incontro(inc)}
+    return {"messaggio": messaggio, "partita": vista_incontro(inc), "allenatore": nota}
+
+
+@app.post("/api/partite/{id_partita}/allenatore")
+def accendi_allenatore(id_partita: str, richiesta: RichiestaAllenatore) -> dict:
+    """Accende o spegne la modalità allenamento per questo incontro."""
+    inc = _incontro(id_partita)
+    inc.allenamento = richiesta.attivo
+    inc.fermata = None
+    _salva(inc)
+    return vista_incontro(inc)
+
+
+@app.get("/api/partite/{id_partita}/allenatore/consiglio")
+def consiglio_allenatore(id_partita: str) -> dict:
+    """«Cosa farebbe un pro?» adesso (senza conoscere le carte nascoste dell'avversaria)."""
+    inc = _incontro(id_partita)
+    return allenatore.consiglio_ora(inc.partita, UMANO, AI, inc.viste[AI])
+
+
+@app.get("/api/partite/{id_partita}/allenatore/pagella")
+def pagella_allenatore(id_partita: str) -> dict:
+    """Come hai giocato: la partita in corso (o appena finita) e tutto l'incontro."""
+    inc = _incontro(id_partita)
+    return {"partita": allenatore.pagella(inc.note_allenatore, inc.numero), "numero": inc.numero,
+            "incontro": allenatore.pagella(inc.note_allenatore)}
+
+
+@app.post("/api/partite/{id_partita}/maestro")
+def maestro_rivede(id_partita: str, numero: int | None = None) -> dict:
+    """Il Maestro del Dojo rivede le tue mosse della partita `numero` (di solito l'ultima finita) per circa due
+    secondi e dice cosa ha trovato finora: il tavolo richiama finché `finito` è vero."""
+    inc = _incontro(id_partita)
+    if numero is None:
+        numero = inc.numero if inc.partita.vincitore or inc.numero == 1 else inc.numero - 1
+    voci = [v for v in diario.get(inc.id, []) if v["partita"] == numero]
+    maestro.rivedi(voci, UMANO, AI)
+    vincitore = inc.esiti[numero - 1] if len(inc.esiti) >= numero else None
+    return maestro.recensione(voci, numero, vincitore, UMANO)
+
+
+@app.get("/api/partite/{id_partita}/allenatore/mazzo")
+def guida_del_mazzo(id_partita: str) -> dict:
+    """Come si gioca il tuo mazzo: piano di gioco, mulligan e carte chiave."""
+    inc = _incontro(id_partita)
+    mazzo = inc.liste[UMANO].mazzo
+    info = {n: c for n in mazzo if (c := database.cerca(conn_carte, n))}
+    return sapere_da_pro.guida_mazzo(mazzo, info)
+
+
+@app.post("/api/partite/{id_partita}/annulla")
+def annulla_mossa(id_partita: str) -> dict:
+    """Riporta l'incontro a com'era prima dell'ultimo comando dell'umano (comprese le risposte dell'avversaria)."""
+    inc = _incontro(id_partita)
+    pila_annulla = annullabili.get(inc.id)
+    if not pila_annulla:
+        raise HTTPException(400, "Non c'è nessuna mossa da annullare.")
+    testo, dati = pila_annulla.pop()
+    copia = pickle.loads(dati)
+    inc.__dict__.clear()  # sul posto: lo stesso oggetto può stare anche dentro un torneo
+    inc.__dict__.update(copia.__dict__)
+    p = inc.partita
+    if inc.id in diario:  # le mosse annullate escono anche dal diario del Maestro
+        tenute = [v for v in diario[inc.id] if v["partita"] != inc.numero or v["eventi"] < len(p.registro.eventi)]
+        for v in diario[inc.id]:
+            if v not in tenute:
+                maestro.dimentica(v)
+        diario[inc.id] = tenute
+    if (voci := decisioni_dojo.get((inc.id, inc.numero))) and voci[-1][1] == testo:
+        voci.pop()  # anche il Dojo del Maestro Miyagi la dimentica
+    p.registro.aggiungi(Evento(p.turno, p.fase.value, UMANO, "annulla", f"{UMANO} annulla la mossa «{testo}»"))
+    _salva(inc)
+    return {"messaggio": f"Mossa annullata: «{testo}».", "partita": vista_incontro(inc)}
 
 
 @app.get("/api/partite/{id_partita}/maestro")
@@ -427,7 +684,7 @@ def _analizza(inc: Incontro, numero: int) -> dict:
     from app import dojo
     from app.ai import maestro
     chiave = (inc.id, numero)
-    voci = [(pickle.loads(p), testo) for p, testo in diario.get(chiave, [])]
+    voci = [(pickle.loads(p), testo) for p, testo in decisioni_dojo.get(chiave, [])]
     if not voci:
         return {"decisioni": 0, "errori": [], "messaggio": "Non ho decisioni da analizzare per questa partita."}
     p = inc.partita if inc.numero == numero else voci[-1][0]
@@ -440,7 +697,7 @@ def _analizza(inc: Incontro, numero: int) -> dict:
             "mazzo": getattr(inc, "mazzo_umano", ""), "avversaria": inc.avversaria}
     if finita:
         dojo.salva_analisi(risultato, info)
-        diario.pop(chiave, None)
+        decisioni_dojo.pop(chiave, None)
         analisi_fatte[chiave] = risultato
     return risultato
 
@@ -454,7 +711,7 @@ def _studia_da_sola(inc: Incontro, numero: int) -> None:
     import sys
     import threading
     chiave = (inc.id, numero)
-    if sys.platform == "emscripten" or chiave in analisi_fatte or chiave in analisi_in_corso or not diario.get(chiave):
+    if sys.platform == "emscripten" or chiave in analisi_fatte or chiave in analisi_in_corso or not decisioni_dojo.get(chiave):
         return
 
     def lavora():
@@ -477,7 +734,7 @@ def stato_dojo() -> dict:
 
 
 @app.get("/api/partite/{id_partita}/allenatore")
-def allenatore(id_partita: str) -> dict:
+def allenatore_del_maestro(id_partita: str) -> dict:
     """L'allenatore: prova le mosse possibili due turni avanti e dice per ognuna come va a finire, cosa risponde di
     solito l'avversaria e la lezione studiata (app/ai/maestro.py). Non cambia la partita."""
     from app.ai import maestro
@@ -485,29 +742,10 @@ def allenatore(id_partita: str) -> dict:
     return maestro.allenatore(inc.partita, UMANO, dict(inc.viste.get(AI, {})))
 
 
-# «Annulla»: lo stato dell'incontro prima di ognuna delle ultime mosse dell'umano (in memoria, non nei salvataggi)
-MOSSE_ANNULLABILI = 15
-storia: dict[str, list[bytes]] = {}
-
-
-@app.post("/api/partite/{id_partita}/annulla")
-def annulla_mossa(id_partita: str) -> dict:
-    """Riporta l'incontro a prima dell'ultima mossa dell'umano (con tutto quello che è successo dopo, comprese le
-    risposte dell'avversaria). Solo dentro la partita in corso."""
-    inc = _incontro(id_partita)
-    if not storia.get(inc.id):
-        raise HTTPException(400, "non c'è niente da annullare")
-    precedente = pickle.loads(storia[inc.id].pop())
-    partite[inc.id] = precedente
-    if precedente.torneo in tornei:
-        tornei[precedente.torneo].incontri[inc.id] = precedente
-    _salva(precedente)
-    return {"messaggio": "Mossa annullata: sei tornato a prima della tua ultima mossa.", "partita": vista_incontro(precedente)}
-
-
 @app.post("/api/partite/{id_partita}/sideboard")
 def cambia_sideboard(id_partita: str, cambi: CambiSideboard) -> dict:
     inc = _incontro(id_partita)
+    annullabili.pop(inc.id, None)  # tra una partita e l'altra non si torna indietro
     try:
         inc.cambia_sideboard(UMANO, cambi.entra, cambi.esce)
     except ValueError as e:
@@ -522,7 +760,7 @@ def consiglio_sideboard(id_partita: str) -> dict:
     inc = _incontro(id_partita)
     lista = inc.liste[UMANO]
     viste = inc.viste[AI]
-    nomi = set(lista.mazzo) | set(lista.sideboard) | set(viste) | set(inc.liste[AI].mazzo)
+    nomi = set(lista.mazzo) | set(lista.sideboard) | set(viste) | set(inc.liste[AI].mazzo) | set(inc.viste[UMANO])
     info = {n: c for n in nomi if (c := database.cerca(conn_carte, n))}
     magie_viste = sum(n for nome, n in viste.items() if nome in info and not info[nome].is_terra)
     if magie_viste >= MAGIE_VISTE_PER_CONSIGLIO:
@@ -538,7 +776,12 @@ def consiglio_sideboard(id_partita: str) -> dict:
     info_avv = {n: c for n in inc.liste[AI].mazzo if (c := info.get(n) or database.cerca(conn_carte, n))}
     promemoria = consigli.promemoria(getattr(inc, "mazzo_umano", ""), lista.sideboard, inc.avversaria,
                                      inc.liste[AI].mazzo, info_avv, storico)
-    return {**consigli.consiglia(lista.sideboard, lista.mazzo, viste, info), "base": base, "promemoria": promemoria}
+    vincitore = inc.partita.vincitore
+    # la prossima la inizia chi ha perso; dopo un pareggio chi aveva iniziato
+    prossimo = inc.primo if not vincitore or vincitore == PAREGGIO else (AI if vincitore == UMANO else UMANO)
+    return {**consigli.consiglia(lista.sideboard, lista.mazzo, viste, info, inizi=prossimo == UMANO,
+                                 mie_viste=inc.viste[UMANO]),
+            "base": base, "promemoria": promemoria}
 
 
 MAGIE_VISTE_PER_CONSIGLIO = 6
@@ -558,6 +801,7 @@ def _sideboard_avversaria(inc: Incontro) -> None:
 @app.post("/api/partite/{id_partita}/prossima")
 def prossima_partita(id_partita: str) -> dict:
     inc = _incontro(id_partita)
+    annullabili.pop(inc.id, None)  # nuova partita: le mosse di quella finita non si annullano più
     try:
         if inc.partita.vincitore and not inc.vincitore:
             _sideboard_avversaria(inc)
@@ -565,14 +809,61 @@ def prossima_partita(id_partita: str) -> dict:
     except ValueError as e:
         raise HTTPException(400, str(e))
     avanza(inc.partita, UMANO, AI)
-    storia.pop(inc.id, None)  # nuova partita dell'incontro: si annulla solo dentro la partita
     _salva(inc)
     return vista_incontro(inc)
+
+
+@app.get("/api/memoria")
+def memoria_partite() -> dict:
+    """Cosa ha imparato il gioco dalle partite giocate (app/memoria.py): per tipo di mazzo, le carte che vincono."""
+    from app import memoria
+    return memoria.riepilogo()
+
+
+@app.get("/api/memoria/errori")
+def memoria_errori() -> dict:
+    """Per il Dojo: i tuoi errori ricorrenti (con il kata) e le lezioni che l'avversaria ha imparato dai suoi."""
+    from app import memoria
+    return memoria.riepilogo_errori()
 
 
 @app.get("/api/carte")
 def cerca_carte(q: str = "", limite: int = 30, colore: str = "", tipo: str = "") -> list[dict]:
     return database.cerca_per_testo(conn_carte, q, min(limite, 100), colore, tipo)
+
+
+@app.get("/api/carte/stato")
+def stato_carte() -> dict:
+    """Quante carte ha il database: con le sole carte di prova quasi ogni lista vera ha carte sconosciute."""
+    n = conn_carte.execute("SELECT COUNT(*) FROM carte").fetchone()[0]
+    return {"carte": n, "solo_prova": n < CARTE_MINIME_IMPORTATE}
+
+
+@app.get("/api/sincro-mazzi")
+def stato_sincro_mazzi() -> dict:
+    """Il pulsante «Sincronizza mazzi adesso» c'è solo nel gioco installato (PC di casa)."""
+    stato = sincro_mazzi.leggi_stato()
+    return {"disponibile": aggiornamento.installazione() is not None, "esportato": stato.get("esportato"),
+            "importato": stato.get("importato")}
+
+
+@app.post("/api/sincro-mazzi")
+def sincronizza_mazzi() -> dict:
+    """Scarica subito i mazzi pubblicati dal negozio (`app/sincro_mazzi.py`), come all'avvio."""
+    import urllib.error
+    token = aggiornamento.codice_di_accesso()
+    if token is None:
+        raise HTTPException(400, "manca il codice di accesso di GitHub: chiudi il gioco e riaprilo, te lo chiede "
+                                 "all'avvio")
+    try:
+        r = sincro_mazzi.sincronizza(conn_carte, token)
+    except urllib.error.HTTPError as e:
+        raise HTTPException(502, "GitHub non accetta il codice di accesso (forse è scaduto): chiudi il gioco e "
+                                 "riaprilo per inserirne uno nuovo" if e.code in (401, 403)
+                            else f"GitHub non risponde bene ({e.code})")
+    except (OSError, ValueError, KeyError) as e:
+        raise HTTPException(502, f"non riesco a scaricare i mazzi ({e})")
+    return {**r, "messaggio": sincro_mazzi.riepilogo(r)}
 
 
 @app.get("/api/mazzi")
@@ -631,6 +922,9 @@ def leggi_mazzo(nome: str) -> dict:
 def salva_mazzo(nome: str, corpo: TestoMazzo) -> dict:
     if not nome.strip():
         raise HTTPException(400, "il mazzo deve avere un nome")
+    if len(nome.strip()) > LUNGHEZZA_MASSIMA_NOME or "\t" in nome or "\n" in nome:
+        raise HTTPException(400, "nome del mazzo troppo lungo: forse hai incollato la lista nel campo «Nome»? "
+                                 "La lista va nella scheda «Testo / incolla lista».")
     mazzo, sideboard, errori = mazzi.analizza_testo(corpo.testo)
     if errori:
         raise HTTPException(400, "righe non capite: " + "; ".join(errori))
@@ -676,32 +970,10 @@ def importa_mazzo_tcdecks(corpo: IndirizzoMazzo) -> dict:
 
 
 class RichiestaTorneo(BaseModel):
-    torneo: str = ""  # nome (o parte del nome) del torneo su TCDecks; vuoto = il più recente
     mazzo: str = MAZZO_UMANO_PREDEFINITO  # il tuo mazzo
-    posto: int = 8  # il piazzamento del torneo vero che prendi tu
 
 
-TERRE_PER_COLORE = {"W": "Plains", "U": "Island", "B": "Swamp", "R": "Mountain", "G": "Forest"}
-
-
-def _lista_giocabile(mazzo: dict[str, int], sideboard: dict[str, int]) -> tuple[Lista, int]:
-    """Carte sconosciute al database sostituite da terre base del colore più presente nel mazzo."""
-    colori: dict[str, int] = {}
-    noti: dict[str, int] = {}
-    sostituite = 0
-    for nome, q in mazzo.items():
-        carta = database.cerca(conn_carte, nome)
-        if carta is None:
-            sostituite += q
-            continue
-        noti[carta.nome] = noti.get(carta.nome, 0) + q
-        for c in carta.colori:
-            colori[c] = colori.get(c, 0) + q
-    if sostituite:
-        terra = TERRE_PER_COLORE[max(colori, key=colori.get)] if colori else "Plains"
-        noti[terra] = noti.get(terra, 0) + sostituite
-    side = {n: q for n, q in sideboard.items() if database.cerca(conn_carte, n)}
-    return Lista(noti, side), sostituite
+NOME_TORNEO = "Top 8 dei tuoi mazzi"
 
 
 @app.get("/api/tornei-tcdecks")
@@ -715,32 +987,26 @@ def tornei_tcdecks() -> dict:
 
 @app.post("/api/tornei")
 def crea_torneo(richiesta: RichiestaTorneo) -> dict:
-    """Top 8 di un torneo vero da TCDecks con il tuo mazzo al posto di uno dei piazzati (serve internet la
-    prima volta; poi bastano i mazzi salvati)."""
-    if not 1 <= richiesta.posto <= 8:
-        raise HTTPException(400, "il posto va da 1 a 8")
+    """Top 8 con i mazzi che hai caricato: il tuo più 7 scelti a caso tra gli altri (diversi finché bastano, poi
+    qualcuno due volte), posti nel tabellone sorteggiati. Niente TCDecks né internet."""
     tuo = _carica_lista(richiesta.mazzo)
-    if richiesta.torneo.startswith("tc:"):  # uno degli ultimi tornei già pronti (/api/tornei-tcdecks)
-        top = tcdecks.top_otto_dall_elenco(conn_carte, richiesta.torneo[3:])
-    else:
-        top = tcdecks.carica_torneo(conn_carte, richiesta.torneo)
-    per_posto = {voce.posizione: (voce, mazzo, side) for voce, mazzo, side in top.mazzi}
-    mancanti = [p for p in range(1, 9) if p != richiesta.posto and p not in per_posto]
-    if mancanti:
-        raise HTTPException(502, f"top 8 di «{top.torneo}» incompleta (mancano i posti {mancanti}). " + "; ".join(top.errori))
-    partecipanti, avvisi = [], list(top.errori)
-    for posto in range(1, 9):
-        if posto == richiesta.posto:
-            partecipanti.append(Partecipante(posto, richiesta.mazzo, "", tuo, umano=True))
-            continue
-        voce, mazzo, side = per_posto[posto]
-        lista, sostituite = _lista_giocabile(mazzo, side)
-        if sostituite:
-            avvisi.append(f"{voce.nome}: {sostituite} carte sconosciute sostituite da terre base")
-        partecipanti.append(Partecipante(posto, voce.nome, voce.giocatore, lista))
+    rng = random.Random()
+    altri = mazzi.tuoi_mazzi_giocabili(conn_carte, richiesta.mazzo)
+    if not altri:
+        raise HTTPException(400, "per la top 8 servono altri mazzi oltre al tuo: caricane almeno uno nella pagina Mazzi")
+    rng.shuffle(altri)
+    scelti = altri[:7] + [rng.choice(altri) for _ in range(7 - len(altri[:7]))]
+    avvisi = []
+    if len(altri) < 7:
+        avvisi.append(f"hai solo {len(altri)} {'altro mazzo' if len(altri) == 1 else 'altri mazzi'}: "
+                      "qualcuno compare più di una volta")
+    posti = list(range(1, 9))
+    rng.shuffle(posti)
+    partecipanti = [Partecipante(posti[0], richiesta.mazzo, "", tuo, umano=True)]
+    partecipanti += [Partecipante(posto, nome, "", _carica_lista(nome)) for posto, nome in zip(posti[1:], scelti)]
     regole = carica_regole()
     nomi = {n for p in partecipanti for n in list(p.lista.mazzo) + list(p.lista.sideboard)}
-    t = Torneo(top.torneo, partecipanti, costruttore,
+    t = Torneo(NOME_TORNEO, partecipanti, costruttore,
                opzioni={"mana_burn": regole.mana_burn, "mulligan": regole.mulligan == "london"},
                info_carte={n: c for n in nomi if (c := database.cerca(conn_carte, n))})
     tornei[t.id] = t
@@ -780,6 +1046,13 @@ def gioca_incontro_torneo(id_torneo: str) -> dict:
     return vista_incontro(inc)
 
 
+@app.get("/api/sincronia")
+def leggi_sincronia(id: str = "") -> dict:
+    """Per tenere allineati i dispositivi: il giro attuale, l'ultima cosa cambiata e la revisione di `id`."""
+    return {**sincronia, "revisione": revisioni.get(id, 0) if id else None,
+            "esiste": (id in partite or id in tornei) if id else None}
+
+
 @app.get("/api/salvataggi")
 def elenco_salvataggi() -> list[dict]:
     """Incontri e tornei salvati, dal più recente; gli incontri di un torneo stanno nel torneo."""
@@ -798,6 +1071,7 @@ def elimina_salvataggio(id_salvataggio: str) -> dict:
         partite.pop(id_salvataggio, None)
     if not archivio.elimina(id_salvataggio):
         raise HTTPException(404, "salvataggio non trovato")
+    _cambiato("eliminato", id_salvataggio)
     return {"ok": True}
 
 

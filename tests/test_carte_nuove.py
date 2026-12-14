@@ -28,9 +28,12 @@ def test_underworld_dreams_fa_un_danno_per_carta_pescata_dall_avversario():
     p = p_base()
     metti(p, "AI", Carta(**{k: getattr(SOGNI, k) for k in ("nome", "tipo", "costo", "forza", "costituzione", "testo")}))
     azioni.pesca(p, "B", 3)
+    assert len(p.pila) == 3  # un innesco per carta, in pila (si può rispondere)
+    while p.pila:
+        azioni.passa_priorita(p, p.giocatore_con_priorita.nome)
     assert p.giocatore("B").vita == 17
     azioni.pesca(p, "AI", 2)
-    assert p.giocatore("AI").vita == 20  # le proprie pescate non fanno danni
+    assert not p.pila and p.giocatore("AI").vita == 20  # le proprie pescate non fanno danni
 
 
 def test_shatterstorm_distrugge_tutti_gli_artefatti_senza_rigenerazione():
@@ -70,7 +73,8 @@ def test_ai_ancestral_sull_avversario_con_i_sogni():
 
 
 def test_ai_shatterstorm_solo_quando_prende_piu_artefatti_a_lui():
-    from app.ai.politiche import shatterstorm
+    from app.ai.politiche import POLITICHE
+    shatterstorm = POLITICHE["Shatterstorm"]
     p = p_base()
     tempesta = Carta("Shatterstorm", "Sorcery", "{2}{R}{R}")
     metti(p, "B", Carta("Mox Emerald", "Artifact", "{0}", None, None, "{T}: Add {G}."))

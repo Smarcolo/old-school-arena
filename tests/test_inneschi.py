@@ -94,7 +94,7 @@ def test_ball_lightning_sacrificata_a_fine_turno(p):
     p.giocatore("A")[Zona.CAMPO].append(carta(BALL))
     fino_a(p, Fase.FINALE, 1)
     assert p.pila and p.pila[-1].descrizione == "innesco di Ball Lightning"
-    fino_a(p, Fase.STAP, 2)
+    fino_a(p, Fase.MANTENIMENTO, 2)  # nello stap ci si ferma più: nessuno ha la priorità
     assert azioni.trova_in_zona(p, "A", Zona.CIMITERO, "ball lightning")
 
 

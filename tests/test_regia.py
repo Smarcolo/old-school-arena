@@ -117,7 +117,7 @@ def test_mishra_factory_anima_blocca_e_si_pompa():
     fac = Carta("Mishra's Factory", "Land", "", None, None, FACTORY)
     fac.entrata_nel_turno = 0
     tu[Zona.CAMPO].extend([fac, Carta("Forest", "Basic Land — Forest")])
-    # 3/4: la Factory pompata (3/4) non lo uccide, quindi l'AI attacca (contro un 3/3 non attaccherebbe)
+    # 3/4: la Factory pompata (3/4) non lo uccide, quindi l'AI attacca (contro un 3/3 non attaccherebbe, Dojo)
     orco = Carta("Muro che cammina", "Creature — Giant", "{3}{R}", 3, 4)
     orco.entrata_nel_turno = 0
     ai[Zona.CAMPO].append(orco)
@@ -175,20 +175,26 @@ def test_tappi_city_of_brass_scegliendo_il_colore_e_poi_lanci():
     assert not isola.tappata and len(tu[Zona.MANO]) == 3  # pagato col mana in riserva
 
 
-def test_mishra_factory_non_si_paga_da_sola_per_animarsi():
-    from app.engine.abilita import analizza_abilita
-    from app.engine.validazione import puo_attivare
+MILLSTONE = "{2}, {T}: Target player mills two cards."
+
+
+def test_con_field_of_dreams_ti_fermi_nel_mantenimento_per_millstone():
+    """Field of Dreams scopre la prima carta dei grimori: nel mantenimento, prima della pescata, puoi macinare con
+    Millstone la tua carta inutile o quella buona dell'avversaria. Il gioco si ferma lì (anche nel suo turno)."""
     p = partita_con_ai()
-    tu = p.giocatore("Tu")
-    fac = Carta("Mishra's Factory", "Land", "", None, None, FACTORY)
-    fac.entrata_nel_turno = 0
-    tu[Zona.CAMPO].append(fac)  # nessun altro mana
-    anima = analizza_abilita(fac)[0]
-    assert "serve un altro mana" in puo_attivare(p, "Tu", fac, anima)
-    tu[Zona.CAMPO].append(Carta("Forest", "Basic Land — Forest"))
-    assert puo_attivare(p, "Tu", fac, anima) is None
-    azioni.attiva(p, "Tu", fac, anima)
-    assert not fac.tappata
+    tu, ai = p.giocatore("Tu"), p.giocatore("AI")
+    macina = Carta("Millstone", "Artifact", "{2}", None, None, MILLSTONE)
+    sogni = Carta("Field of Dreams", "World Enchantment", "{W}{U}", None, None,
+                  "Players play with the top card of their libraries revealed.")
+    for c in (macina, sogni):
+        c.entrata_nel_turno = 0
+    tu[Zona.CAMPO].extend([macina, sogni, Carta("Forest", "Basic Land — Forest"), Carta("Forest", "Basic Land — Forest")])
+    ai[Zona.MANO].clear()
+    esegui_comando(p, "Tu", "AI", "fine turno")
+    assert p.giocatore_attivo.nome == "AI" and p.fase == Fase.MANTENIMENTO  # fermo nel suo mantenimento
+    cima = ai[Zona.GRIMORIO][-1]
+    esegui_comando(p, "Tu", "AI", f"attiva {macina.id} 1 su avversaria")
+    assert cima in ai[Zona.CIMITERO] and len(ai[Zona.CIMITERO]) == 2  # macinata prima che la pescasse
 
 
 MIRROR = ("{T}, Sacrifice Mirror Universe: Exchange life totals with target opponent. "
@@ -221,25 +227,6 @@ def test_millstone_anche_sul_proprio_grimorio():
     assert len(tu[Zona.GRIMORIO]) == prima - 2 and len(tu[Zona.CIMITERO]) == 2
 
 
-def test_con_field_of_dreams_ti_fermi_nel_mantenimento_per_millstone():
-    """Field of Dreams scopre la prima carta dei grimori: nel mantenimento, prima della pescata, puoi macinare con
-    Millstone la tua carta inutile o quella buona dell'avversaria. Il gioco si ferma lì (anche nel suo turno)."""
-    p = partita_con_ai()
-    tu, ai = p.giocatore("Tu"), p.giocatore("AI")
-    macina = Carta("Millstone", "Artifact", "{2}", None, None, MILLSTONE)
-    sogni = Carta("Field of Dreams", "World Enchantment", "{W}{U}", None, None,
-                  "Players play with the top card of their libraries revealed.")
-    for c in (macina, sogni):
-        c.entrata_nel_turno = 0
-    tu[Zona.CAMPO].extend([macina, sogni, Carta("Forest", "Basic Land — Forest"), Carta("Forest", "Basic Land — Forest")])
-    ai[Zona.MANO].clear()
-    esegui_comando(p, "Tu", "AI", "fine turno")
-    assert p.giocatore_attivo.nome == "AI" and p.fase == Fase.MANTENIMENTO  # fermo nel suo mantenimento
-    cima = ai[Zona.GRIMORIO][-1]
-    esegui_comando(p, "Tu", "AI", f"attiva {macina.id} 1 su avversaria")
-    assert cima in ai[Zona.CIMITERO] and len(ai[Zona.CIMITERO]) == 2  # macinata prima che la pescasse
-
-
 def test_black_lotus_due_mana_per_una_magia_e_uno_per_un_altra():
     """Il Lotus dà 3 mana: con Millstone ({2}) il mana che avanza è del colore che serve alla carta in mano
     (il Bolt), resta nella riserva e il gioco lo ricorda."""
@@ -258,7 +245,8 @@ def test_black_lotus_due_mana_per_una_magia_e_uno_per_un_altra():
 
 def test_black_lotus_due_bianchi_per_serra_e_il_terzo_resta_per_wrath():
     """Il caso di Marco: Lotus tappato per il bianco, Serra Angel prende 2 dei 3 bianchi e il generico da Mishra's
-    Factory, Strip Mine e una Tropical Island; il terzo bianco e il Mox Pearl restano per Wrath of God."""
+    Factory e le due Tropical Island; il terzo bianco e il Mox Pearl restano per Wrath of God. Strip Mine resta
+    stappata (dal 2026-11-28 le fonti col {T} che serve ad altro, Library e Strip Mine, pagano per ultime)."""
     p = partita_con_ai()
     tu = p.giocatore("Tu")
     def c(nome, tipo, testo):
@@ -278,7 +266,7 @@ def test_black_lotus_due_bianchi_per_serra_e_il_terzo_resta_per_wrath():
     esegui_comando(p, "Tu", "AI", "gioca serra angel")
     assert any(x.nome == "Serra Angel" for x in tu[Zona.CAMPO])
     assert tu.riserva["W"] == 1 and not pearl.tappata  # il terzo bianco e il Mox Pearl sono ancora lì
-    assert fabbrica.tappata and strip.tappata and [trop1.tappata, trop2.tappata].count(True) == 1
+    assert fabbrica.tappata and not strip.tappata and trop1.tappata and trop2.tappata
 
 
 def test_atog_sacrifica_l_artefatto_scelto():

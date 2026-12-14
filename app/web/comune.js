@@ -82,3 +82,107 @@ document.addEventListener("click", (e) => {
     e.preventDefault();
   }
 }, true);
+
+// Riquadri a schermo intero (fine partita, campione, intro): su iPhone il tavolo è più largo dello schermo (la pagina
+// misura ~510 punti, se ne vedono 390) e `position: fixed; inset: 0` copriva anche la parte fuori vista. Così il
+// riquadro prende la parte visibile (visualViewport); dentro si usano unità cqw/cqh (container-type: size).
+function sulloSchermoVisibile(el) {
+  const vv = window.visualViewport;
+  if (!vv) return;
+  const metti = () => {
+    if (!el.isConnected) return;
+    Object.assign(el.style, { left: `${vv.offsetLeft}px`, top: `${vv.offsetTop}px`, width: `${vv.width}px`,
+      height: `${vv.height}px`, right: "auto", bottom: "auto" });
+  };
+  metti();
+  vv.addEventListener("resize", metti);
+  vv.addEventListener("scroll", metti);
+}
+
+// Animazione da campione (2026-10-28), quando vinci la finale di un torneo: nel tavolo al posto della vittoria normale
+// e nella pagina del torneo la prima volta che la apri. Trofeo che sale, «CAMPIONE!» lettera per lettera, fuochi
+// d'artificio, coriandoli e raggi d'oro. Si chiude con un tocco o da sola dopo 12 s; poi `dopo()`.
+// Con «meno movimento» nelle impostazioni del sistema resta solo una dissolvenza (stile.css).
+const COLORI_FESTA = ["#f6d77a", "#f8f3d8", "#3f8fd9", "#d9452f", "#2f9a4a", "#c9a24a", "#ffffff"];
+
+function festaCampione(righe, bottoni = [], dopo = null) {
+  const crea = (tag, classe, testo) => {
+    const e = document.createElement(tag);
+    if (classe) e.className = classe;
+    if (testo !== undefined) e.textContent = testo;
+    return e;
+  };
+  const caso = (min, max) => min + Math.random() * (max - min);
+  const colore = () => COLORI_FESTA[Math.floor(Math.random() * COLORI_FESTA.length)];
+  document.getElementById("festa-campione")?.remove();
+  const box = crea("div");
+  box.id = "festa-campione";
+  box.setAttribute("role", "dialog");
+  box.setAttribute("aria-label", "Campione del torneo");
+
+  const fuochi = crea("div", "fuochi");
+  for (let f = 0; f < 9; f++) {
+    const scoppio = crea("div", "scoppio");
+    scoppio.style.left = `${caso(10, 90)}%`;
+    scoppio.style.top = `${caso(8, 55)}%`;
+    scoppio.style.setProperty("--ritardo", `${0.6 + f * 0.75 + caso(0, 0.4)}s`);
+    const tinta = colore();
+    for (let i = 0; i < 26; i++) {
+      const s = crea("span");
+      s.style.setProperty("--angolo", `${(360 / 26) * i}deg`);
+      s.style.setProperty("--distanza", `${caso(70, 140)}px`);
+      s.style.setProperty("--colore", i % 4 ? tinta : "#fff");
+      scoppio.append(s);
+    }
+    fuochi.append(scoppio);
+  }
+  const coriandoli = crea("div", "particelle");
+  for (let i = 0; i < 140; i++) {
+    const p = crea("span", "particella");
+    p.style.setProperty("--x", `${caso(0, 100)}cqw`);
+    p.style.setProperty("--ritardo", `${caso(0.8, 4)}s`);
+    p.style.setProperty("--durata", `${caso(3, 5.5)}s`);
+    p.style.setProperty("--deriva", `${caso(-18, 18)}cqw`);
+    p.style.setProperty("--giro", `${caso(-900, 900)}deg`);
+    p.style.setProperty("--colore", colore());
+    coriandoli.append(p);
+  }
+  const titolo = crea("div", "titolo-campione");
+  [..."CAMPIONE!"].forEach((lettera, i) => {
+    const l = crea("span", "", lettera);
+    l.style.setProperty("--i", i);
+    titolo.append(l);
+  });
+  const scritta = crea("div", "scritta");
+  scritta.append(crea("div", "trofeo", "🏆"), titolo,
+    ...righe.filter(Boolean).map((r, i) => {
+      const d = crea("div", i ? "sotto-campione dettaglio-campione" : "sotto-campione", r);
+      return d;
+    }));
+  if (bottoni.length) {
+    const riga = crea("div", "bottoni-campione");
+    bottoni.forEach(([testo, azione]) => {
+      const b = crea("button", "", testo);
+      b.type = "button";
+      b.onclick = (e) => { e.stopPropagation(); chiudi(); azione(); };
+      riga.append(b);
+    });
+    scritta.append(riga);
+  }
+  scritta.append(crea("div", "tocca-per-chiudere", "Tocca per continuare"));
+  box.append(crea("div", "raggi"), fuochi, coriandoli, scritta);
+
+  let chiusa = false;
+  const timer = setTimeout(() => chiudi(), 12000);
+  function chiudi() {
+    if (chiusa) return;
+    chiusa = true;
+    clearTimeout(timer);
+    box.remove();
+    if (dopo) dopo();
+  }
+  box.onclick = chiudi;
+  document.body.append(box);
+  sulloSchermoVisibile(box);
+  return box;
+}

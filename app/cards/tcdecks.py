@@ -5,13 +5,22 @@ Pagine usate: l'elenco dei tornei del formato (format.php?format=Old+School), la
 Il parser non dipende dai dettagli dell'HTML: cerca i link e, nel testo della pagina del mazzo, le righe
 «4 Nome carta», con il cambio a sideboard dopo la parola «Sideboard». Le richieste sono poche e distanziate.
 
-Uso: python -m app.cards.tcdecks   (oppure il pulsante nell'editor dei mazzi)
+Uso: python -m app.cards.tcdecks   (oppure il pulsante nell'editor dei mazzi): importa gli ultimi 5 tornei.
+     python -m app.cards.tcdecks --se-scaduto   solo se l'ultimo import è di 15 giorni fa o più (lo fa anche
+     app.avvio a ogni avvio del gioco). I tornei già salvati per intero non si riscaricano.
+
+Dal 2026-10-26 TCDecks rifiuta (403 «Faltan cabeceras esenciales») le richieste senza le intestazioni che manda ogni
+browser. Il 2026-10-28 Marco ha deciso di mandarle (Accept, Accept-Language), tenendo il nostro User-Agent
+riconoscibile: niente finto browser, poche richieste, una pausa tra l'una e l'altra.
+Con le intestazioni le pagine dei tornei rispondono 200 ma con una verifica «Verificando que no eres un bot»
+(JavaScript che imposta un cookie e ricarica): NON si aggira. La si riconosce (`VerificaAntiBot`) e lo si dice.
 """
 import html as html_lib
 import re
 import sys
 import time
 from dataclasses import dataclass, field
+from datetime import date, timedelta
 
 import httpx
 
@@ -20,30 +29,13 @@ from app.config import DATI
 
 BASE = "https://www.tcdecks.net/"
 FORMATO = BASE + "format.php?format=Old+School"
-# Intestazioni da browser normale: alcuni siti rifiutano le richieste con un nome di programma sconosciuto
-HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
-                         "Chrome/124.0 Safari/537.36",
+HEADERS = {"User-Agent": "OldSchoolArena/0.1 (uso personale)",
            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-           "Accept-Language": "it-IT,it;q=0.9,en;q=0.8",
-           # TCDecks risponde prima con «Verificando que no eres un bot...», una pagina che nel browser imposta questo
-           # cookie e si ricarica. Mandarlo subito l'ha deciso Marco (2026-10-28): poche pagine, una volta al mese
-           "Cookie": "verificado=1"}
-DIAGNOSI = DATI / "tcdecks_diagnosi"  # le pagine dell'ultimo tentativo, per capire cosa non va
-
-
-def _verifica_anti_bot(testo: str) -> bool:
-    return "no eres un bot" in testo or "Verificación en curso" in testo
-
-
-def _ricorda_pagina(nome: str, url: str, stato: int, testo: str) -> None:
-    """Salva la pagina scaricata (url e codice in testa) in data/tcdecks_diagnosi/: se il caricamento non funziona
-    si possono mandare a chi sistema il programma."""
-    try:
-        DIAGNOSI.mkdir(parents=True, exist_ok=True)
-        (DIAGNOSI / f"{nome}.html").write_text(f"<!-- {url} · HTTP {stato} -->\n{testo}", encoding="utf-8")
-    except OSError:
-        pass
+           "Accept-Language": "it-IT,it;q=0.9,en;q=0.8"}
 ORIGINE = "tcdecks"
+ULTIMI = 5  # tornei da importare
+OGNI_GIORNI = 15  # import automatico all'avvio se l'ultimo è più vecchio
+PAUSA = 2.0  # secondi tra una richiesta e l'altra
 
 
 @dataclass
@@ -64,26 +56,55 @@ class VoceMazzo:
 class Resoconto:
     salvati: list[str] = field(default_factory=list)
     errori: list[str] = field(default_factory=list)
+    gia_salvati: list[str] = field(default_factory=list)  # tornei con la top 8 già completa: non riscaricati
     carte_sconosciute: set[str] = field(default_factory=set)
+
+
+class VerificaAntiBot(Exception):
+    """TCDecks ha risposto con la pagina «Verificando que no eres un bot» al posto di quella chiesta."""
+
+
+SEGNI_VERIFICA = ("no eres un bot", "Verificación en curso")
+
+
+def _leggi(get, url: str, pausa: float) -> str:
+    risposta = get(url, headers=HEADERS, timeout=30, follow_redirects=True)
+    risposta.raise_for_status()
+    time.sleep(pausa)
+    if any(segno in risposta.text for segno in SEGNI_VERIFICA):
+        raise VerificaAntiBot(url)
+    return risposta.text
+
+
+def _motivo(e: Exception) -> str:
+    """L'errore in breve: con 403 o con la verifica anti-bot TCDecks rifiuta lo scarico automatico (non si aggira)."""
+    if isinstance(e, VerificaAntiBot):
+        return "TCDecks chiede una verifica «non sei un bot» che solo un browser vero supera"
+    if isinstance(e, getattr(httpx, "HTTPStatusError", ())):  # nel browser httpx è finto (app/browser.py)
+        if e.response.status_code == 403:
+            return "TCDecks rifiuta lo scarico automatico delle pagine (errore 403)"
+        return f"TCDecks ha risposto con l'errore {e.response.status_code}"
+    return str(e)
 
 
 def _testo(frammento: str) -> str:
     return " ".join(html_lib.unescape(re.sub(r"<[^>]+>", " ", frammento)).split())
 
 
-# href="deck.php?id=123", 'deck.php?id=123', ./deck.php?id=123, https://www.tcdecks.net/deck.php?id=123 (non i mazzi:
-# quelli hanno &iddeck= dopo il numero)
-_LINK_TORNEO = re.compile(r"""href=["']?(?:[^"'\s>]*/)?deck\.php\?id=(\d+)(?:["'][^>]*)?>(.*?)</a>""", re.S | re.I)
-
-
 def tornei_recenti(pagina: str) -> list[Torneo]:
     """Link ai tornei nell'ordine della pagina (TCDecks li elenca dal più recente)."""
     visti, tornei = set(), []
-    for m in _LINK_TORNEO.finditer(pagina):
+    for m in re.finditer(r'href="(?:https?://www\.tcdecks\.net/)?deck\.php\?id=(\d+)"[^>]*>(.*?)</a>', pagina, re.S | re.I):
         if m.group(1) not in visti and (nome := _testo(m.group(2))):
             visti.add(m.group(1))
             tornei.append(Torneo(m.group(1), nome))
     return tornei
+
+
+def ultimi_tornei(quanti: int = 5, get=httpx.get) -> list[Torneo]:
+    """Gli ultimi `quanti` tornei Old School su TCDecks con il nome completo (solo la pagina del formato), per
+    sceglierli dentro il gioco. Solleva l'eccezione se la pagina non si legge."""
+    return tornei_recenti(_leggi(get, FORMATO, 0))[:quanti]
 
 
 def mazzi_del_torneo(pagina: str, id_torneo: str, quanti: int = 8) -> list[VoceMazzo]:
@@ -91,8 +112,7 @@ def mazzi_del_torneo(pagina: str, id_torneo: str, quanti: int = 8) -> list[VoceM
     voci = []
     righe = re.findall(r"<tr[^>]*>(.*?)</tr>", pagina, re.S | re.I) or [pagina]
     for riga in righe:
-        for m in re.finditer(rf"""href=["']?[^"'>]*deck\.php\?id={id_torneo}&(?:amp;)?iddeck=(\d+)["']?[^>]*>(.*?)</a>""",
-                             riga, re.S | re.I):
+        for m in re.finditer(rf'href="[^"]*deck\.php\?id={id_torneo}&(?:amp;)?iddeck=(\d+)"[^>]*>(.*?)</a>', riga, re.S | re.I):
             if any(v.iddeck == m.group(1) for v in voci):
                 continue
             celle = [_testo(c) for c in re.findall(r"<td[^>]*>(.*?)</td>", riga, re.S | re.I)]
@@ -139,7 +159,7 @@ def _lista_da_tabella(pagina: str) -> tuple[dict[str, int], dict[str, int]] | No
 
 def lista_dal_mazzo(pagina: str) -> tuple[dict[str, int], dict[str, int]]:
     """Righe «4 Nome carta» del testo della pagina; dopo «Sideboard» vanno in sideboard. Per la tabella delle pagine
-    vere di TCDecks vedi _lista_da_tabella."""
+    vere di TCDecks vedi _lista_da_tabella (dalla versione per il browser, provata su 229 mazzi)."""
     if tabella := _lista_da_tabella(pagina):
         return tabella
     testo = re.sub(r"<(?:br|/tr|/td|/th|/div|/li|/p|/h\d)[^>]*>", "\n", pagina, flags=re.I)
@@ -162,34 +182,45 @@ def lista_dal_mazzo(pagina: str) -> tuple[dict[str, int], dict[str, int]]:
     return mazzo, sideboard
 
 
-def importa(conn, tornei: int = 3, per_torneo: int = 8, get=httpx.get, pausa: float = 1.0) -> Resoconto:
-    """Scarica la top 8 degli ultimi `tornei` tornei e salva i mazzi (origine "tcdecks")."""
+def posti_salvati(conn, nome_torneo: str) -> set[int]:
+    """Le posizioni della top 8 di quel torneo già salvate (mazzi con origine "tcdecks")."""
+    return {v["info"]["posizione"] for v in mazzi.elenco(conn, ORIGINE)
+            if v["info"].get("torneo") == nome_torneo and v["info"].get("posizione")}
+
+
+def importa(conn, tornei: int = ULTIMI, per_torneo: int = 8, get=httpx.get, pausa: float = PAUSA) -> Resoconto:
+    """Scarica la top 8 degli ultimi `tornei` tornei e salva i mazzi (origine "tcdecks"). Salta i tornei già salvati
+    per intero."""
     res = Resoconto()
 
     def scarica(url: str) -> str:
-        risposta = get(url, headers=HEADERS, timeout=30, follow_redirects=True)
-        risposta.raise_for_status()
-        time.sleep(pausa)
-        return risposta.text
+        return _leggi(get, url, pausa)
 
     try:
         elenco = tornei_recenti(scarica(FORMATO))[:tornei]
     except Exception as e:
-        res.errori.append(f"elenco dei tornei non raggiungibile: {e}")
+        res.errori.append(f"elenco dei tornei non raggiungibile: {_motivo(e)}")
         return res
     if not elenco:
         res.errori.append("nessun torneo trovato nella pagina del formato (la pagina potrebbe essere cambiata)")
     for torneo in elenco:
+        if len(posti_salvati(conn, torneo.nome)) >= per_torneo:
+            res.gia_salvati.append(torneo.nome)
+            continue
         try:
             voci = mazzi_del_torneo(scarica(f"{BASE}deck.php?id={torneo.id}"), torneo.id, per_torneo)
         except Exception as e:
-            res.errori.append(f"{torneo.nome}: {e}")
+            res.errori.append(f"{torneo.nome}: {_motivo(e)}")
+            if isinstance(e, VerificaAntiBot):
+                break  # vale per tutte le pagine: inutile insistere
             continue
+        if not voci:
+            res.errori.append(f"{torneo.nome}: nessun mazzo trovato nella pagina del torneo")
         for voce in voci:
             try:
                 mazzo, side = lista_dal_mazzo(scarica(f"{BASE}deck.php?id={torneo.id}&iddeck={voce.iddeck}"))
             except Exception as e:
-                res.errori.append(f"{torneo.nome}, {voce.nome}: {e}")
+                res.errori.append(f"{torneo.nome}, {voce.nome}: {_motivo(e)}")
                 continue
             if not 40 <= sum(mazzo.values()) <= 100:
                 res.errori.append(f"{torneo.nome}, {voce.nome}: lista non letta ({sum(mazzo.values())} carte)")
@@ -213,58 +244,38 @@ class TopOtto:
     carte_sconosciute: set[str] = field(default_factory=set)
 
 
-def carica_torneo(conn, nome: str = "", get=httpx.get, pausa: float = 1.0) -> TopOtto:
-    """La top 8 di un torneo cercato per nome tra quelli della pagina del formato (vuoto = il più recente), oppure
-    dato con l'indirizzo della sua pagina (deck.php?id=...). I mazzi vengono anche salvati (origine "tcdecks").
-    Senza rete usa quelli già salvati di quel torneo. Le pagine scaricate restano in data/tcdecks_diagnosi/."""
-    pagine = 0
+def carica_torneo(conn, nome: str = "", get=httpx.get, pausa: float = PAUSA, id_torneo: str = "") -> TopOtto:
+    """La top 8 di un torneo della pagina del formato: per `id_torneo` (scelto dall'elenco nel gioco) o cercato per
+    nome (vuoto = il più recente). I mazzi vengono anche salvati (origine "tcdecks"). Senza rete usa quelli già
+    salvati di quel torneo."""
+    def scarica(url: str) -> str:
+        return _leggi(get, url, pausa)
 
-    def scarica(url: str, nome_file: str) -> str:
-        nonlocal pagine
-        risposta = get(url, headers=HEADERS, timeout=30, follow_redirects=True)
-        pagine += 1
-        _ricorda_pagina(f"{pagine:02d}-{nome_file}", url, risposta.status_code, risposta.text)
-        if risposta.status_code != 200:
-            raise ValueError(f"TCDecks ha risposto con il codice {risposta.status_code} a {url}")
-        if _verifica_anti_bot(risposta.text):
-            raise ValueError("TCDecks ha risposto con la sua verifica anti-bot invece della pagina")
-        time.sleep(pausa)
-        return risposta.text
-
-    if m := re.search(r"deck\.php\?id=(\d+)", nome):  # indirizzo della pagina del torneo incollato
-        torneo = Torneo(m.group(1), f"torneo {m.group(1)}")
+    try:
+        tornei = tornei_recenti(scarica(FORMATO))
+    except Exception as e:
+        return _top_otto_salvata(conn, nome, f"TCDecks non raggiungibile ({_motivo(e)})")
+    cercato = nome.strip().lower()
+    if id_torneo:
+        torneo = next((t for t in tornei if t.id == id_torneo), None)
     else:
-        try:
-            pagina = scarica(FORMATO, "elenco-tornei")
-        except Exception as e:
-            return _top_otto_salvata(conn, nome, f"TCDecks non raggiungibile ({e})")
-        tornei = tornei_recenti(pagina)
-        if not tornei:
-            return _top_otto_salvata(conn, nome, "nella pagina dei tornei Old School di TCDecks non ho trovato tornei "
-                                                 f"(pagina salvata in {DIAGNOSI})")
-        cercato = nome.strip().lower()
-        torneo = next((t for t in tornei if cercato in t.nome.lower()), None) if cercato else tornei[0]
-        if torneo is None:
-            simili = ", ".join(t.nome for t in tornei[:8])
-            return _top_otto_salvata(conn, nome, f"torneo «{nome}» non trovato tra gli ultimi su TCDecks (ci sono: {simili})")
+        torneo = next((t for t in tornei if cercato in t.nome.lower()), None) if cercato else (tornei[0] if tornei else None)
+    if torneo is None:
+        return _top_otto_salvata(conn, nome, f"torneo «{nome}» non trovato tra gli ultimi su TCDecks")
+    if len(posti_salvati(conn, torneo.nome)) >= 8:  # già importato: niente richieste in più
+        salvata = _top_otto_salvata(conn, torneo.nome, "")
+        salvata.errori = []
+        return salvata
     risultato = TopOtto(torneo.nome)
     try:
-        pagina_torneo = scarica(f"{BASE}deck.php?id={torneo.id}", "torneo")
-        voci = mazzi_del_torneo(pagina_torneo, torneo.id, 8)
-        if m := re.search(r"<title>(.*?)</title>", pagina_torneo, re.S | re.I):
-            risultato.torneo = _testo(m.group(1)).split(" - ")[0].strip() or risultato.torneo
+        voci = mazzi_del_torneo(scarica(f"{BASE}deck.php?id={torneo.id}"), torneo.id, 8)
     except Exception as e:
-        risultato.errori.append(f"pagina del torneo non leggibile: {e}")
-        return risultato
-    if not voci:
-        risultato.errori.append(f"nella pagina del torneo non ho trovato i mazzi (pagina salvata in {DIAGNOSI})")
-        return risultato
+        return _top_otto_salvata(conn, torneo.nome, f"pagina del torneo non leggibile ({_motivo(e)})")
     for voce in voci:
         try:
-            mazzo, side = lista_dal_mazzo(scarica(f"{BASE}deck.php?id={torneo.id}&iddeck={voce.iddeck}",
-                                                  f"mazzo-{voce.posizione}"))
+            mazzo, side = lista_dal_mazzo(scarica(f"{BASE}deck.php?id={torneo.id}&iddeck={voce.iddeck}"))
         except Exception as e:
-            risultato.errori.append(f"{voce.nome}: {e}")
+            risultato.errori.append(f"{voce.nome}: {_motivo(e)}")
             continue
         if not 40 <= sum(mazzo.values()) <= 100:
             risultato.errori.append(f"{voce.nome}: lista non letta ({sum(mazzo.values())} carte)")
@@ -307,12 +318,9 @@ def importa_url(conn, url: str, get=httpx.get) -> Resoconto:
         res.errori.append("serve l'indirizzo di un mazzo: https://www.tcdecks.net/deck.php?id=...&iddeck=...")
         return res
     try:
-        risposta = get(f"{BASE}deck.php?id={m.group(1)}&iddeck={m.group(2)}", headers=HEADERS, timeout=30,
-                       follow_redirects=True)
-        risposta.raise_for_status()
-        pagina = risposta.text
+        pagina = _leggi(get, f"{BASE}deck.php?id={m.group(1)}&iddeck={m.group(2)}", 0)
     except Exception as e:
-        res.errori.append(f"pagina non raggiungibile: {e}")
+        res.errori.append(f"pagina non raggiungibile: {_motivo(e)}")
         return res
     mazzo, side = lista_dal_mazzo(pagina)
     if not 40 <= sum(mazzo.values()) <= 100:
@@ -329,20 +337,63 @@ def importa_url(conn, url: str, get=httpx.get) -> Resoconto:
     return res
 
 
-def _dettagli_tornei(pagina: str) -> dict[str, dict]:
-    """Per ogni torneo della pagina del formato le altre celle della sua riga: data e numero di giocatori."""
-    dettagli = {}
-    for riga in re.findall(r"<tr[^>]*>(.*?)</tr>", pagina, re.S | re.I):
-        if not (link := re.search(r"deck\.php\?id=(\d+)(?![\d&])", riga)):
-            continue
-        celle = [_testo(c) for c in re.findall(r"<td[^>]*>(.*?)</td>", riga, re.S | re.I)]
-        data = next((c for c in celle if re.search(r"\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}|\d{4}-\d{2}-\d{2}", c)), "")
-        giocatori = next((int(n.group(1)) for c in celle if (n := re.fullmatch(r"(\d{1,4})(?: players?)?", c, re.I))), None)
-        dettagli.setdefault(link.group(1), {"data": data, "giocatori": giocatori})
-    return dettagli
+def _file_ultimo_import():
+    from app.config import DATI
+    return DATI / "tcdecks_ultimo_import.txt"
 
 
-# Il file preparato ogni settimana su GitHub (vedi raccogli_tornei); copia locale per quando manca la rete
+def importa_se_scaduto(conn, oggi: date | None = None, giorni: int = OGNI_GIORNI, **kw) -> Resoconto | None:
+    """Importa gli ultimi tornei se l'ultimo import riuscito è di `giorni` giorni fa o più (o non c'è mai stato).
+    La data si scrive solo se TCDecks ha risposto: senza rete si riprova al prossimo avvio. None = non era ora."""
+    oggi = oggi or date.today()
+    file = _file_ultimo_import()
+    try:
+        ultimo = date.fromisoformat(file.read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        ultimo = None
+    if ultimo and oggi - ultimo < timedelta(days=giorni):
+        return None
+    res = importa(conn, **kw)
+    # la data si scrive solo se TCDecks ha davvero dato le pagine: con la verifica anti-bot si riprova al prossimo avvio
+    if res.salvati or res.gia_salvati or not res.errori:
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(oggi.isoformat() + "\n", encoding="utf-8")
+    return res
+
+
+def riassunto(res: Resoconto) -> str:
+    righe = [f"TCDecks: salvati {len(res.salvati)} mazzi"
+             + (f"; già presenti: {', '.join(res.gia_salvati)}" if res.gia_salvati else "")]
+    righe += [f"  errore: {e}" for e in res.errori]
+    if res.carte_sconosciute:
+        righe.append(f"  {len(res.carte_sconosciute)} carte non sono nel database: lancia python -m app.cards.scryfall")
+    return "\n".join(righe)
+
+
+def main() -> None:
+    if len(sys.argv) > 2 and sys.argv[1] == "--json":  # python -m app.cards.tcdecks --json docs/tornei_tcdecks.json
+        import json
+        from pathlib import Path
+        dati = raccogli_tornei()
+        for e in dati["errori"]:
+            print("Errore:", e, file=sys.stderr)
+        print(f"{len(dati['tornei'])} tornei: " + "; ".join(t["nome"] for t in dati["tornei"]), file=sys.stderr)
+        if not dati["tornei"]:  # se TCDecks non risponde si tiene il file di prima
+            sys.exit(1)
+        Path(sys.argv[2]).write_text(json.dumps(dati, ensure_ascii=False, indent=1), encoding="utf-8")
+        return
+    from app.cards import database
+    with database.connetti() as conn:
+        res = importa_se_scaduto(conn) if "--se-scaduto" in sys.argv else importa(conn)
+    if res is None:
+        print(f"TCDecks: l'ultimo import è di meno di {OGNI_GIORNI} giorni fa, niente da fare.", file=sys.stderr)
+        return
+    print(riassunto(res), file=sys.stderr)
+
+
+
+# --- Le ultime top 8 già pronte (dalla versione per il browser): /api/tornei-tcdecks ---
+
 URL_TORNEI = ("https://raw.githubusercontent.com/Smarcolo/old-school-arena/claude/old-school-arena-setup-o0x9qi/"
               "docs/tornei_tcdecks.json")
 FILE_TORNEI = DATI / "tornei_tcdecks.json"
@@ -390,31 +441,31 @@ def top_otto_dall_elenco(conn, id_torneo: str, get=httpx.get) -> TopOtto:
     return risultato
 
 
+# --- Il lavoro automatico su GitHub (.github/workflows/tornei.yml, dalla versione per il browser) ---
+
+def _dettagli_tornei(pagina: str) -> dict[str, dict]:
+    """Per ogni torneo della pagina del formato le altre celle della sua riga: data e numero di giocatori."""
+    dettagli = {}
+    for riga in re.findall(r"<tr[^>]*>(.*?)</tr>", pagina, re.S | re.I):
+        if not (link := re.search(r"deck\.php\?id=(\d+)(?![\d&])", riga)):
+            continue
+        celle = [_testo(c) for c in re.findall(r"<td[^>]*>(.*?)</td>", riga, re.S | re.I)]
+        data = next((c for c in celle if re.search(r"\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}|\d{4}-\d{2}-\d{2}", c)), "")
+        giocatori = next((int(n.group(1)) for c in celle if (n := re.fullmatch(r"(\d{1,4})(?: players?)?", c, re.I))), None)
+        dettagli.setdefault(link.group(1), {"data": data, "giocatori": giocatori})
+    return dettagli
+
+
 def raccogli_tornei(quanti: int = 5, get=httpx.get, pausa: float = 1.0) -> dict:
-    """Le top 8 degli ultimi `quanti` tornei Old School, pronte per il gioco: {"aggiornato", "tornei": [{"id",
-    "nome" (completo, dal titolo della pagina), "data", "giocatori", "url", "mazzi": [{"posizione", "nome",
-    "giocatore", "mazzo", "sideboard"}]}], "errori"}. La usa il lavoro automatico su GitHub (vedi
-    .github/workflows/tornei.yml), che scrive docs/tornei_tcdecks.json: il gioco la legge da lì."""
+    """Le top 8 degli ultimi `quanti` tornei Old School per docs/tornei_tcdecks.json: {"aggiornato", "tornei": [{"id",
+    "nome", "data", "giocatori", "url", "mazzi": [{"posizione", "nome", "giocatore", "mazzo", "sideboard"}]}],
+    "errori"}. Con la verifica anti-bot di TCDecks non arriva niente (non si aggira): resta il file di prima."""
     from datetime import datetime, timezone
     risultato = {"aggiornato": datetime.now(timezone.utc).isoformat(timespec="minutes"), "tornei": [], "errori": []}
-    pagine = 0
-
-    def scarica(url: str, nome_file: str) -> str:
-        nonlocal pagine
-        risposta = get(url, headers=HEADERS, timeout=30, follow_redirects=True)
-        pagine += 1
-        _ricorda_pagina(f"{pagine:02d}-{nome_file}", url, risposta.status_code, risposta.text)
-        if risposta.status_code != 200:
-            raise ValueError(f"TCDecks ha risposto con il codice {risposta.status_code} a {url}")
-        if _verifica_anti_bot(risposta.text):
-            raise ValueError("TCDecks ha risposto con la sua verifica anti-bot invece della pagina")
-        time.sleep(pausa)
-        return risposta.text
-
     try:
-        pagina = scarica(FORMATO, "elenco-tornei")
+        pagina = _leggi(get, FORMATO, pausa)
     except Exception as e:
-        risultato["errori"].append(f"elenco dei tornei non raggiungibile: {e}")
+        risultato["errori"].append(f"elenco dei tornei non raggiungibile: {_motivo(e)}")
         return risultato
     dettagli = _dettagli_tornei(pagina)
     for torneo in tornei_recenti(pagina):
@@ -423,54 +474,33 @@ def raccogli_tornei(quanti: int = 5, get=httpx.get, pausa: float = 1.0) -> dict:
         url = f"{BASE}deck.php?id={torneo.id}"
         voce = {"id": torneo.id, "nome": torneo.nome, "url": url, "mazzi": [], **dettagli.get(torneo.id, {})}
         try:
-            pagina_torneo = scarica(url, f"torneo-{torneo.id}")
+            pagina_torneo = _leggi(get, url, pausa)
             if m := re.search(r"<title>(.*?)</title>", pagina_torneo, re.S | re.I):
                 titolo = _testo(m.group(1)).split(" - ")[0].strip()
                 if len(titolo) > len(voce["nome"]) and "tcdecks" not in titolo.lower():
                     voce["nome"] = titolo
             voci = mazzi_del_torneo(pagina_torneo, torneo.id, 8)
         except Exception as e:
-            risultato["errori"].append(f"{torneo.nome}: {e}")
+            risultato["errori"].append(f"{torneo.nome}: {_motivo(e)}")
+            if isinstance(e, VerificaAntiBot):
+                break  # non si insiste
             continue
         for v in voci:
             try:
-                mazzo, side = lista_dal_mazzo(scarica(f"{url}&iddeck={v.iddeck}", f"mazzo-{torneo.id}-{v.posizione}"))
+                mazzo, side = lista_dal_mazzo(_leggi(get, f"{url}&iddeck={v.iddeck}", pausa))
             except Exception as e:
-                risultato["errori"].append(f"{torneo.nome}, {v.nome}: {e}")
+                risultato["errori"].append(f"{torneo.nome}, {v.nome}: {_motivo(e)}")
                 continue
             if not 40 <= sum(mazzo.values()) <= 100:
                 risultato["errori"].append(f"{torneo.nome}, {v.nome}: lista non letta ({sum(mazzo.values())} carte)")
                 continue
             voce["mazzi"].append({"posizione": v.posizione, "nome": v.nome, "giocatore": v.giocatore,
                                   "mazzo": mazzo, "sideboard": side})
-        if len(voce["mazzi"]) >= 7:  # con 7 su 8 si gioca lo stesso: l'umano prende il posto mancante
+        if len(voce["mazzi"]) >= 7:
             risultato["tornei"].append(voce)
         else:
             risultato["errori"].append(f"{voce['nome']}: letti solo {len(voce['mazzi'])} mazzi su 8, torneo saltato")
     return risultato
-
-
-def main() -> None:
-    if len(sys.argv) > 2 and sys.argv[1] == "--json":  # python -m app.cards.tcdecks --json docs/tornei_tcdecks.json
-        import json
-        from pathlib import Path
-        dati = raccogli_tornei()
-        for e in dati["errori"]:
-            print("Errore:", e, file=sys.stderr)
-        print(f"{len(dati['tornei'])} tornei: " + "; ".join(t["nome"] for t in dati["tornei"]), file=sys.stderr)
-        if dati["tornei"]:  # se TCDecks non risponde si tiene il file di prima
-            Path(sys.argv[2]).write_text(json.dumps(dati, ensure_ascii=False, indent=1), encoding="utf-8")
-        else:
-            sys.exit(1)
-        return
-    from app.cards import database
-    with database.connetti() as conn:
-        res = importa(conn)
-    print(f"Salvati {len(res.salvati)} mazzi.", file=sys.stderr)
-    for e in res.errori:
-        print("Errore:", e, file=sys.stderr)
-    if res.carte_sconosciute:
-        print(f"{len(res.carte_sconosciute)} carte non sono nel database: lancia python -m app.cards.scryfall", file=sys.stderr)
 
 
 if __name__ == "__main__":

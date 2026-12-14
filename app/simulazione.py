@@ -1,5 +1,5 @@
 """Partite e incontri giocati interamente dall'avversaria AI su entrambi i lati (per i tornei simulati)."""
-from app.ai import avversaria, previsione
+from app.ai import avversaria, ricerca
 from app.ai.sideboard import scegli_cambi
 from app.engine import mulligan
 from app.engine.eventi import Evento
@@ -11,8 +11,9 @@ MAX_PASSI = 30000
 
 def gioca_da_sola(partita: Partita, max_passi: int = MAX_PASSI) -> str:
     """Fa giocare la partita all'AI per entrambi i giocatori fino alla fine. Se non finisce entro max_passi
-    (stallo), vince chi ha più punti vita (a parità, chi ha più carte nel grimorio)."""
-    with previsione.spenta():
+    (stallo), vince chi ha più punti vita (a parità, chi ha più carte nel grimorio). Senza la ricerca
+    (ai/ricerca.py): un torneo simulato ne gioca molte e deve restare veloce."""
+    with ricerca.spenta():
         return _gioca_da_sola(partita, max_passi)
 
 

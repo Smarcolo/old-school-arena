@@ -31,26 +31,22 @@ function disegna() {
       el("div", { className: "punteggio", textContent: s.punteggio || (s.con_umano ? "da giocare" : "") })))));
   const azioni = [];
   if (torneo.da_giocare) azioni.push(el("button", { type: "button", textContent: "Gioca il tuo incontro", onclick: gioca }));
-  if (torneo.campione) azioni.push(el("p", { className: "campione", textContent: `Vince il torneo: ${torneo.campione}` }));
+  if (torneo.campione) azioni.push(el("p", { className: "campione", textContent: torneo.campione_umano
+    ? `🏆 Sei tu il campione: ${torneo.campione}` : `Vince il torneo: ${torneo.campione}` }));
   t.replaceChildren(el("h2", { textContent: torneo.nome }), el("div", { className: "turni" }, ...turni), ...azioni);
-  const tu = (torneo.partecipanti || []).find((p) => p.umano);
-  if (tu && torneo.campione === tu.nome) festa(tu.nome);
 }
 
-// --- Vittoria del torneo: trofeo, coriandoli e scritta da campione (una volta per torneo) --------------------
-function festa(mazzo) {
+// La prima volta che si apre il torneo vinto (se il tavolo non l'ha già mostrata): animazione da campione
+function festaSeCampione() {
+  if (!torneo.campione_umano) return;
   const chiave = `festa-${torneo.id}`;
-  try { if (localStorage.getItem(chiave)) return; localStorage.setItem(chiave, "1"); } catch { /* senza memoria: si rivede */ }
-  const colori = ["#e8c25a", "#f2e8d5", "#c0392b", "#2e86c1", "#27ae60", "#8e44ad"];
-  $("festa").querySelector(".coriandoli").replaceChildren(...Array.from({ length: 90 }, () => el("i", { style:
-    `left:${Math.random() * 100}%;background:${colori[Math.floor(Math.random() * colori.length)]};` +
-    `animation-delay:${(Math.random() * 2.5).toFixed(2)}s;animation-duration:${(2.8 + Math.random() * 2.5).toFixed(2)}s;` +
-    `transform:rotate(${Math.floor(Math.random() * 360)}deg)` })));
-  $("festa-torneo").textContent = `Hai vinto ${torneo.nome}`;
-  $("festa-mazzo").textContent = `con ${mazzo}`;
-  $("festa").hidden = false;
+  try {
+    if (localStorage.getItem(chiave)) return;
+    localStorage.setItem(chiave, "1");
+  } catch { /* senza memoria del browser la si mostra ogni volta */ }
+  const finale = torneo.turni[torneo.turni.length - 1].sfide[0];
+  festaCampione([`Hai vinto «${torneo.nome}»`, `Finale ${finale.punteggio}: ${finale.a} contro ${finale.b}`]);
 }
-$("chiudi-festa").onclick = () => { $("festa").hidden = true; };
 
 async function gioca() {
   try {
@@ -63,50 +59,62 @@ async function gioca() {
 
 $("crea").onclick = async () => {
   $("crea").disabled = true;
-  avvisa("Carico la top 8 da TCDecks e simulo i quarti che non giochi tu…");
+  avvisa("Sorteggio la top 8 e simulo i quarti che non giochi tu…");
   try {
-    const scelto = $("scegli-torneo").value;
-    torneo = await api("/api/tornei", { method: "POST", body: JSON.stringify({
-      torneo: scelto === "altro" || !scelto ? $("nome-torneo").value.trim() : scelto,
-      mazzo: $("mio-mazzo").value, posto: parseInt($("posto").value, 10) }) });
+    torneo = await api("/api/tornei", { method: "POST", body: JSON.stringify({ mazzo: $("mio-mazzo").value }) });
     history.replaceState(null, "", `torneo.html?id=${torneo.id}`);
     avvisa(torneo.avvisi && torneo.avvisi.length ? "Attenzione: " + torneo.avvisi.join("; ") : "Top 8 pronta.");
     disegna();
   } catch (e) {
-    avvisa("Errore: " + e.message + " — Se non si risolve, le pagine ricevute da TCDecks sono nella cartella " +
-      "data\\tcdecks_diagnosi del gioco: mandale a chi sistema il programma. Puoi anche incollare qui l'indirizzo " +
-      "della pagina del torneo su tcdecks.net.");
+    avvisa("Errore: " + e.message);
   } finally {
     $("crea").disabled = false;
   }
 };
 
-$("scegli-torneo").onchange = () => { $("altro-torneo").hidden = $("scegli-torneo").value !== "altro"; };
-
-async function caricaTornei() {
-  let elenco = { tornei: [] };
-  try { elenco = await api("/api/tornei-tcdecks"); } catch { /* resta solo «altro» */ }
-  const voce = (t) => el("option", { value: `tc:${t.id}`, textContent: [t.nome, t.data, t.giocatori && `${t.giocatori} giocatori`]
-    .filter(Boolean).join(" · ") });
-  $("scegli-torneo").replaceChildren(...elenco.tornei.map(voce),
-    el("option", { value: "altro", textContent: "Altro torneo (scrivi il nome o l'indirizzo)…" }));
-  $("altro-torneo").hidden = elenco.tornei.length > 0;
-  if (!elenco.tornei.length) $("scegli-torneo").value = "altro";
-}
-
 (async () => {
-  caricaTornei();
   const mazzi = await api("/api/mazzi");
   $("mio-mazzo").replaceChildren(...mazzi.filter((m) => m.origine !== "tcdecks")
     .map((m) => el("option", { value: m.nome, textContent: `${m.nome} (${m.totale})` })));
-  $("posto").replaceChildren(...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => el("option", { value: n, textContent: `${n}° classificato`, selected: n === 8 })));
   const id = new URLSearchParams(location.search).get("id");
   if (id) {
     try {
       torneo = await api(`/api/tornei/${id}`);
       disegna();
+      festaSeCampione();
     } catch (e) {
       avvisa("Torneo non trovato (forse è stato eliminato): creane uno nuovo.");
     }
   }
 })();
+
+// Sincronia con l'altro dispositivo (vedi app.js): il tabellone si aggiorna da solo e, se di là si gioca un incontro,
+// qui si apre il tavolo con quello stesso incontro.
+let giroVisto = null;
+async function controllaSincronia() {
+  if (document.hidden) return;
+  let s;
+  try {
+    s = await api("/api/sincronia");
+  } catch {
+    return;
+  }
+  const primaVolta = giroVisto === null;
+  if (s.giro === giroVisto) return;
+  giroVisto = s.giro;
+  if (primaVolta) return;
+  if (s.tipo === "incontro") {
+    location.href = `index.html?incontro=${s.id}`;
+  } else if (s.tipo === "torneo" && (!torneo || s.id !== torneo.id)) {
+    location.href = `torneo.html?id=${s.id}`;
+  } else if (s.tipo === "torneo" && torneo) {
+    try {
+      torneo = await api(`/api/tornei/${torneo.id}`);
+      disegna();
+    } catch { /* eliminato */ }
+  }
+}
+(function giroDiSincronia() {
+  controllaSincronia().finally(() => setTimeout(giroDiSincronia, 1500));
+})();
+document.addEventListener("visibilitychange", () => { if (!document.hidden) controllaSincronia(); });

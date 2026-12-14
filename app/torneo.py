@@ -1,4 +1,4 @@
-"""Top 8 simulata: 7 mazzi di un torneo vero (da TCDecks) più il tuo al posto di uno di loro, poi quarti,
+"""Top 8 simulata con i mazzi caricati dall'utente: il suo più 7 scelti a caso, posti sorteggiati, poi quarti,
 semifinali e finale, ogni turno al meglio di tre. Gli incontri tra mazzi dell'avversaria si giocano da soli;
 i tuoi li giochi tu sul tavolo (un Incontro come gli altri)."""
 import random
@@ -18,7 +18,7 @@ FASI = ["Quarti di finale", "Semifinali", "Finale"]
 
 @dataclass
 class Partecipante:
-    posto: int  # piazzamento nel torneo vero (seed)
+    posto: int  # posto nel tabellone (sorteggiato)
     nome: str  # nome del mazzo / archetipo
     giocatore: str
     lista: Lista
@@ -127,6 +127,7 @@ class Torneo:
         return {
             "id": self.id, "nome": self.nome, "fase": self.fase,
             "campione": self.campione.etichetta if self.campione else None,
+            "campione_umano": bool(self.campione and self.campione.umano),
             "partecipanti": [{"posto": p.posto, "nome": p.etichetta, "umano": p.umano}
                              for p in sorted(self.partecipanti, key=lambda p: p.posto)],
             "turni": [{"fase": FASI[i], "sfide": [{

@@ -30,6 +30,9 @@ function mostraAnalisi(a) {
   const lista = (titolo, voci, classe) => voci.length &&
     blocchi.push(el("h3", { textContent: titolo }), el("ul", { className: classe }, ...voci.map((v) => el("li", { textContent: v }))));
   lista("Problemi", a.problemi, "ko");
+  const sconosciute = a.problemi.filter((p) => p.startsWith("carta sconosciuta")).length;
+  if (sconosciute) mostraAvvisoCarte(`${sconosciute === 1 ? "Una carta della lista non è" : sconosciute + " carte della lista non sono"} ` +
+    "nel database: finché mancano il mazzo non si può usare in partita.");
   lista("Righe non capite", a.righe_non_capite || [], "ko");
   lista("Avvisi", a.avvisi, "avviso");
   $("analisi").replaceChildren(...blocchi);
@@ -49,8 +52,11 @@ async function analizza(dalTesto = false) {
 
 async function caricaElenco() {
   const mazzi = await api("/api/mazzi");
-  const voce = (m) => el("li", {}, el("button", { type: "button", className: "link", onclick: () => apri(m.nome),
-    textContent: m.origine === "tcdecks" ? `${m.info.posizione}° ${m.nome.split(" · ")[0].replace(/^TC \d+° /, "")} — ${m.info.torneo}` : `${m.nome} (${m.totale})` }));
+  const voce = (m) => el("li", { className: "voce-mazzo" },
+    el("button", { type: "button", className: "link", onclick: () => apri(m.nome), title: m.nome,
+      textContent: m.origine === "tcdecks" ? `${m.info.posizione}° ${m.nome.split(" · ")[0].replace(/^TC \d+° /, "")} — ${m.info.torneo}`
+        : `${m.nome.length > 40 ? m.nome.slice(0, 40) + "…" : m.nome} (${m.totale})` }),
+    el("button", { type: "button", className: "togli", textContent: "✕", title: "Elimina questo mazzo", onclick: () => eliminaMazzo(m.nome) }));
   $("elenco").replaceChildren(...mazzi.filter((m) => m.origine !== "tcdecks").map(voce));
   $("elenco-tc").replaceChildren(...mazzi.filter((m) => m.origine === "tcdecks").map(voce));
 }
@@ -215,35 +221,109 @@ $("salva").onclick = async () => {
   }
 };
 
-$("elimina").onclick = async () => {
-  const nome = $("nome").value.trim();
-  if (!nome || !confirm(`Eliminare il mazzo «${nome}»?`)) return;
+async function eliminaMazzo(nome) {
+  const breve = nome.length > 60 ? nome.slice(0, 60) + "…" : nome;
+  if (!nome || !confirm(`Eliminare il mazzo «${breve}»?`)) return;
   try {
     await api(`/api/mazzi/${encodeURIComponent(nome)}`, { method: "DELETE" });
-    $("nome").value = "";
-    $("lista").value = "";
-    mazzo = {}; side = {};
-    disegnaLista();
-    $("analisi").replaceChildren();
-    avvisa(`Eliminato «${nome}».`);
+    if ($("nome").value.trim() === nome.trim()) svuotaEditor();
+    avvisa(`Eliminato «${breve}».`);
     caricaElenco();
   } catch (e) {
     avvisa("Errore: " + e.message);
   }
+}
+
+$("elimina").onclick = () => {
+  const nome = $("nome").value.trim();
+  if (!nome) return avvisa("Apri prima un mazzo dall'elenco (oppure usa la ✕ accanto al suo nome).");
+  eliminaMazzo(nome);
 };
 
-$("nuovo").onclick = () => {
+function svuotaEditor() {
   $("nome").value = "";
   $("lista").value = "";
   mazzo = {}; side = {};
   disegnaLista();
   $("analisi").replaceChildren();
+}
+
+$("nuovo").onclick = () => {
+  svuotaEditor();
+  document.querySelector('.scheda[data-scheda="vista-testo"]').click();
   $("nome").focus();
+  avvisa("Scrivi il nome, poi incolla la lista qui sotto e premi «Salva».");
 };
+
+// La lista incollata o scritta nella scheda «Testo» aggiorna subito la vista «Carte» (e l'analisi).
+$("lista").addEventListener("input", () => {
+  clearTimeout(ritardoAnalisi);
+  ritardoAnalisi = setTimeout(() => analizza(true), 400);
+});
+
+// Una lista incollata per sbaglio nel campo «Nome» va nella scheda «Testo» (il nome si prende da «Deck Name:»).
+$("nome").addEventListener("paste", (e) => {
+  const testo = (e.clipboardData || window.clipboardData).getData("text");
+  if (!/[\n\t]/.test(testo.trim()) && testo.length <= 80) return;
+  e.preventDefault();
+  const nomeMazzo = /Deck Name:\s*([^\t\n]+?)\s*(?:\t|\n|$)/i.exec(testo);
+  if (nomeMazzo && !$("nome").value.trim()) $("nome").value = nomeMazzo[1];
+  $("lista").value = testo;
+  document.querySelector('.scheda[data-scheda="vista-testo"]').click();
+  analizza(true);
+  avvisa("Hai incollato una lista nel campo Nome: l'ho spostata nella scheda «Testo». Controlla il nome e premi «Salva».");
+});
+
+function mostraAvvisoCarte(testo) {
+  $("testo-avviso-carte").textContent = testo + " Scaricale da Scryfall (serve internet, una volta sola, circa un minuto).";
+  $("avviso-carte").hidden = false;
+}
+
+async function controllaCarte() {
+  try {
+    const s = await api("/api/carte/stato");
+    if (s.solo_prova) mostraAvvisoCarte(`Il database ha solo ${s.carte} carte di prova: le liste vere avranno carte sconosciute.`);
+  } catch { /* l'avviso è solo un aiuto */ }
+}
+
+$("importa-carte-subito").onclick = async () => {
+  const b = $("importa-carte-subito");
+  b.disabled = true;
+  avvisa("Scarico le carte da Scryfall (circa un minuto)…");
+  try {
+    const r = await api("/api/carte/importa", { method: "POST" });
+    $("avviso-carte").hidden = true;
+    avvisa(`Importate ${r.importate} carte dai set ammessi.`);
+    caricaElenco();
+    if ($("lista").value.trim()) analizza(true);
+  } catch (e) {
+    avvisa("Errore: " + e.message);
+  } finally {
+    b.disabled = false;
+  }
+};
+
+// Mazzi del negozio sul PC di casa (app/sincro_mazzi.py): il pulsante c'è solo nel gioco installato.
+const dataBreve = (iso) => iso ? new Date(iso).toLocaleDateString("it-IT") : "";
+async function controllaSincro() {
+  try {
+    const s = await api("/api/sincro-mazzi");
+    if (!s.disponibile) return;
+    $("sincronizza").hidden = false;
+    $("sincro-info").hidden = false;
+    $("sincro-info").textContent = s.esportato
+      ? `Mazzi del negozio: ultima esportazione del ${dataBreve(s.esportato)}. Si aggiornano da soli all'avvio.`
+      : "I mazzi del negozio si scaricano da soli all'avvio, una volta al mese.";
+  } catch { /* solo un aiuto */ }
+}
+$("sincronizza").onclick = () => operazioneLunga($("sincronizza"), "/api/sincro-mazzi",
+  "Scarico i mazzi del negozio…", (r) => { controllaSincro(); return r.messaggio; });
 
 caricaElenco();
 cercaCarte();
 disegnaLista();
+controllaCarte();
+controllaSincro();
 
 function caricaModello(m) {
   Object.assign(infoCarte, m.carte || {});

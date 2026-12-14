@@ -39,6 +39,15 @@ class Incontro:
     torneo: str = ""  # id del torneo di cui fa parte, se c'è
     primo: str = ""  # chi ha iniziato la partita in corso
     mazzo_umano: str = ""  # nome del mazzo di Marco (promemoria di sideboard, storico del Dojo)
+    # Allenatore (app/allenatore.py). Valori semplici come default: anche gli incontri salvati prima li leggono
+    # dalla classe; la lista delle note si crea con `note_allenatore` alla prima nota.
+    allenamento: bool = False
+    fermata: dict | None = None  # ultima mossa fermata dall'allenatore, in attesa di sapere cosa sceglie l'umano
+
+    @property
+    def note_allenatore(self) -> list[dict]:
+        """Cosa ha detto l'allenatore in questo incontro (per la pagella)."""
+        return self.__dict__.setdefault("_note_allenatore", [])
 
     def __post_init__(self) -> None:
         # copie: la sideboard di questo incontro non deve cambiare la lista di partenza (torneo: turno successivo)
@@ -72,6 +81,8 @@ class Incontro:
             for g in p.giocatori:
                 for zona in (Zona.CAMPO, Zona.CIMITERO, Zona.RIMOSSE):
                     self.viste[g.nome].update(c.nome for c in g[zona] if c.proprietario in ("", g.nome))
+            from app import memoria  # il gioco impara dalle partite giocate (app/memoria.py)
+            memoria.registra_partita(self)
 
     def cambia_sideboard(self, giocatore: str, entra: dict[str, int], esce: dict[str, int]) -> None:
         """Scambi uno per uno tra sideboard (entra) e mazzo (esce), solo tra una partita e l'altra."""

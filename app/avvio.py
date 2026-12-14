@@ -33,9 +33,35 @@ def ip_di_casa() -> str:
             return socket.gethostbyname(socket.gethostname())
 
 
+def gia_aperta() -> dict | None:
+    """Se il gioco è già acceso su questo PC, cosa risponde /api/salute (None se non c'è). Due server insieme
+    terrebbero due partite diverse in memoria (il PC su uno, l'iPad sull'altro) e non si vedrebbero mai."""
+    import json
+    import urllib.request
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{PORTA}/api/salute", timeout=2) as r:
+            return json.loads(r.read().decode("utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
 def main() -> None:
     import uvicorn
     rete = "--rete" in sys.argv
+    if (acceso := gia_aperta()) is not None:
+        if rete and not acceso.get("rete"):
+            print("Old School Arena è già aperta, ma SOLO per questo PC (avviata con «Old School Arena»).")
+            print("Chiudi quella finestra nera e riapri «Old School Arena (iPhone e iPad)»: così PC e iPad")
+            print("giocano sulla stessa partita.")
+        else:
+            print("Old School Arena è già aperta: uso quella (PC e iPad vedono la stessa partita).")
+            if "--senza-browser" not in sys.argv:
+                webbrowser.open(f"http://127.0.0.1:{PORTA}")
+        return
+    from app import aggiornamento
+    if aggiornamento.installazione() is not None:  # gioco installato (PC di casa): i mazzi del negozio
+        from app import sincro_mazzi
+        sincro_mazzi.all_avvio()
     if rete:
         os.environ["OSA_PASSWORD"] = password()
         print("=" * 64)

@@ -3,6 +3,9 @@ import tempfile
 
 # Prima di importare l'app: database in una cartella temporanea, non in data/.
 os.environ.setdefault("OSA_DATI", tempfile.mkdtemp(prefix="osa-test-"))
+# Il Maestro rivede le mosse in processi a parte durante la partita: nei test si rivede tutto nel processo dei test
+# (più semplice e deterministico); il ripasso in parallelo ha il suo test in test_maestro.py.
+os.environ.setdefault("OSA_MAESTRO_PARALLELO", "0")
 
 import pytest
 

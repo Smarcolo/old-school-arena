@@ -89,13 +89,17 @@ def test_sideboard_via_api():
     assert p2["incontro"]["numero"] == 2 and p2["incontro"]["liste"] is None
 
 
-def test_avversaria_automatica_dai_tornei():
+def test_avversaria_automatica_dai_tuoi_mazzi():
+    """«Automatico»: un mazzo a caso tra quelli caricati dall'utente, non quello che gioca lui, mai quelli di TCDecks."""
     from app.api.main import conn_carte
     from app.cards import mazzi
     mazzi.salva(conn_carte, "TC 1° Rossi · Torneo di prova", {"Mountain": 24, "Gray Ogre": 16}, {}, origine="tcdecks",
                 info={"torneo": "Torneo di prova", "posizione": 1, "giocatore": "", "url": ""})
-    p = client.post("/api/partite", json={}).json()
-    assert p["incontro"]["mazzo_avversaria"] == "TC 1° Rossi · Torneo di prova"
+    for _ in range(5):
+        p = client.post("/api/partite", json={"mazzo": "Verde (prova)"}).json()
+        scelto = p["incontro"]["mazzo_avversaria"]
+        assert scelto != "Verde (prova)" and not scelto.startswith("TC ")
+        assert scelto in mazzi.tuoi_mazzi_giocabili(conn_carte)
     assert any("L'avversaria gioca" in e for e in p["eventi"])
     mazzi.elimina(conn_carte, "TC 1° Rossi · Torneo di prova")
 
@@ -154,7 +158,7 @@ def test_a_fine_partita_il_maestro_studia_da_solo(monkeypatch):
     monkeypatch.setattr(dojo, "salva_analisi", lambda r, info: info)
     p = client.post("/api/partite").json()
     inc = main.partite[p["id"]]
-    main.diario[(inc.id, inc.numero)] = [(pickle.dumps(inc.partita), "passa")]
+    main.decisioni_dojo[(inc.id, inc.numero)] = [(pickle.dumps(inc.partita), "passa")]
     inc.partita.vincitore = "Tu"
     client.post(f"/api/partite/{p['id']}/comando", json={"testo": "mano"})
     r = client.post(f"/api/partite/{p['id']}/analisi").json()  # aspetta lo studio già partito

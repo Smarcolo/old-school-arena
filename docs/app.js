@@ -1,6 +1,7 @@
 let partita = null;
 const orbGiaVisti = new Set();  // lanci di Chaos Orb già animati (o già sul tavolo)
 let magiaInAttesa = null; // comando ("gioca X" o "attiva X") che aspetta il clic sul bersaglio
+let sceltaCimitero = null; // Regrowth: id della carta scelta nel pop-up del cimitero, prima di «Conferma»
 let attaccantiScelti = new Set(); // id delle tue creature scelte per attaccare
 let bloccanteScelto = null; // id della tua creatura che sta per bloccare
 let blocchiScelti = []; // coppie [id attaccante, id bloccante]
@@ -36,9 +37,39 @@ function avvisa(testo) {
   timerAvviso = setTimeout(() => m.classList.remove("visibile"), Math.max(4000, testo.length * 60));
 }
 
+// Bersagli legali mandati dal server («carta:<id>», «giocatore:Tu», «pila:<id>», «cimitero:<id>»): mentre si sceglie
+// si evidenziano solo questi e un clic su altro non manda niente.
+let bersagliValidi = null;
+
+function argomentoBersaglio(rif) {
+  const i = rif.indexOf(":");
+  const tipo = rif.slice(0, i), valore = rif.slice(i + 1);
+  if (tipo === "giocatore") return valore === "Tu" ? "me" : "avversaria";
+  return valore;
+}
+
+function eBersaglioValido(arg) {
+  return !bersagliValidi || [...bersagliValidi].some((r) => argomentoBersaglio(r) === arg);
+}
+
+// Inizia la scelta del bersaglio. `automatico`: con un solo bersaglio legale lo sceglie da solo (abilità come la
+// pompa di Mishra's Factory, che spesso può bersagliare solo se stessa).
+function chiediBersaglio(cmd, bersagli, nome, automatico = false) {
+  if (!bersagli || !bersagli.length) return avvisa(`${nome}: in questo momento non c'è nessun bersaglio legale.`);
+  if (automatico && bersagli.length === 1) return invia(`${cmd} su ${argomentoBersaglio(bersagli[0])}`);
+  magiaInAttesa = cmd;
+  bersagliValidi = new Set(bersagli);
+  document.body.classList.add("mirino");
+  avvisa(`Scegli il bersaglio di ${nome}: sono evidenziati quelli possibili (Esc o «Annulla» per tornare indietro).`);
+  disegna();
+}
+
 function scegliBersaglio(rif) {
+  if (!eBersaglioValido(rif)) return avvisa("Non è un bersaglio possibile: scegli tra quelli evidenziati, oppure «Annulla».");
   const magia = magiaInAttesa;
   magiaInAttesa = null;
+  bersagliValidi = null;
+  sceltaCimitero = null;
   document.body.classList.remove("mirino");
   invia(`${magia} su ${rif}`);
 }
@@ -99,7 +130,7 @@ function facciaTestuale(c) {
 function faccia(c) {
   // sotto c'è sempre la carta disegnata: si vede mentre l'immagine arriva o se non arriva affatto
   const contenitore = el("div", { className: "faccia" }, facciaTestuale(c));
-  if (immaginiNonDisponibili.has(c.nome)) return contenitore;
+  if (c.pedina || immaginiNonDisponibili.has(c.nome)) return contenitore;  // le pedine non hanno un'immagine
   const img = el("img", { src: urlImmagine(c.nome), alt: c.nome, draggable: false });
   img.onload = () => img.classList.add("caricata");
   img.onerror = () => { immaginiNonDisponibili.add(c.nome); img.remove(); };
@@ -113,7 +144,9 @@ function cartaEl(c, azione) {
   const inBanda = comb && comb.bande && comb.bande.some((b) => b.includes(c.id));
   const classi = ["carta", c.giocabile && "giocabile", inBanda && "in-banda", c.tappata && "tappata", c.appena_entrata && "appena-entrata", c.danni && "ferita",
     comb && comb.attaccanti.includes(c.id) && "attaccante", comb && comb.bloccanti.includes(c.id) && "bloccante",
-    (attaccantiScelti.has(c.id) || inFondoScelte.has(c.id) || bloccanteScelto === c.id || blocchiScelti.some(([, b]) => b === c.id)) && "selezionata"];
+    (attaccantiScelti.has(c.id) || inFondoScelte.has(c.id) || bloccanteScelto === c.id || blocchiScelti.some(([, b]) => b === c.id)
+      || sceltaCimitero === c.id) && "selezionata",
+    bersagliValidi && (eBersaglioValido(c.id) ? "bersaglio-valido" : "non-bersaglio")];
   const e = el("div", { className: classi.filter(Boolean).join(" ") }, faccia(c));
   e.dataset.carta = c.nome;
   e.dataset.id = c.id;
@@ -122,15 +155,15 @@ function cartaEl(c, azione) {
   const attacca = comb && comb.attaccanti.includes(c.id);
   const nota_combattimento = blocco ? (attacca ? `bloccato da ${blocco.con.map(nomeCarta).join(" + ")}` : `blocca ${blocco.con.map(nomeCarta).join(" + ")}`)
     : attacca ? (comb.bloccanti_dichiarati ? "non bloccato" : "attacca") : comb && comb.bloccanti.includes(c.id) && "blocca";
-  const note = [c.incanta && `incanta ${c.incanta}`, c.scudi && (c.scudi > 1 ? `scudo ×${c.scudi}` : "scudo"),
-    nota_combattimento].filter(Boolean);
+  const note = [c.copia_di && `${c.copia_di} (copia)`, c.incanta && `incanta ${c.incanta}`,
+    c.scudi && (c.scudi > 1 ? `scudo ×${c.scudi}` : "scudo"), nota_combattimento].filter(Boolean);
   if (note.length) e.append(el("span", { className: "nota", textContent: note.join(" · ") }));
   if (blocco) {
     e.style.setProperty("--colore-blocco", blocco.colore);
     e.classList.add("in-blocco");
     e.append(el("span", { className: "segno-blocco", textContent: `⚔${blocco.n}` }));
   }
-  e.title = [c.nome, c.tipo, c.costo, (c.abilita || []).join(", "), ...(c.attivabili || []).map((a) => "clic: " + a.testo),
+  e.title = [c.copia_di ? `${c.copia_di}, copia di ${c.nome}` : c.nome, c.tipo, c.costo, (c.abilita || []).join(", "), ...(c.attivabili || []).map((a) => "clic: " + a.testo),
     c.danni ? `${c.danni} danni` : "", c.appena_entrata ? "appena entrata" : "", c.tappata ? "tappata" : ""]
     .filter(Boolean).join(" · ");
   e.onclick = () => azione(c);
@@ -148,10 +181,6 @@ function suCampo(c, mio) {
       bloccanteScelto = c.id;
       blocchiScelti = blocchiScelti.filter(([, b]) => b !== c.id);
       avvisa(`Ora clicca la creatura attaccante che ${c.nome} deve bloccare.`);
-    } else if (mio) {
-      avvisa(c.tappata ? `${c.nome} è tappata e non può bloccare.`
-        : `${c.nome} non è una creatura: non può bloccare.` + (c.attivabili && c.attivabili.length
-          ? " Mishra's Factory va animata prima dei blocchi, quando ti fermi con «Ti attaccano!»." : ""));
     } else if (!mio && bloccanteScelto && partita.combattimento.attaccanti.includes(c.id)) {
       blocchiScelti.push([c.id, bloccanteScelto]);
       bloccanteScelto = null;
@@ -169,6 +198,7 @@ function suCampo(c, mio) {
     } else if (a.ora) opzioni.push([`Attiva ${descriviAbilita(a.testo)}`, () => attivaAbilita(c, a, i)]);
     // abilità che ora non si può usare per mancanza di mana: si vede lo stesso, con il motivo
     else if (a.motivo && a.motivo.includes("mana")) opzioni.push([`✕ ${descriviAbilita(a.testo)}`, () => avvisa(a.motivo)]);
+    if (a.in_combattimento) opzioni.push(["⚔ Anima e vai al combattimento", () => animaInCombattimento(c, i)]);
   });
   // mana a mano: tappi tu le terre (scegliendo il colore) e poi lanci; la magia usa prima il mana in riserva
   // per le terre (Mishra's Factory, City of Brass...) il mana viene per primo nel menu: è l'uso più frequente
@@ -195,6 +225,21 @@ function scegliAttaccante(c) {
   disegna();
 }
 
+// Jade Statue si anima solo durante il combattimento: dalla principale 1 si passa al combattimento e la si anima
+// subito, prima degli attacchi (poi la si tocca per attaccare, come le altre creature).
+async function animaInCombattimento(c, i) {
+  const anima = async () => {
+    const ora = partita.giocatori[0].campo.find((x) => x.id === c.id);
+    if (partita.fase === "combattimento" && ora && ora.attivabili[i] && ora.attivabili[i].ora) {
+      const r = await invia(`attiva ${c.id} ${i + 1}`);
+      if (r && !r.messaggio.startsWith("Mossa non valida")) avvisa(`${c.nome} è una creatura fino a fine combattimento: toccala per attaccare.`);
+    } else avvisa(`${c.nome}: non si è arrivati al combattimento. ` + ($("messaggio").textContent || ""));
+  };
+  const r = await invia("passa", { dopo: anima });
+  if (!r || (r.allenatore && r.allenatore.ferma)) return;  // errore, o l'allenatore ha fermato il passaggio
+  await anima();
+}
+
 function attivaAbilita(c, a, i) {
   const cmd = `attiva ${c.id} ${i + 1}`;
   // «Sacrifice an artifact / a creature» (Atog...): un menu con i tuoi artefatti (o creature) e scegli tu
@@ -217,16 +262,24 @@ function attivaAbilita(c, a, i) {
         avvisa(`Tocca la carta su cui far cadere ${c.nome}.`); disegna();
       }]]);
   }
-  if (a.bersaglio) {
+  if (a.bersaglio === "creatura_tuo_cimitero") {  // Hell's Caretaker: il pop-up del tuo cimitero, come Regrowth
+    if (!a.bersagli || !a.bersagli.length) return avvisa(`${c.nome}: nel tuo cimitero non ci sono creature.`);
     magiaInAttesa = cmd;
-    document.body.classList.add("mirino");
-    avvisa(`Scegli il bersaglio dell'abilità di ${c.nome}.`);
+    titoloCimitero = `${c.nome}: scegli la creatura del tuo cimitero da rimettere in campo`;
+    bersagliValidi = new Set(a.bersagli);
+    sceltaCimitero = null;
+    cimiteroAperto = "tu";
     return disegna();
   }
+  if (a.bersaglio) return chiediBersaglio(cmd, a.bersagli, `l'abilità di ${c.nome}`, true);
   invia(cmd);
 }
 
-// Menu sopra la carta quando un clic può voler dire più cose (attaccare o usare un'abilità).
+// Menu sopra la carta quando un clic può voler dire più cose (attaccare, mana, abilità come Mishra's Factory).
+// Si aggancia alla carta VERA sul tavolo (`menuPer`), non a una sua copia: cliccata nel riquadro «Puoi lanciare ora»,
+// il riquadro si chiude e il menu restava a mezz'aria lontano dalla carta. Dopo ogni ridisegno lo si rimette a posto.
+let menuPer = null;
+
 function apriMenu(c, opzioni) {
   const menu = $("menu-carta");
   menu.replaceChildren(el("div", { className: "titolo-menu", textContent: c.nome }),
@@ -235,40 +288,98 @@ function apriMenu(c, opzioni) {
       b.append(...(Array.isArray(testo) ? testo : [testo]));  // testo o elementi (pallini del mana)
       return b;
     }));
-  const carta = document.querySelector(`.carta[data-id="${c.id}"]`);
-  const r = carta ? carta.getBoundingClientRect() : { left: 20, top: 20, bottom: 20 };
+  menuPer = c.id;
   menu.hidden = false;
-  menu.style.left = `${Math.max(8, Math.min(r.left + scrollX, innerWidth - menu.offsetWidth - 8))}px`;
-  menu.style.top = `${r.top + scrollY - menu.offsetHeight - 6 < scrollY ? r.bottom + scrollY + 6 : r.top + scrollY - menu.offsetHeight - 6}px`;
+  const carta = document.querySelector(`main .carta[data-id="${c.id}"]`);
+  if (carta) carta.scrollIntoView({ block: "nearest", inline: "nearest" });
+  posizionaMenu();
 }
 
+function posizionaMenu() {
+  if (menuPer == null) return;
+  const menu = $("menu-carta");
+  const carta = document.querySelector(`main .carta[data-id="${menuPer}"]`);
+  if (!carta) return chiudiMenu();  // la carta non è più sul tavolo
+  const r = carta.getBoundingClientRect();
+  menu.style.left = `${Math.max(8, Math.min(r.left + scrollX, innerWidth + scrollX - menu.offsetWidth - 8))}px`;
+  menu.style.top = `${r.top - menu.offsetHeight - 6 < 0 ? r.bottom + scrollY + 6 : r.top + scrollY - menu.offsetHeight - 6}px`;
+}
+document.querySelector("main").addEventListener("scroll", posizionaMenu, { passive: true });
+addEventListener("resize", posizionaMenu);
+
 function chiudiMenu() {
+  menuPer = null;
   $("menu-carta").hidden = true;
 }
 
 async function attaccaConScelte() {
   const ids = [...attaccantiScelti];
-  if (partita.richiesta !== "attaccanti") await invia("passa");  // dalla principale 1 si va al combattimento
-  if (partita.richiesta === "attaccanti") await invia(`attacca con ${ids.join(", ")}`);
-  else avvisa("Non si è arrivati alla dichiarazione degli attaccanti: " + ($("messaggio").textContent || ""));
+  const attacca = async () => {
+    if (partita.richiesta === "attaccanti") await invia(`attacca con ${ids.join(", ")}`);
+    else avvisa("Non si è arrivati alla dichiarazione degli attaccanti: " + ($("messaggio").textContent || ""));
+  };
+  if (partita.richiesta !== "attaccanti") {  // dalla principale 1 si va al combattimento
+    const r = await invia("passa", { dopo: attacca });
+    if (r && r.allenatore && r.allenatore.ferma) return;  // l'allenatore ha fermato il passaggio al combattimento
+  }
+  await attacca();
 }
 
 function bottone(testo, azione) {
   return el("button", { type: "button", textContent: testo, onclick: azione });
 }
 
-let cambi = { entra: {}, esce: {} };
+// Sideboard tra una partita e l'altra: `sb` = mazzo e sideboard come saranno dopo i cambi (null = nessun cambio).
+// «+» e «−» parlano sempre del MAZZO, in tutte e due le colonne: «+» mette nel mazzo una copia dalla sideboard,
+// «−» toglie una copia dal mazzo e la manda in sideboard.
+let sb = null;
 const conCarta = (e, nome) => { e.dataset.carta = nome; return e; };
+const totale = (d) => Object.values(d).reduce((a, b) => a + b, 0);
 
 function apriSideboard() {
-  cambi = { entra: {}, esce: {} };
   disegnaSideboard();
 }
 
-function sposta(dove, nome, delta, massimo) {
-  const attuale = (cambi[dove][nome] || 0) + delta;
-  cambi[dove][nome] = Math.max(0, Math.min(massimo, attuale));
+// i cambi valgono solo per l'incontro e la partita in cui si sono fatti (non dopo «Riprendi» un altro incontro)
+function sbCorrente() {
+  const inc = partita && partita.incontro;
+  if (sb && (!inc || !inc.liste || sb.per !== `${partita.id}:${inc.numero}`)) sb = null;
+  return sb;
+}
+
+function sbInPreparazione() {
+  const l = partita.incontro.liste;
+  return sbCorrente() || (sb = { per: `${partita.id}:${partita.incontro.numero}`, mazzo: { ...l.mazzo }, side: { ...l.sideboard } });
+}
+
+// da `sb` agli scambi che vuole il server: entra = dalla sideboard al mazzo, esce = dal mazzo alla sideboard
+function cambiSideboard() {
+  const cambi = { entra: {}, esce: {} };
+  if (!sbCorrente()) return cambi;
+  const prima = partita.incontro.liste.mazzo;
+  for (const nome of new Set([...Object.keys(prima), ...Object.keys(sb.mazzo)])) {
+    const d = (sb.mazzo[nome] || 0) - (prima[nome] || 0);
+    if (d > 0) cambi.entra[nome] = d;
+    if (d < 0) cambi.esce[nome] = -d;
+  }
+  return cambi;
+}
+
+function spostaCopia(da, a, nome) {
+  const s = sbInPreparazione();
+  if (!(s[da][nome] > 0)) return;
+  s[da][nome] -= 1;
+  s[a][nome] = (s[a][nome] || 0) + 1;
   disegnaSideboard();
+}
+
+// null se il mazzo ha ancora lo stesso numero di carte, altrimenti cosa manca
+function sideboardSbilanciata() {
+  if (!sbCorrente()) return null;
+  const prima = totale(partita.incontro.liste.mazzo), dopo = totale(sb.mazzo);
+  if (dopo === prima) return null;
+  return dopo > prima ? `Il mazzo ha ${dopo} carte invece di ${prima}: togline ${dopo - prima}.`
+    : `Il mazzo ha ${dopo} carte invece di ${prima}: aggiungine ${prima - dopo} dalla sideboard.`;
 }
 
 function disegnaSideboard() {
@@ -276,39 +387,67 @@ function disegnaSideboard() {
   const liste = partita.incontro && partita.incontro.liste;
   if (!liste) { pannello.hidden = true; return; }
   pannello.hidden = false;
-  const tot = (d) => Object.values(d).reduce((a, b) => a + b, 0);
-  const colonna = (titolo, lista, dove, testo) => el("div", { className: "colonna" },
-    el("h3", { textContent: titolo }),
-    ...Object.entries(lista).sort().map(([nome, q]) => el("div", { className: "riga-side" },
-      conCarta(el("span", { textContent: `${q} ${nome}` }), nome),
-      el("span", { className: "cambio", textContent: cambi[dove][nome] ? `${testo} ${cambi[dove][nome]}` : "" }),
-      bottone("−", () => sposta(dove, nome, -1, q)), bottone("+", () => sposta(dove, nome, 1, q)))));
-  const pari = tot(cambi.entra) === tot(cambi.esce);
+  const ora = sbCorrente() || { mazzo: liste.mazzo, side: liste.sideboard };
+  const prima = { mazzo: liste.mazzo, side: liste.sideboard };
+  const colonna = (titolo, dove) => {
+    const nomi = [...new Set([...Object.keys(prima[dove]), ...Object.keys(ora[dove])])].sort((a, b) => a.localeCompare(b));
+    return el("div", { className: "colonna" },
+      el("h3", { textContent: `${titolo} (${totale(ora[dove])})` }),
+      ...nomi.map((nome) => {
+        const q = ora[dove][nome] || 0, d = (ora.mazzo[nome] || 0) - (prima.mazzo[nome] || 0);  // cambio nel mazzo
+        const meno = bottone("−", () => spostaCopia("mazzo", "side", nome));
+        const piu = bottone("+", () => spostaCopia("side", "mazzo", nome));
+        meno.disabled = !(ora.mazzo[nome] > 0);
+        piu.disabled = !(ora.side[nome] > 0);
+        meno.title = "Togli una copia dal mazzo (va in sideboard)";
+        piu.title = "Metti nel mazzo una copia dalla sideboard";
+        return el("div", { className: "riga-side" + (q ? "" : " esaurita") },
+          conCarta(el("span", { textContent: `${q} ${nome}` }), nome),
+          el("span", { className: "cambio", textContent: d ? (d > 0 ? `+${d} nel mazzo` : `−${-d} dal mazzo`) : "" }),
+          meno, piu);
+      }));
+  };
+  const scambi = totale(cambiSideboard().entra);
+  const problema = sideboardSbilanciata();
+  const conferma = bottone("Conferma", confermaSideboard);
+  conferma.disabled = Boolean(problema) || !scambi;
   pannello.replaceChildren(
     el("h2", { textContent: `Sideboard prima della partita ${partita.incontro.numero + 1}` }),
-    el("div", { className: "colonne" },
-      colonna("Mazzo (togli)", liste.mazzo, "esce", "esce"),
-      colonna("Sideboard (metti)", liste.sideboard, "entra", "entra")),
-    el("p", { textContent: pari ? `Scambi: ${tot(cambi.entra)}` : `Togli ${tot(cambi.entra)} carte dal mazzo per metterne ${tot(cambi.entra)} dalla sideboard (ora: ${tot(cambi.esce)}).` }),
-    bottone("Conferma", confermaSideboard), bottone("Chiudi", () => { $("pannello-sideboard").hidden = true; }));
+    el("p", { className: "dettaglio", textContent: "«+» mette una copia nel mazzo (dalla sideboard), «−» la toglie dal mazzo (va in sideboard)." }),
+    el("div", { className: "colonne" }, colonna("Mazzo", "mazzo"), colonna("Sideboard", "side")),
+    el("p", { className: problema ? "ko" : "", textContent: problema || (scambi
+      ? `${scambi} ${scambi === 1 ? "carta scambiata" : "carte scambiate"}: premi «Conferma» (o gioca la prossima partita, si applicano da soli).`
+      : "Nessun cambio.") }),
+    conferma,
+    ...(sb ? [bottone("Azzera", () => { sb = null; disegnaSideboard(); })] : []),
+    bottone("Chiudi", () => { $("pannello-sideboard").hidden = true; }));
 }
 
 async function confermaSideboard() {
+  const problema = sideboardSbilanciata();
+  if (problema) { avvisa(problema); return false; }
+  const cambi = cambiSideboard();
+  if (!totale(cambi.entra)) { sb = null; return true; }
   try {
     partita = await api(`/api/partite/${partita.id}/sideboard`, { method: "POST", body: JSON.stringify(cambi) });
-    cambi = { entra: {}, esce: {} };
-    avvisa("Sideboard aggiornata.");
+    sb = null;
+    avvisa(`Sideboard fatta: ${totale(cambi.entra)} ${totale(cambi.entra) === 1 ? "carta scambiata" : "carte scambiate"}.`);
     disegna();
     disegnaSideboard();
+    return true;
   } catch (e) {
     avvisa("Errore: " + e.message);
+    return false;
   }
 }
 
 async function prossimaPartita() {
   if (inAttesa) return;
+  // cambi di sideboard non ancora confermati: si applicano prima di iniziare (o si resta qui se il mazzo non torna)
+  if (sbCorrente() && !(await confermaSideboard())) { disegnaSideboard(); return; }
   inAttesa = true;
   $("pannello-sideboard").hidden = true;
+  sb = null;
   try {
     partita = await api(`/api/partite/${partita.id}/prossima`, { method: "POST" });
     azzeraScelteCombattimento();
@@ -347,11 +486,24 @@ function disegnaBarraCombattimento() {
       : [el("span", { textContent: m.fatti ? `Mano iniziale (mulligan fatti: ${m.fatti}).` : "Mano iniziale: la tieni?" }),
          bottone("Tengo", () => invia("tengo")),
          bottone("Mulligan", () => invia("mulligan"))]));
+  } else if (partita.richiesta === "scelta" && partita.scelta.tipo === "cerca" && partita.scelta.dal_cimitero) {
+    barra.replaceChildren(el("span", { textContent: `${partita.scelta.fonte}: scegli la carta nel riquadro in primo piano.` }));
   } else if (partita.richiesta === "scelta" && partita.scelta.tipo === "cerca") {
     const sc = partita.scelta;
     const scelta = el("select", {}, ...sc.carte.map((c) => el("option", { value: c.id, textContent: c.nome })));
     barra.replaceChildren(el("span", { textContent: sc.testo ? sc.testo.charAt(0).toUpperCase() + sc.testo.slice(1) + "." : `${sc.fonte}: scegli una carta.` }), scelta,
       bottone("Scegli", () => invia(`scelgo ${scelta.value}`)));
+  } else if (partita.richiesta === "scelta" && partita.scelta.tipo === "chain") {
+    const sc = partita.scelta;
+    barra.replaceChildren(el("span", { textContent: sc.testo }),
+      bottone("Non copiare", () => invia("chain non copio")),
+      bottone(`Paga ${sc.costo} e scegli il bersaglio`, () => chiediBersaglio("chain copia", sc.bersagli, "la copia di Chain Lightning")));
+  } else if (partita.richiesta === "scelta" && partita.scelta.tipo === "sylvan") {
+    barra.replaceChildren(el("span", { textContent: "Sylvan Library: rispondi nel riquadro in primo piano." }));
+  } else if (partita.richiesta === "scelta" && partita.scelta.tipo === "salta_turno") {
+    barra.replaceChildren(el("span", { textContent: partita.scelta.testo }),
+      bottone(`Salto il turno e stappo ${partita.scelta.fonte}`, () => invia("salto il turno")),
+      bottone("Gioco il turno", () => invia("gioco il turno")));
   } else if (partita.richiesta === "scelta" && partita.scelta.tipo === "danni") {
     const sc = partita.scelta;
     barra.replaceChildren(
@@ -389,7 +541,8 @@ function pallino(colore) {
 
 const NOMI_MANA = { W: "bianco", U: "blu", B: "nero", R: "rosso", G: "verde", C: "incolore" };
 
-// Bersagli ovvi: non serve cliccarli (Mind Twist si gioca sempre sull'avversaria).
+// Bersagli ovvi: non serve cliccarli (Mind Twist si gioca sempre sull'avversaria). Millstone NO: si può macinare
+// anche il proprio grimorio (Field of Dreams, Sylvan Library), quindi si sceglie il giocatore.
 const BERSAGLIO_OVVIO = { "Mind Twist": "avversaria", "Mirror Universe": "avversaria" };
 
 function chiediX(c) {
@@ -410,13 +563,16 @@ function suMano(c) {
   const x = chiediX(c);
   if (x === null) return;
   if (c.bersaglio && BERSAGLIO_OVVIO[c.nome]) return invia(`gioca ${c.nome}${x} su ${BERSAGLIO_OVVIO[c.nome]}`);
-  if (c.bersaglio) {
-    if (c.bersaglio === "carta_tuo_cimitero") cimiteroAperto = "tu";  // Regrowth: si sceglie nel cimitero
+  if (c.bersaglio === "carta_tuo_cimitero") {  // Regrowth: pop-up con il tuo cimitero, «Indietro» e «Conferma»
+    if (!c.bersagli || !c.bersagli.length) return avvisa(`${c.nome}: il tuo cimitero è vuoto, non c'è niente da riprendere.`);
     magiaInAttesa = `gioca ${c.nome}${x}`;
-    document.body.classList.add("mirino");
-    avvisa(`Scegli il bersaglio di ${c.nome}: clicca una creatura o il nome di un giocatore (Esc per annullare).`);
-    return;
+    titoloCimitero = null;
+    bersagliValidi = new Set(c.bersagli);
+    sceltaCimitero = null;
+    cimiteroAperto = "tu";
+    return disegna();
   }
+  if (c.bersaglio) return chiediBersaglio(`gioca ${c.nome}${x}`, c.bersagli, c.nome);
   invia(`gioca ${c.nome}${x}`);
 }
 
@@ -429,7 +585,9 @@ function fase() {
   const p = partita, comb = p.combattimento, mio = p.attivo === "Tu";
   switch (p.fase) {
     case "stap": return "Stap: si stappano le carte di chi è di turno.";
-    case "mantenimento": return "Mantenimento: scattano gli effetti di inizio turno.";
+    case "mantenimento": return mio && p.priorita === "Tu" && !p.pila.length
+      ? "Mantenimento: è il momento delle abilità «solo nel mantenimento» (es. Mirror Universe): clicca la carta, oppure «Avanti»."
+      : "Mantenimento: scattano gli effetti di inizio turno.";
     case "pescata": return mio ? "Pescata: peschi una carta." : "Pescata: l'avversaria pesca.";
     case "principale 1": return mio
       ? "Fase principale 1: gioca una terra (una per turno), creature, artefatti, incantesimi e stregonerie."
@@ -450,8 +608,15 @@ function fase() {
   return "";
 }
 
+// Con una giocata dell'avversaria in cima alla pila si suggeriscono solo le risposte che c'entrano (`risposta`):
+// «In pila c'è Sedge Troll. Ora puoi usare: Disenchant» sembrava proporre Disenchant contro la creatura.
 function giocabiliInMano() {
-  return partita.giocatori[0].mano.filter((c) => c.giocabile && !/\bLand\b/.test(c.tipo)).map((c) => c.nome);
+  const cima = partita.pila[partita.pila.length - 1];
+  const contro = cima && cima.controllore !== "Tu";
+  const mano = partita.giocatori[0].mano.filter((c) => c.giocabile && !/\bLand\b/.test(c.tipo) && (!contro || c.risposta));
+  // anche le abilità dei permanenti in campo (Time Vault, Serpent Generator...), non quelle di mana
+  const campo = contro ? [] : partita.giocatori[0].campo.filter((c) => (c.attivabili || []).some((a) => a.ora));
+  return [...mano, ...campo].map((c) => c.nome);
 }
 
 function cosaFare() {
@@ -523,7 +688,8 @@ function disegnaTurno() {
   banner.replaceChildren(
     el("div", { className: "chi" },
       el("strong", { textContent: mio ? `IL TUO TURNO (${partita.turno})` : `TURNO DELL'AVVERSARIA (${partita.turno})` }),
-      el("span", { className: "tocca" + (tocca ? " a-te" : ""), textContent: tocca ? "● tocca a te" : "○ aspetta" })),
+      el("span", { className: "tocca" + (tocca ? " a-te" : ""), textContent: tocca ? "● tocca a te" : "○ aspetta" }),
+      el("span", { className: "incontro-info", textContent: $("info").textContent })),  // nell'intestazione non ci sta
     el("ol", { className: "fasi" }, ...FASI.map((f) => el("li", {
       className: f === partita.fase ? "corrente" : "", textContent: NOMI_FASI[f] }))),
     el("div", { className: "spiegazione" },
@@ -552,12 +718,16 @@ let cimiteroAperto = null;  // "tu" / "avversaria" / null
 function disegnaGiocatore(sezione, g, umano) {
   const mioTurno = partita.attivo === g.nome && !partita.vincitore;
   sezione.classList.toggle("di-turno", mioTurno);
-  const titolo = el("h2", {
-    className: "nome-giocatore",
-    onclick: () => magiaInAttesa && scegliBersaglio(umano ? "me" : "avversaria"),
+  const arg = umano ? "me" : "avversaria";
+  // Scheda a destra: punti vita grandi, carte in mano, mana in riserva. È anche il bersaglio «giocatore».
+  const scheda = el("div", {
+    className: "scheda-giocatore nome-giocatore" + (bersagliValidi ? (eBersaglioValido(arg) ? " bersaglio-valido" : " non-bersaglio") : ""),
+    onclick: () => magiaInAttesa && scegliBersaglio(arg),
   },
     el("span", { className: "nome", textContent: umano ? "Tu" : "Avversaria" }),
     vitaEl(g, umano),
+    ...(g.veleno ? [el("span", { className: "veleno" + (g.veleno >= 7 ? " bassa" : ""),
+      title: "Segnalini veleno: con 10 si perde", textContent: `☠ ${g.veleno}/10` })] : []),
     ...(umano ? [] : [el("span", { className: "dato", textContent: `mano ${g.mano}` }),
       el("span", { className: "dorsi" }, ...Array.from({ length: Math.min(g.mano, 12) }, () => el("span", { className: "dorso" })))]),
     ...(g.riserva && g.riserva !== "vuota" ? [el("span", { className: "dato riserva", title: "Mana in riserva" },
@@ -568,12 +738,12 @@ function disegnaGiocatore(sezione, g, umano) {
   const terre = g.campo.filter((c) => /\bLand\b/.test(c.tipo) && c.forza == null);
   const altri = g.campo.filter((c) => !terre.includes(c));
   const suQuesto = (c) => suCampo(c, umano);
-  const righe = umano
-    ? [fila(altri, suQuesto, "permanenti"), fila(terre, suQuesto, "terre")]
+  const righe = umano  // le tue file nell'ordine in cui le hai messe (trascinandole)
+    ? [filaSpostabile(fila(nellOrdine(altri, "permanenti"), suQuesto, "permanenti"), "permanenti"),
+      filaSpostabile(fila(nellOrdine(terre, "terre"), suQuesto, "terre"), "terre")]
     : [fila(terre, suQuesto, "terre"), fila(altri, suQuesto, "permanenti")];
-  const campo = el("div", { className: "campo" }, ...righe);
-  if (!g.campo.length) campo.append(el("div", { className: "vuoto", textContent: "Nessun permanente in campo" }));
-  sezione.replaceChildren(titolo, el("div", { className: "area-giocatore" }, campo, mucchi(g, umano)));
+  const campo = el("div", { className: "campo" }, ...righe);  // le file vuote tengono il loro spazio
+  sezione.replaceChildren(el("div", { className: "area-giocatore" }, campo, mucchi(g, umano), scheda));
 }
 
 // Grimorio e cimitero come sul tavolo vero: il grimorio è coperto (si vede quante carte ha; con Field of Dreams
@@ -585,7 +755,7 @@ function mucchi(g, umano) {
     g.cima ? conCarta(el("div", { className: "carta mucchio-carta" }, faccia({ nome: g.cima, tipo: "", costo: "", testo: "" })), g.cima)
       : el("div", { className: "carta mucchio-carta dorso-grande" }),
     el("span", { className: "conta", textContent: g.grimorio }),
-    el("span", { className: "nome-mucchio", textContent: g.cima ? "Grimorio · cima scoperta" : "Grimorio" }));
+    el("span", { className: "nome-mucchio", textContent: g.cima ? "Grimorio\ncima scoperta" : "Grimorio" }));
   const ultima = g.cimitero[g.cimitero.length - 1];
   const cimitero = el("div", { className: "mucchio cimitero" + (g.cimitero.length ? " pieno" : ""),
     title: g.cimitero.length ? `Cimitero: ${g.cimitero.length} carte — clic per vederle tutte` : "Cimitero vuoto",
@@ -599,11 +769,38 @@ function mucchi(g, umano) {
 
 // Il cimitero si apre in un riquadro con le immagini delle carte (l'ultima entrata per prima).
 // Durante la scelta di un bersaglio (Regrowth) si clicca la carta lì dentro.
+function regrowthInCorso() {
+  return Boolean(magiaInAttesa && bersagliValidi && cimiteroAperto === "tu"
+    && [...bersagliValidi].every((r) => r.startsWith("cimitero:")));
+}
+
+// Regrowth (e magie che bersagliano una carta del tuo cimitero): il cimitero in primo piano, si sceglie la carta,
+// «Indietro» annulla il lancio, «Conferma» lancia la magia su quella carta.
+let titoloCimitero = null;  // titolo del pop-up quando non è una magia come Regrowth (Hell's Caretaker)
+
+function disegnaSceltaCimitero(box, g) {
+  const nome = magiaInAttesa.replace(/^gioca\s+/, "").replace(/\s+x=\d+$/, "");
+  const scelta = g.cimitero.find((c) => c.id === sceltaCimitero);
+  box.replaceChildren(el("div", { className: "riquadro popup-scelta" },
+    el("div", { className: "testata" }, el("h2", { textContent: titoloCimitero || `${nome}: scegli la carta del tuo cimitero da riprendere in mano` })),
+    el("div", { className: "griglia-cimitero" }, ...g.cimitero.slice().reverse().map((c) => cartaEl(c, () => {
+      if (!eBersaglioValido(c.id)) return avvisa("Questa carta non si può scegliere.");
+      sceltaCimitero = sceltaCimitero === c.id ? null : c.id;
+      disegna();
+    }))),
+    el("p", { className: "dettaglio", textContent: scelta ? `Scelta: ${scelta.nome}.` : "Clicca una carta." }),
+    el("div", { className: "azioni-popup" },
+      bottone("Indietro", () => { cimiteroAperto = null; sceltaCimitero = null; annullaBersaglio(); }),
+      Object.assign(bottone("Conferma", () => { cimiteroAperto = null; scegliBersaglio(sceltaCimitero); }),
+        { disabled: !scelta }))));
+}
+
 function disegnaCimitero() {
   const box = $("vista-cimitero");
   const g = cimiteroAperto === "tu" ? partita.giocatori[0] : cimiteroAperto === "avversaria" ? partita.giocatori[1] : null;
   box.hidden = !g || !g.cimitero.length;
   if (box.hidden) return;
+  if (regrowthInCorso()) return disegnaSceltaCimitero(box, g);
   box.replaceChildren(el("div", { className: "riquadro" },
     el("div", { className: "testata" },
       el("h2", { textContent: `Cimitero ${cimiteroAperto === "tu" ? "tuo" : "dell'avversaria"} (${g.cimitero.length})` }),
@@ -613,16 +810,260 @@ function disegnaCimitero() {
     })))));
 }
 
+// Pop-up delle scelte in primo piano: Sylvan Library e le carte da riprendere dal tuo cimitero (Recall).
+function disegnaPopupScelta() {
+  const box = $("popup-scelta");
+  const sc = partita && partita.richiesta === "scelta" ? partita.scelta : null;
+  const sylvan = Boolean(sc && sc.tipo === "sylvan");
+  const recall = Boolean(sc && sc.tipo === "cerca" && sc.dal_cimitero);
+  box.hidden = !(sylvan || recall);
+  if (!sylvan) { sylvanTenute = []; sylvanPer = null; }
+  if (!recall) sceltaDalCimitero = null;
+  if (sylvan) return disegnaSylvan(box, sc);
+  if (recall) return disegnaRiprendiDalCimitero(box, sc);
+}
+
+// Recall (e ogni scelta tra carte del tuo cimitero mentre una magia si risolve): il cimitero in primo piano, solo le
+// carte che si possono scegliere sono cliccabili; «Conferma» la riprende. Non c'è «Indietro»: la magia si sta già
+// risolvendo (resta «Annulla mossa»).
+let sceltaDalCimitero = null;
+
+function disegnaRiprendiDalCimitero(box, sc) {
+  const candidate = new Set(sc.carte.map((c) => c.id));
+  const cimitero = partita.giocatori[0].cimitero.slice().reverse();  // l'ultima entrata per prima
+  if (!candidate.has(sceltaDalCimitero)) sceltaDalCimitero = null;
+  const scelta = cimitero.find((c) => c.id === sceltaDalCimitero);
+  const conferma = bottone("Conferma", () => invia(`scelgo ${sceltaDalCimitero}`));
+  conferma.disabled = !scelta;
+  box.replaceChildren(el("div", { className: "riquadro popup-scelta" },
+    el("h2", { textContent: sc.testo.charAt(0).toUpperCase() + sc.testo.slice(1) }),
+    el("div", { className: "griglia-cimitero" }, ...cimitero.map((c) => {
+      const carta = cartaEl(c, () => {
+        if (!candidate.has(c.id)) return avvisa("Questa carta non si può scegliere.");
+        sceltaDalCimitero = sceltaDalCimitero === c.id ? null : c.id;
+        disegna();
+      });
+      carta.classList.toggle("selezionata", c.id === sceltaDalCimitero);
+      carta.classList.toggle("non-bersaglio", !candidate.has(c.id));
+      return carta;
+    })),
+    el("p", { className: "dettaglio", textContent: scelta ? `Scelta: ${scelta.nome}.` : "Clicca la carta da riprendere in mano." }),
+    el("div", { className: "azioni-popup" }, conferma)));
+}
+
+// Sylvan Library: le carte pescate in questo turno (di solito 3) in primo piano. Clicchi quelle che tieni: la prima è
+// gratis, ogni altra costa 4 vite; le altre tornano in cima al grimorio (con due puoi scegliere quale sta sopra).
+// Niente parte finché non premi «Conferma». Se pescare può far male (grimorio quasi vuoto, Underworld Dreams) il
+// motore chiede prima «peschi due carte in più?».
+let sylvanTenute = [];      // id delle carte tenute, nell'ordine dei clic
+let sylvanScambia = false;  // le due carte rimesse: true = la seconda va sopra
+let sylvanPer = null;       // a quale decisione si riferiscono le scelte (si azzerano quando cambia)
+
+function disegnaSylvan(box, sc) {
+  const chiave = `${partita.id}:${partita.turno}:${sc.fase}`;
+  if (sylvanPer !== chiave) { sylvanTenute = []; sylvanScambia = false; sylvanPer = chiave; }
+  const cartaSylvan = conCarta(el("div", { className: "carta grande" },
+    faccia({ nome: "Sylvan Library", tipo: "Enchantment", costo: "{1}{G}", testo: sc.testo_carta })), "Sylvan Library");
+  if (sc.fase === "pesca") {
+    box.replaceChildren(el("div", { className: "riquadro popup-scelta" },
+      el("h2", { textContent: "Sylvan Library: peschi due carte in più?" }), cartaSylvan,
+      el("p", { className: "oracle", textContent: sc.testo_carta }),
+      el("p", { className: "dettaglio", textContent: "Attenzione: pescare qui può costarti (grimorio quasi vuoto o "
+        + "Underworld Dreams dell'avversaria). Se peschi, poi scegli quali carte tenere." }),
+      el("div", { className: "azioni-popup" },
+        bottone("Non pescare", () => invia("sylvan non pesco")),
+        bottone("Pesca 2 carte in più", () => invia("sylvan pesco")))));
+    return;
+  }
+  const gratis = sc.carte.length - sc.da_scegliere;  // quante si tengono senza pagare (di solito 1)
+  const pagate = Math.max(0, sylvanTenute.length - gratis);
+  const vitaDopo = sc.vita - 4 * pagate;
+  const rimesse = sc.carte.filter((c) => !sylvanTenute.includes(c.id));
+  if (sylvanScambia && rimesse.length === 2) rimesse.reverse();
+  const voci = sc.carte.map((c) => {
+    const i = sylvanTenute.indexOf(c.id);
+    const carta = conCarta(el("div", { className: "carta" + (i >= 0 ? " selezionata" : "") },
+      faccia({ nome: c.nome, tipo: "", costo: "", testo: "" })), c.nome);
+    carta.onclick = () => {
+      if (i >= 0) sylvanTenute.splice(i, 1);
+      else if (sylvanTenute.length >= gratis && vitaDopo < 4) return avvisa(`Non hai abbastanza vite per tenerne un'altra (${vitaDopo}).`);
+      else sylvanTenute.push(c.id);
+      disegna();
+    };
+    const etichetta = i < 0 ? "Torna in cima al grimorio" : i < gratis ? "La tieni (gratis)" : "La tieni: −4 vite";
+    return el("div", { className: "voce-sylvan" + (i >= 0 ? " tenuta" : "") }, carta,
+      el("span", { className: "esito-sylvan" + (i >= gratis ? " paga" : ""), textContent: etichetta }));
+  });
+  const ordine = rimesse.length === 2
+    ? el("div", { className: "ordine-sylvan" },
+      el("span", { textContent: `In cima al grimorio: sopra ${rimesse[0].nome}, sotto ${rimesse[1].nome}` }),
+      bottone("Scambia l'ordine", () => { sylvanScambia = !sylvanScambia; disegna(); }))
+    : null;
+  const tieni = sylvanTenute.slice(gratis);
+  const comando = "sylvan" + (tieni.length ? ` tieni ${tieni.join(", ")}` : "")
+    + (rimesse.length ? ` cima ${rimesse.map((c) => c.id).join(", ")}` : "");
+  const conferma = bottone("Conferma", () => invia(comando));
+  conferma.disabled = sylvanTenute.length < gratis;
+  const quante = gratis === 1 ? "la carta che tieni" : `le ${gratis} carte che tieni`;
+  box.replaceChildren(el("div", { className: "riquadro popup-scelta" },
+    el("h2", { textContent: gratis ? `Sylvan Library: clicca ${quante}` : "Sylvan Library: clicca le carte che tieni" }),
+    el("p", { className: "dettaglio", textContent: (gratis ? (gratis === 1 ? "La prima è gratis" : `Le prime ${gratis} sono gratis`)
+      + "; se ne clicchi un'altra la tieni pagando 4 vite. " : "Ogni carta che tieni costa 4 vite. ")
+      + "Le altre tornano in cima al grimorio." }),
+    el("div", { className: "griglia-sylvan" }, ...voci),
+    ...(ordine ? [ordine] : []),
+    el("p", { className: "vite-sylvan", textContent: `Vite: ${sc.vita}` + (pagate ? ` → ${vitaDopo}` : "") }),
+    el("div", { className: "azioni-popup" },
+      bottone("Indietro", () => {
+        if (!sylvanTenute.length) return avvisa("Non c'è niente da togliere: clicca le carte che tieni.");
+        sylvanTenute.pop();
+        disegna();
+      }),
+      conferma)));
+}
+
 function disegnaMano() {
   const g = partita.giocatori[0];
   $("mano").replaceChildren(el("div", { className: "etichetta", textContent: `La tua mano (${g.mano.length})` }),
-    el("div", { className: "fila mano-carte" }, ...g.mano.map((c) => cartaEl(c, suMano))));
+    filaSpostabile(el("div", { className: "fila mano-carte" }, ...nellOrdine(g.mano, "mano").map((c) => cartaEl(c, suMano))), "mano"));
 }
+
+// ------------------------------------------------------------------------------------------- spostare le carte
+// Marco (2026-11-21): «vorrei poter spostare le carte». Le tue carte in campo (terre e permanenti, ognuna nella sua
+// fila) e quelle in mano si riordinano trascinandole; una carta della mano lasciata sul tuo campo si gioca (come il
+// tocco). Col mouse si trascina e basta; col dito si tiene premuta la carta (compare l'anteprima) e poi si sposta:
+// uno scorrimento veloce resta lo scorrimento della fila. L'ordine è solo del tavolo (il motore non ne sa niente):
+// sta in localStorage per incontro; le carte nuove vanno in fondo, a destra.
+const SOGLIA_TRASCINA = 6;    // px di movimento del mouse prima che un clic diventi un trascinamento
+const ATTESA_DITO = 450;      // ms di pressione prima di poter trascinare col dito (come l'anteprima di comune.js)
+let ordineCarte = {};         // fila -> id nell'ordine scelto
+let ordinePer = null;         // id dell'incontro a cui si riferisce ordineCarte
+let trascina = null;          // il trascinamento in corso
+let clicDaIgnorare = false;   // il clic che il browser manda alla fine di un trascinamento
+
+function ordineSalvato() {
+  if (ordinePer !== partita.id) {
+    ordinePer = partita.id;
+    try { ordineCarte = JSON.parse(localStorage.getItem(`osa-ordine-${partita.id}`)) || {}; } catch { ordineCarte = {}; }
+  }
+  return ordineCarte;
+}
+
+function nellOrdine(carte, chiave) {
+  const ordine = ordineSalvato()[chiave] || [];
+  const posto = (c) => { const i = ordine.indexOf(c.id); return i < 0 ? ordine.length + carte.indexOf(c) : i; };
+  return carte.slice().sort((a, b) => posto(a) - posto(b));
+}
+
+function salvaOrdine(chiave, ids) {
+  ordineSalvato()[chiave] = ids;
+  try { localStorage.setItem(`osa-ordine-${partita.id}`, JSON.stringify(ordineCarte)); } catch { /* solo una comodità */ }
+}
+
+function filaSpostabile(fila, chiave) {
+  fila.dataset.fila = chiave;
+  fila.classList.add("spostabile");
+  return fila;
+}
+
+document.addEventListener("pointerdown", (e) => {
+  const carta = e.target.closest(".fila.spostabile > .carta");
+  if (!carta || trascina || (e.pointerType === "mouse" && e.button !== 0)) return;
+  trascina = { carta, fila: carta.parentElement, id: carta.dataset.id, x: e.clientX, y: e.clientY, puntatore: e.pointerId,
+    dito: e.pointerType !== "mouse", pronto: e.pointerType === "mouse", attivo: false, prima: null };
+  if (trascina.dito) trascina.timer = setTimeout(() => { if (trascina) trascina.pronto = true; }, ATTESA_DITO);
+});
+
+document.addEventListener("pointermove", (e) => {
+  const t = trascina;
+  if (!t || e.pointerId !== t.puntatore) return;
+  const dx = e.clientX - t.x, dy = e.clientY - t.y;
+  if (!t.attivo) {
+    if (Math.hypot(dx, dy) < SOGLIA_TRASCINA) return;
+    if (!t.pronto) return finisciTrascina();  // il dito si è mosso subito: è uno scorrimento, non un trascinamento
+    if (!t.carta.isConnected) return finisciTrascina();  // il tavolo è stato ridisegnato nel frattempo
+    t.attivo = true;
+    if (typeof nascondiAnteprima === "function") nascondiAnteprima();
+    chiudiMenu();
+    // la fila scorre (overflow) e taglierebbe la carta che ne esce: si trascina una copia sopra a tutto
+    const r = t.carta.getBoundingClientRect(), w = t.carta.offsetWidth, h = t.carta.offsetHeight;
+    t.copia = t.carta.cloneNode(true);
+    t.copia.classList.add("trascinata");
+    t.copia.classList.remove("inserisci-prima", "inserisci-dopo");
+    Object.assign(t.copia.style, { left: `${r.left + r.width / 2 - w / 2}px`, top: `${r.top + r.height / 2 - h / 2}px`,
+      width: `${w}px`, height: `${h}px` });
+    t.copia.style.setProperty("--l", `${w}px`);
+    document.body.append(t.copia);
+    document.body.classList.add("trascinando");
+    t.carta.classList.add("in-viaggio");
+    // centri delle altre carte presi ADESSO, prima che lo spazio d'inserimento le sposti (niente sobbalzi)
+    const base = t.fila.getBoundingClientRect().left - t.fila.scrollLeft;
+    t.centri = [...t.fila.children].filter((c) => c !== t.carta && c.classList.contains("carta"))
+      .map((c) => { const b = c.getBoundingClientRect(); return [c, b.left + b.width / 2 - base]; });
+  }
+  t.copia.style.translate = `${dx}px ${dy}px`;
+  segnaInserimento(e.clientX, e.clientY);
+});
+
+// Dove andrebbe la carta: davanti alla prima carta della sua fila con il centro a destra del puntatore.
+function segnaInserimento(x, y) {
+  const t = trascina;
+  t.fila.querySelectorAll(".inserisci-prima, .inserisci-dopo").forEach((c) => c.classList.remove("inserisci-prima", "inserisci-dopo"));
+  $("tu").classList.remove("lascia-qui");
+  const r = t.fila.getBoundingClientRect();
+  t.dentro = y >= r.top - 30 && y <= r.bottom + 30;
+  t.sulCampo = !t.dentro && t.fila.dataset.fila === "mano" && $("tu").contains(document.elementFromPoint(x, y));
+  if (t.sulCampo) return $("tu").classList.add("lascia-qui");
+  if (!t.dentro) return;
+  const qui = x - r.left + t.fila.scrollLeft;
+  t.prima = (t.centri.find(([, centro]) => centro > qui) || [null])[0];
+  if (t.prima) t.prima.classList.add("inserisci-prima");
+  else if (t.centri.length) t.centri[t.centri.length - 1][0].classList.add("inserisci-dopo");
+}
+
+function finisciTrascina(e) {
+  const t = trascina;
+  if (!t || (e && e.pointerId !== t.puntatore)) return;
+  trascina = null;
+  clearTimeout(t.timer);
+  if (!t.attivo) return;
+  clicDaIgnorare = true;
+  setTimeout(() => { clicDaIgnorare = false; }, 400);
+  t.copia.remove();
+  document.body.classList.remove("trascinando");
+  t.carta.classList.remove("in-viaggio");
+  $("tu").classList.remove("lascia-qui");
+  t.fila.querySelectorAll(".inserisci-prima, .inserisci-dopo").forEach((c) => c.classList.remove("inserisci-prima", "inserisci-dopo"));
+  if (!e || e.type === "pointercancel" || !t.carta.isConnected) return;
+  const chiave = t.fila.dataset.fila;
+  if (t.sulCampo) {  // dalla mano al campo: la giochi, come toccandola
+    const c = partita.giocatori[0].mano.find((x) => x.id === t.id);
+    if (c && partita.richiesta !== "mulligan") suMano(c);
+    return;
+  }
+  if (!t.dentro) return;  // lasciata altrove: torna al suo posto
+  const ids = [...t.fila.children].map((c) => c.dataset.id).filter((id) => id && id !== t.id);
+  const dove = t.prima ? ids.indexOf(t.prima.dataset.id) : ids.length;
+  ids.splice(dove < 0 ? ids.length : dove, 0, t.id);
+  salvaOrdine(chiave, ids);
+  disegna();
+}
+document.addEventListener("pointerup", finisciTrascina);
+document.addEventListener("pointercancel", finisciTrascina);
+// Col dito, dopo la pressione, il movimento sposta la carta e non fa scorrere la fila né la pagina.
+document.addEventListener("touchmove", (e) => { if (trascina && trascina.pronto && trascina.dito) e.preventDefault(); }, { passive: false });
+document.addEventListener("click", (e) => {
+  if (clicDaIgnorare) { clicDaIgnorare = false; e.stopPropagation(); e.preventDefault(); }
+}, true);
+document.addEventListener("contextmenu", (e) => { if (trascina && trascina.dito) e.preventDefault(); });
 
 function disegna() {
   (partita.chaos_orb || []).forEach((l) => orbGiaVisti.add(l.chiave));  // già sul tavolo: niente animazione
   (partita.spazzate || []).forEach((l) => orbGiaVisti.add(l.chiave));
   const inc = partita.incontro;
+  const annulla = $("annulla-mossa");
+  annulla.hidden = !(inc && inc.annullabili);
+  if (inc && inc.da_annullare) annulla.title = `Annulla «${inc.da_annullare}» (Ctrl+Z)`;
   const punteggio = inc ? `Incontro ${inc.vittorie["Tu"]}-${inc.vittorie["Avversaria"]} · partita ${inc.numero}` : "";
   $("info").textContent = punteggio + (inc && inc.mazzo_avversaria ? ` · contro ${inc.mazzo_avversaria}` : "");
   disegnaTurno();
@@ -635,7 +1076,8 @@ function disegna() {
   $("pila").replaceChildren(...(pila.length
     ? pila.flatMap((o, i) => {
         const tipo = o.tipo === "abilita" ? "abilità" : o.tipo === "innesco" ? "innesco" : "magia";
-        const voce = el("div", { className: `oggetto-pila ${o.controllore === "Tu" ? "mia" : "sua"}`,
+        const voce = el("div", { className: `oggetto-pila ${o.controllore === "Tu" ? "mia" : "sua"}`
+            + (bersagliValidi ? (eBersaglioValido(o.id) ? " bersaglio-valido" : " non-bersaglio") : ""),
           title: o.testo || o.nome, onclick: () => magiaInAttesa && scegliBersaglio(o.id) },
           el("span", { className: "ordine-pila", textContent: i === 0 ? "1° si risolve" : `${i + 1}°` }),
           el("div", { className: "mini-carta" }, faccia({ nome: o.carta, tipo: tipo, costo: "" })),
@@ -651,32 +1093,65 @@ function disegna() {
     ? "Si risolve per prima la carta più a sinistra (l'ultima giocata), poi le altre verso destra." : "";
   disegnaBarraCombattimento();
   disegnaGiocataAvversaria();
-  if (inc && inc.prossima_possibile && consiglioMostratoPer !== `${partita.id}:${inc.numero}`) {
+  disegnaInterruttoreAllenatore();
+  mostraFinePartita();
+  if (inc && partita.vincitore) preparaMaestro(partita.id, inc.numero, inc.prossima_possibile);
+  if (inc && partita.vincitore && $("fine-partita").hidden  // il Maestro rivede la partita dopo l'animazione
+      && maestroMostratoPer !== `${partita.id}:${inc.numero}`) {
+    maestroMostratoPer = `${partita.id}:${inc.numero}`;
+    mostraMaestro(inc.numero, true);
+  }
+  if (inc && inc.prossima_possibile && $("fine-partita").hidden && $("pagella").hidden && $("maestro").hidden  // il consiglio arriva dopo l'animazione
+      && consiglioMostratoPer !== `${partita.id}:${inc.numero}`) {
     consiglioMostratoPer = `${partita.id}:${inc.numero}`;  // a fine partita il consiglio compare da solo, una volta
     mostraConsiglio();
   }
   disegnaCimitero();
+  disegnaPopupScelta();
   $("eventi").replaceChildren(...partita.eventi.slice().reverse().map((t) => el("li", { textContent: t })));
+  posizionaMenu();  // le carte sono state ridisegnate: il menu aperto torna accanto alla sua
 }
 
 let inAttesa = false;  // una richiesta di gioco alla volta: un doppio clic non manda due comandi
 
-async function invia(testo) {
-  if (inAttesa) return;
+// opzioni.forza: senza il controllo dell'allenatore (scelta già fatta nel suo pop-up); opzioni.dopo: cosa fare se,
+// fermata dall'allenatore, la mossa si gioca lo stesso («Gioco la mia»). Ritorna la risposta del server (o null).
+async function invia(testo, opzioni = {}) {
+  if (inAttesa) return null;
+  if (!opzioni.forza && !pagamento && /^(gioca|lancia|attiva) /.test(testo) && !/ pagando /.test(testo)
+      && localStorage.getItem(MANA_DA_SOLO) !== "1") {
+    const pagato = await chiediMana(testo);  // il riquadro «Paga il mana», se c'è da scegliere
+    if (pagato === null) return null;  // «Indietro»: niente lancio
+    testo = pagato;
+  }
   inAttesa = true;
+  // l'avversaria esperta (e l'allenatore) a volte provano le opzioni prima di decidere: se la risposta tarda, lo si dice
+  $("pensiero").textContent = allenamentoAcceso() && !opzioni.forza ? "L'allenatore prova tutte le tue mosse…" : "L'avversaria sta pensando…";
+  const pensiero = setTimeout(() => { $("pensiero").hidden = false; }, 500);
+  let r = null;
   try {
-    const r = await api(`/api/partite/${partita.id}/comando`, { method: "POST", body: JSON.stringify({ testo }) });
+    r = await api(`/api/partite/${partita.id}/comando`, { method: "POST", body: JSON.stringify({ testo, forza: Boolean(opzioni.forza) }) });
+    if (r.allenatore && r.allenatore.ferma) {  // la mossa non è partita: prima si sceglie nel pop-up
+      partita = r.partita;
+      mostraFermata(testo, r.allenatore, opzioni.dopo);
+      disegna();
+      return r;
+    }
     if (r.partita.richiesta !== partita.richiesta || !r.messaggio.startsWith("Mossa non valida")) azzeraScelteCombattimento();
     await animaChaosOrb(r.partita);  // sul tavolo di prima: l'Orb vola sulla carta colpita
     await animaSpazzate(r.partita);  // Armageddon: esplosione e via tutte le terre
     partita = r.partita;
     avvisa(r.messaggio);
     disegna();
+    if (r.allenatore) mostraNota(r.allenatore);
   } catch (e) {
     avvisa("Errore: " + e.message);
   } finally {
+    clearTimeout(pensiero);
+    $("pensiero").hidden = true;
     inAttesa = false;
   }
+  return r;
 }
 
 // Chaos Orb: la carta parte dal suo posto, vola in alto girando su sé stessa (il «flip» da almeno 30 cm) e
@@ -821,14 +1296,155 @@ function volaOrb(lancio) {
     return colpo.finished;
   }).finally(() => orb.remove());
 }
+// --- Paga il mana: scegli tu le fonti ---
+// 2026-11-28, Marco: «dal Black Lotus o dagli altri cast voglio selezionare io il mana... spesso mi tappa la Library
+// che vorrei usare per pescare, quando ho comunque libero il mana». Prima di mandare «gioca»/«attiva» il server dice
+// costo, fonti e scelta automatica (/pagamento); se c'è davvero da scegliere (fonti diverse, Black Lotus) si apre il
+// riquadro con la scelta automatica già segnata: tocchi le fonti, scegli il colore, «Paga». Il comando parte con
+// «pagando <id>:<colore>, ...». «Paga sempre da solo» lo spegne (localStorage); il pulsante 💧 in alto lo riaccende.
+const MANA_DA_SOLO = "osa-mana-da-solo";
+let pagamento = null;  // { testo, proposta, scelte: Map id -> colore, risolvi }
+
+async function chiediMana(testo) {
+  let proposta = null;
+  try {
+    proposta = (await api(`/api/partite/${partita.id}/pagamento`, { method: "POST", body: JSON.stringify({ testo }) })).proposta;
+  } catch { return testo; }  // senza risposta si paga come prima
+  if (!proposta || !proposta.scelta) return testo;
+  return new Promise((risolvi) => {
+    pagamento = { testo, proposta, scelte: new Map(proposta.piano.map(([id, col]) => [id, col])), risolvi };
+    disegnaPagamento();
+  });
+}
+
+function chiudiPagamento(risultato) {
+  const p = pagamento;
+  pagamento = null;
+  $("popup-mana").hidden = true;
+  if (p) p.risolvi(risultato);
+}
+
+// Come mana.paga del motore: con la riserva e le fonti scelte si paga il costo? Dice cosa manca e cosa avanza.
+// Come mana.paga_a_strati del motore: prima il mana delle carte scelte, poi la riserva (così, scegliendo le Plains
+// per il generico, i {U} del Black Lotus restano per la magia dopo). Dice cosa manca e cosa avanza.
+function contoMana() {
+  const { proposta, scelte } = pagamento;
+  const nuovo = {};
+  for (const [id, col] of scelte) {
+    const f = proposta.fonti.find((x) => x.id === id);
+    const chiave = f.solo_artefatti ? "A" : col;
+    nuovo[chiave] = (nuovo[chiave] || 0) + f.quantita;
+  }
+  const strati = [nuovo, { ...proposta.riserva }];
+  const manca = [];
+  for (const [k, n] of Object.entries(proposta.costo)) {
+    if (k === "generico" || k === "X") continue;
+    let resta = n;
+    for (const s of strati) {
+      const presi = Math.min(resta, s[k] || 0);
+      s[k] = (s[k] || 0) - presi;
+      resta -= presi;
+    }
+    for (let i = 0; i < resta; i++) manca.push(k);
+  }
+  let generico = proposta.costo.generico || 0;
+  for (const s of strati) {
+    if (proposta.artefatto) {
+      const presi = Math.min(generico, s.A || 0);
+      s.A = (s.A || 0) - presi;
+      generico -= presi;
+    }
+    for (const k of Object.keys(s).filter((k) => k !== "A").sort((a, b) => (a !== "C") - (b !== "C")
+      || proposta.preferiti.includes(a) - proposta.preferiti.includes(b) || s[b] - s[a])) {
+      const presi = Math.min(generico, s[k]);
+      s[k] -= presi;
+      generico -= presi;
+    }
+  }
+  const avanza = strati.flatMap((s) => Object.entries(s).filter(([k]) => k !== "A").flatMap(([k, n]) => Array(Math.max(0, n)).fill(k)));
+  return { manca, generico, avanza };
+}
+
+function simboli(lista, generico = 0) {
+  return [...(generico ? [el("span", { className: "pallino pallino-C numero", textContent: String(generico) })] : []),
+    ...lista.map((c) => pallino(c))];
+}
+
+function disegnaPagamento() {
+  const box = $("popup-mana");
+  if (!pagamento) { box.hidden = true; return; }
+  const { proposta, scelte } = pagamento;
+  const campo = partita.giocatori[0].campo;
+  const voci = proposta.fonti.map((f) => {
+    const c = campo.find((x) => x.id === f.id) || { id: f.id, nome: f.nome, tipo: "", costo: "", testo: "" };
+    const scelta = scelte.has(f.id);
+    const carta = el("div", { className: "carta" + (scelta ? " selezionata" : "") }, faccia(c));
+    carta.dataset.carta = f.nome;
+    carta.onclick = () => {
+      if (scelta) scelte.delete(f.id);
+      else scelte.set(f.id, f.colori.includes("C") ? "C" : (contoMana().manca.find((k) => f.colori.includes(k)) || f.colori[0]));
+      disegnaPagamento();
+    };
+    const colori = scelta && f.colori.length > 1 ? el("div", { className: "colori-fonte" }, ...[...f.colori].map((col) =>
+      el("button", { type: "button", className: scelte.get(f.id) === col ? "attivo" : "", title: NOMI_MANA[col],
+        onclick: () => { scelte.set(f.id, col); disegnaPagamento(); } }, pallino(col)))) : null;
+    const note = [f.quantita > 1 && `dà ${f.quantita}`, f.sacrifica && "si sacrifica", f.danno && `${f.danno} danno a te`,
+      f.altri_usi && "tappata qui, non usi l'altra abilità", f.solo_artefatti && "solo per artefatti"].filter(Boolean);
+    return el("div", { className: "voce-mana" + (scelta ? " scelta" : "") }, carta, ...(colori ? [colori] : []),
+      el("span", { className: "nota-mana", textContent: (scelta ? "la usi" : "libera") + (note.length ? " · " + note.join(" · ") : "") }));
+  });
+  const conto = contoMana();
+  const pagato = !conto.manca.length && !conto.generico;
+  const stato = pagato
+    ? el("p", { className: "conto-mana ok" }, "Pagato ✓",
+      ...(conto.avanza.length ? [" — avanza ", ...simboli(conto.avanza), " (resta nella riserva)"] : []))
+    : el("p", { className: "conto-mana" }, "Manca ", ...simboli(conto.manca, conto.generico));
+  // nessuna carta scelta: paga solo la riserva («pagando riserva»)
+  const paga = bottone("Paga", () => chiudiPagamento(`${pagamento.testo} pagando `
+    + ([...scelte].map(([id, col]) => `${id}:${col.toLowerCase()}`).join(", ") || "riserva")));
+  paga.disabled = !pagato;
+  const costo = Object.entries(proposta.costo).flatMap(([k, n]) => k in NOMI_MANA ? Array(n).fill(k) : []);
+  const riserva = Object.entries(proposta.riserva).flatMap(([k, n]) => k in NOMI_MANA ? Array(n).fill(k) : []);
+  box.replaceChildren(el("div", { className: "riquadro popup-scelta popup-mana" },
+    el("h2", {}, `Paga ${proposta.carta}: `, ...simboli(costo, proposta.costo.generico)),
+    el("p", { className: "dettaglio", textContent: "Tocca le carte per scegliere con cosa paghi (il colore sotto la carta). "
+      + "Sono già segnate quelle che userebbe il gioco." }),
+    ...(riserva.length ? [el("p", { className: "dettaglio" }, "In riserva hai ", ...simboli(riserva),
+      ": paga solo quello che le carte scelte non coprono. Per tenerlo per un'altra magia, scegli altre carte.")] : []),
+    el("div", { className: "griglia-mana" }, ...voci),
+    stato,
+    el("div", { className: "azioni-popup" },
+      bottone("Indietro", () => chiudiPagamento(null)),
+      bottone("Come sceglie il gioco", () => {
+        pagamento.scelte = new Map(proposta.piano.map(([id, col]) => [id, col]));
+        disegnaPagamento();
+      }),
+      paga),
+    el("button", { type: "button", className: "link-mana", textContent: "Paga sempre da solo (non chiedere più)",
+      onclick: () => { localStorage.setItem(MANA_DA_SOLO, "1"); aggiornaPulsanteMana(); chiudiPagamento(pagamento.testo); } })));
+  box.hidden = false;
+}
+
+function aggiornaPulsanteMana() {
+  const daSolo = localStorage.getItem(MANA_DA_SOLO) === "1";
+  const b = $("scegli-mana");
+  b.textContent = daSolo ? "💧 Mana: lo sceglie il gioco" : "💧 Mana: scegli tu";
+  b.title = daSolo ? "Clic: quando lanci scegli tu con quali carte pagare" : "Clic: il gioco paga da solo, senza chiedere";
+}
+$("scegli-mana").addEventListener("click", () => {
+  localStorage.setItem(MANA_DA_SOLO, localStorage.getItem(MANA_DA_SOLO) === "1" ? "0" : "1");
+  aggiornaPulsanteMana();
+  avvisa(localStorage.getItem(MANA_DA_SOLO) === "1" ? "Il mana lo sceglie il gioco."
+    : "Quando puoi pagare in più modi, scegli tu con quali carte.");
+});
+aggiornaPulsanteMana();
 
 async function caricaMazzi() {
   const mazzi = await api("/api/mazzi");
   const opzioni = (predefinito) => mazzi.map((m) => el("option", { value: m.nome, textContent: `${m.nome} (${m.totale})`, selected: m.nome === predefinito }));
   $("mazzo").replaceChildren(...opzioni("Verde (prova)"));
-  const tc = mazzi.filter((m) => m.origine === "tcdecks").length;
   $("mazzo-avversaria").replaceChildren(
-    el("option", { value: "auto", textContent: tc ? `Automatico (top 8 TCDecks: ${tc})` : "Automatico (nessun mazzo TCDecks: prova)", selected: true }),
+    el("option", { value: "auto", textContent: "Automatico (a caso tra i tuoi mazzi)", selected: true }),
     ...opzioni(""));
 }
 caricaMazzi();
@@ -880,7 +1496,8 @@ $("elimina-salvato").onclick = async () => {
 $("nuova").onclick = async () => {
   try {
     partita = await api("/api/partite", { method: "POST",
-      body: JSON.stringify({ mazzo: $("mazzo").value, mazzo_avversaria: $("mazzo-avversaria").value }) });
+      body: JSON.stringify({ mazzo: $("mazzo").value, mazzo_avversaria: $("mazzo-avversaria").value,
+                             allenamento: preferenzaAllenamento() }) });
   } catch (e) {
     return avvisa("Errore: " + e.message);
   }
@@ -890,12 +1507,123 @@ $("nuova").onclick = async () => {
 
 function annullaBersaglio() {
   magiaInAttesa = null;
+  bersagliValidi = null;
+  sceltaCimitero = null;
   document.body.classList.remove("mirino");
   avvisa("Annullato.");
   disegna();
 }
 
+// «Annulla mossa»: torna a prima del tuo ultimo comando (anche quello che l'avversaria ha fatto dopo).
+async function annullaMossa() {
+  if (inAttesa || !partita || !(partita.incontro && partita.incontro.annullabili)) return;
+  inAttesa = true;
+  try {
+    const r = await api(`/api/partite/${partita.id}/annulla`, { method: "POST" });
+    partita = r.partita;
+    azzeraSceltaLocale();
+    finePartitaMostrataPer = null;  // se la partita era finita e finisce di nuovo, l'animazione riparte
+    consiglioMostratoPer = null;
+    maestroMostratoPer = null;
+    maestroInArrivo.clear();
+    consiglioInArrivo.clear();
+    maestroGiro++;
+    $("maestro").hidden = true;
+    clearTimeout(timerFinePartita);
+    $("fine-partita").hidden = true;
+    document.body.classList.remove("fine-vittoria", "fine-sconfitta", "fine-pareggio");
+    avvisa(r.messaggio);
+    disegna();
+  } catch (err) {
+    avvisa("Errore: " + err.message);
+  } finally {
+    inAttesa = false;
+  }
+}
+$("annulla-mossa").onclick = annullaMossa;
+
+// Scelte a metà fatte su questo dispositivo (bersaglio, attaccanti, menu): da buttare quando la partita cambia
+// senza passare da qui (Annulla mossa, o una mossa fatta sull'altro dispositivo).
+function azzeraSceltaLocale() {
+  magiaInAttesa = null;
+  bersagliValidi = null;
+  sceltaCimitero = null;
+  rispostaPer = null;
+  document.body.classList.remove("mirino");
+  azzeraScelteCombattimento();
+  chiudiMenu();
+}
+
+// ------------------------------------------------------------------------------------------------ Sincronia
+// PC e iPad aperti sullo stesso server restano allineati: ogni secondo e mezzo si chiede al server se qualcosa è
+// cambiato (/api/sincronia). Una mossa fatta sull'altro dispositivo ridisegna il tavolo; un incontro iniziato o
+// ripreso là si apre anche qui; un torneo creato là (se qui non si sta giocando) apre la sua pagina.
+let giroVisto = null;
+const OGNI_QUANTO = 1500;
+
+async function controllaSincronia() {
+  if (document.hidden || inAttesa) return;
+  let s;
+  try {
+    s = await api(`/api/sincronia${partita ? "?id=" + encodeURIComponent(partita.id) : ""}`);
+  } catch {
+    return;  // server spento o rete assente: si riprova al giro dopo
+  }
+  if (inAttesa) return;  // nel frattempo è partita una mossa da qui: la sua risposta ha già lo stato giusto
+  const primaVolta = giroVisto === null;
+  if (s.giro === giroVisto) return;
+  giroVisto = s.giro;
+  if (partita && s.esiste === false) {
+    avvisa("Questo incontro è stato eliminato sull'altro dispositivo.");
+    return;
+  }
+  if (primaVolta) {  // appena aperta la pagina: ci si allinea solo se il tavolo mostra già un incontro vecchio
+    if (partita && s.revisione !== partita.revisione) await ricaricaDaFuori(partita.id, null);
+    return;
+  }
+  const inCorso = partita && !(partita.incontro && partita.incontro.vincitore);
+  if (s.tipo === "incontro" && (!partita || s.id !== partita.id)) {
+    await ricaricaDaFuori(s.id, "Incontro aperto sull'altro dispositivo: lo vedi anche qui.");
+  } else if (s.tipo === "incontro" && s.revisione !== partita.revisione) {
+    await ricaricaDaFuori(partita.id, "Mossa fatta sull'altro dispositivo.");
+  } else if (s.tipo === "torneo" && !inCorso) {
+    location.href = `torneo.html?id=${s.id}`;
+  }
+}
+
+async function ricaricaDaFuori(id, messaggio) {
+  let nuova;
+  try {
+    nuova = await api(`/api/partite/${id}`);
+  } catch {
+    return;
+  }
+  if (inAttesa) return;
+  const cambiaIncontro = !partita || partita.id !== nuova.id;
+  partita = nuova;
+  azzeraSceltaLocale();
+  sb = null;  // la sideboard può essere stata cambiata di là
+  $("allenatore-ferma").hidden = true;
+  if (!(partita.incontro && partita.incontro.prossima_possibile) && $("maestro").dataset.vista === "sideboard") {
+    $("maestro").hidden = true;  // la partita dopo è iniziata (anche sull'altro dispositivo): il consiglio non serve più
+    maestroGiro++;
+  }
+  if (cambiaIncontro) history.replaceState(null, "", `index.html?incontro=${partita.id}`);
+  if (messaggio) avvisa(messaggio);
+  disegna();
+}
+
+(function giroDiSincronia() {
+  controllaSincronia().finally(() => setTimeout(giroDiSincronia, OGNI_QUANTO));
+})();
+document.addEventListener("visibilitychange", () => { if (!document.hidden) controllaSincronia(); });
+
 document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.target.closest("input, textarea, select")) {
+    e.preventDefault();
+    annullaMossa();
+    return;
+  }
   if (e.key === "Escape") {
     chiudiMenu();
     if (cimiteroAperto) { cimiteroAperto = null; disegna(); }
@@ -909,7 +1637,7 @@ document.addEventListener("click", (e) => {
 
 // Giudice e registro in pannelli che si aprono solo quando servono
 function apriPannello(id) {
-  for (const altro of ["pannello-registro", "pannello-maestro"]) if (altro !== id) $(altro).hidden = true;
+  for (const altro of ["pannello-registro", "pannello-maestro", "pannello-allenatore"]) if (altro !== id) $(altro).hidden = true;
   $(id).hidden = !$(id).hidden;
 }
 // «Dove ho sbagliato?»: a fine partita il Dojo rigioca le tue decisioni e ti dice dove potevi fare meglio
@@ -991,7 +1719,7 @@ function apriMaestro(scheda) {
   return mosseDiAdesso();
 }
 document.querySelectorAll("#schede-maestro button").forEach((b) => (b.onclick = () => apriMaestro(b.dataset.scheda)));
-$("maestro").onclick = () => {
+$("apri-miyagi").onclick = () => {
   if (!partita || inAttesa) return;
   apriMaestro(partita.vincitore ? "analisi" : "adesso");
 };
@@ -1048,6 +1776,18 @@ async function mosseDiAdesso() {
     $("situazione-maestro").textContent = `Il Maestro non risponde: ${e.message}`;
   }
 }
+// iPhone in verticale: durante la partita l'intestazione si chiude in «☰ Menu» (lo stile la mostra intera solo con
+// body.menu-aperto); un comando del menu lo richiude.
+$("apri-menu").onclick = () => {
+  const aperto = document.body.classList.toggle("menu-aperto");
+  $("apri-menu").setAttribute("aria-expanded", String(aperto));
+};
+document.querySelector("header").addEventListener("click", (e) => {
+  if (e.target.closest("button") && !e.target.closest("#apri-menu")) {
+    document.body.classList.remove("menu-aperto");
+    $("apri-menu").setAttribute("aria-expanded", "false");
+  }
+});
 $("apri-registro").onclick = () => apriPannello("pannello-registro");
 document.querySelectorAll("[data-chiudi]").forEach((b) => (b.onclick = () => { $(b.dataset.chiudi).hidden = true; }));
 
@@ -1067,14 +1807,15 @@ function disegnaGiocataAvversaria() {
   // le carte con cui puoi rispondere, direttamente nel riquadro: un clic e la usi
   const io = partita.giocatori[0];
   const risposte = [
-    ...io.mano.filter((c) => c.giocabile && !/\bLand\b/.test(c.tipo)).map((c) => [c, () =>
+    // `risposta`: niente Disenchant & co. se gli unici bersagli sono permanenti tuoi (dalla mano restano lanciabili)
+    ...io.mano.filter((c) => c.giocabile && c.risposta && !/\bLand\b/.test(c.tipo)).map((c) => [c, () =>
       // contromagie e Blast su una magia in pila: il bersaglio è la magia appena lanciata
       cima.tipo === "magia" && (c.bersaglio === "magia" || (c.bersaglio === "blu" && cima.colori.includes("U"))
         || (c.bersaglio === "rosso" && cima.colori.includes("R"))) ? invia(`gioca ${c.nome} su ${cima.id}`) : suMano(c)]),
     ...io.campo.filter((c) => c.giocabile).map((c) => [c, () => suCampo(c, true)]),
   ];
   const sceltaRisposta = risposte.length ? el("div", { className: "risposte" },
-    el("div", { className: "etichetta", textContent: "Rispondi con:" }),
+    el("div", { className: "etichetta", textContent: "Puoi lanciare ora:" }),
     el("div", { className: "fila" }, ...risposte.map(([c, usa]) => cartaEl(c, () => { rispostaPer = cima.id; usa(); disegna(); })))) : null;
   const carta = el("div", { className: "carta grande" }, faccia({ nome: cima.carta, tipo: "", costo: "", testo: cima.testo }));
   carta.dataset.carta = cima.carta;
@@ -1087,50 +1828,200 @@ function disegnaGiocataAvversaria() {
     el("div", { className: "azioni-giocata" },
       bottone("Lascia risolvere", () => invia("passa")),
       ...(partita.incontro && partita.incontro.annullabili ? [bottone("↶ Annulla la mia ultima mossa", annullaMossa)] : []),
-      ...(risposte.length ? [bottone("Guarda il tavolo", () => { rispostaPer = cima.id; disegna();
-        avvisa("Clicca la carta con cui rispondi (illuminata in verde), oppure «Lascia risolvere» in alto."); })] : []))));
+      // anche se nessuna carta è proposta qui: dalla mano si può sempre lanciare quello che è lanciabile (prima, senza
+      // risposte proposte, il riquadro copriva la mano e contro Balance non si poteva rispondere)
+      ...(risposte.length || io.mano.some((c) => c.giocabile && !/\bLand\b/.test(c.tipo))
+        ? [bottone("Guarda il tavolo", () => { rispostaPer = cima.id; disegna();
+          avvisa("Clicca la carta con cui rispondi (illuminata in verde), oppure «Lascia risolvere» in alto."); })] : []))));
 }
 
 $("vista-cimitero").addEventListener("click", (e) => {
-  if (e.target.id === "vista-cimitero") { cimiteroAperto = null; disegna(); }  // clic fuori dal riquadro
+  if (e.target.id !== "vista-cimitero") return;  // clic fuori dal riquadro: lo chiude (con Regrowth = «Indietro»)
+  const regrowth = regrowthInCorso();
+  cimiteroAperto = null;
+  if (regrowth) return annullaBersaglio();
+  disegna();
 });
 
 // Consiglio di sideboard tra una partita e l'altra (dalle carte dell'avversaria viste finora)
 let consiglioMostratoPer = null;
 
-async function mostraConsiglio() {
+// Animazione di fine partita, una volta per partita: vittoria (oro, raggi e coriandoli nei colori del mana) o
+// sconfitta (tavolo in grigio, scritta che cade e trema, cenere). Un tocco la chiude; sparisce comunque da sola.
+let finePartitaMostrataPer = null;
+sulloSchermoVisibile($("fine-partita"));  // su iPhone il tavolo è più largo dello schermo (comune.js)
+let timerFinePartita = null;
+const COLORI_CORIANDOLI = ["#f8f3d8", "#3f8fd9", "#2b2620", "#d9452f", "#2f9a4a", "#f6d77a"];
+
+function chiudiFinePartita() {
+  clearTimeout(timerFinePartita);
+  $("fine-partita").hidden = true;
+  document.body.classList.remove("fine-vittoria", "fine-sconfitta", "fine-pareggio");
+  if (partita) disegna();  // ora può comparire il consiglio di sideboard
+}
+
+function mostraFinePartita() {
+  const box = $("fine-partita");
+  if (!partita.vincitore) {  // è iniziata un'altra partita
+    if (!box.hidden) {
+      box.hidden = true;
+      document.body.classList.remove("fine-vittoria", "fine-sconfitta", "fine-pareggio");
+    }
+    return;
+  }
+  const inc = partita.incontro;
+  const chiave = `${partita.id}:${inc ? inc.numero : 0}`;
+  if (finePartitaMostrataPer === chiave) return;
+  finePartitaMostrataPer = chiave;
+  const esito = partita.vincitore === "Tu" ? "vittoria" : partita.vincitore === "Pareggio" ? "pareggio" : "sconfitta";
+  const io = inc ? inc.vittorie["Tu"] : 0, lei = inc ? inc.vittorie["Avversaria"] : 0;
+  if (inc && inc.torneo_vinto) {  // finale vinta: animazione da campione al posto della vittoria normale
+    try { localStorage.setItem(`festa-${inc.torneo}`, "1"); } catch { /* senza memoria del browser: pazienza */ }
+    if (!box.hidden) chiudiFinePartita();
+    festaCampione([`Hai vinto «${inc.nome_torneo}»`, `Finale vinta ${io}-${lei}${inc.mazzo_avversaria ? ` contro ${inc.mazzo_avversaria}` : ""}`],
+      [["Vedi il tabellone", () => { location.href = `torneo.html?id=${inc.torneo}`; }]], () => disegna());
+    return;
+  }
+  const sotto = inc && inc.vincitore
+    ? (inc.vincitore === "Tu" ? `Hai vinto l'incontro ${io}-${lei}!` : `L'avversaria vince l'incontro ${lei}-${io}`)
+    : esito === "pareggio" ? "La partita non conta: si rigioca"
+    : `${esito === "vittoria" ? "Hai vinto" : "Hai perso"} la partita${inc ? ` ${inc.numero} · incontro ${io}-${lei}` : ""}`;
+  const quante = esito === "vittoria" ? 80 : esito === "sconfitta" ? 45 : 0;
+  const particelle = Array.from({ length: quante }, () => {
+    const p = el("span", { className: "particella" });
+    p.style.setProperty("--x", `${Math.random() * 100}cqw`);
+    p.style.setProperty("--ritardo", `${Math.random() * (esito === "vittoria" ? 1.8 : 3)}s`);
+    p.style.setProperty("--durata", `${(esito === "vittoria" ? 2.6 : 5) + Math.random() * 2}s`);
+    p.style.setProperty("--deriva", `${(Math.random() - .5) * 30}cqw`);
+    p.style.setProperty("--giro", `${(Math.random() - .5) * 1440}deg`);
+    p.style.setProperty("--colore", COLORI_CORIANDOLI[Math.floor(Math.random() * COLORI_CORIANDOLI.length)]);
+    return p;
+  });
+  const titoli = { vittoria: "Vittoria!", sconfitta: "Sconfitta", pareggio: "Pareggio" };
+  box.className = esito;
+  box.replaceChildren(
+    el("div", { className: "raggi" }),
+    el("div", { className: "particelle" }, ...particelle),
+    el("div", { className: "scritta" },
+      el("div", { className: "titolo-fine", textContent: titoli[esito] }),
+      el("div", { className: "sotto-fine", textContent: sotto }),
+      el("div", { className: "tocca-per-chiudere", textContent: "Tocca per continuare" }),
+      ...(inc && inc.annullabili ? [el("button", { type: "button", className: "annulla-fine",
+        textContent: "↶ Annulla l'ultima mossa", onclick: (e) => { e.stopPropagation(); annullaMossa(); } })] : [])));
+  box.onclick = chiudiFinePartita;
+  box.hidden = false;
+  document.body.classList.add(`fine-${esito}`);
+  clearTimeout(timerFinePartita);
+  timerFinePartita = setTimeout(chiudiFinePartita, esito === "vittoria" ? 4500 : 4000);
+}
+
+// Il consiglio di sideboard lo dà il Maestro, nella sua finestra (2026-11-21, Marco: «uniscilo insieme alla parte
+// che viene dopo della sideboard, in maniera chiara e simpatica»). A fine partita, se l'incontro continua, dopo la
+// mossa si passa qui con «Avanti» (passi «1 La mossa · 2 La sideboard»); dal pulsante «Consiglio sideboard» si apre
+// da solo. In primo piano solo cosa togliere e cosa mettere; piano, chi inizia e cosa aspettarsi in breve; il resto
+// in «Tutti i dettagli».
+async function mostraConsiglio(dallaMossa = false) {
+  if (!partita || !partita.incontro) return;
+  const inc = partita.incontro;
+  consiglioMostratoPer = `${partita.id}:${inc.numero}`;  // a fine partita il consiglio compare una volta sola
+  const box = $("maestro");
+  const giro = ++maestroGiro;
+  const chiudi = () => { box.hidden = true; maestroGiro++; disegna(); };
+  box.onclick = (e) => { if (e.target === box) chiudi(); };
+  box.dataset.vista = "sideboard";
+  if (box.hidden || !dallaMossa) {
+    box.replaceChildren(el("div", { className: "riquadro maestro-riquadro" }, titoloMaestro(inc.numero, dallaMossa ? 2 : 0),
+      scenaMaestro("medita", [el("p", { className: "detto-maestro", textContent: "«Guardo le sue carte. Poi le tue.»" })])));
+    box.hidden = false;
+  }
   let c;
   try {
-    c = await api(`/api/partite/${partita.id}/consiglio-sideboard`);
+    const pronto = consiglioInArrivo.get(`${partita.id}:${inc.numero}`);
+    consiglioInArrivo.delete(`${partita.id}:${inc.numero}`);  // una volta sola: dopo un cambio di sideboard si richiede
+    c = await (pronto || api(`/api/partite/${partita.id}/consiglio-sideboard`));
   } catch (e) {
+    if (giro === maestroGiro) box.hidden = true;
     return avvisa("Errore: " + e.message);
   }
-  const box = $("consiglio-sideboard");
-  const riga = (nome, n, motivo, segno) => el("li", {},
-    conCarta(el("b", { textContent: `${segno} ${n} ${nome}` }), nome), el("span", { className: "dettaglio", textContent: ` — ${motivo}` }));
-  const prossima = partita.incontro.numero + 1;
+  if (giro !== maestroGiro) return;  // chiuso nel frattempo
+  disegnaSideboardMaestro(box, c, chiudi, dallaMossa);
+}
+
+function titoloMaestro(numero, passo) {  // passo: 1 la mossa, 2 la sideboard, 0 senza passi
+  const titolo = el("h2", { textContent: `🥋 Il Maestro · partita ${numero}` });
+  if (!passo) return titolo;
+  const voce = (n, testo) => el("span", { className: "passo" + (n === passo ? " attivo" : n < passo ? " fatto" : ""),
+    textContent: `${n < passo ? "✓" : n} · ${testo}` });
+  return el("div", { className: "titolo-maestro" }, titolo,
+    el("div", { className: "passi-maestro" }, voce(1, "La mossa"), voce(2, "La sideboard")));
+}
+
+function disegnaSideboardMaestro(box, c, chiudi, dallaMossa) {
+  const inc = partita.incontro;
+  const prossima = inc.numero + 1;
   const vuoto = !Object.keys(c.entra).length;
-  box.replaceChildren(el("div", { className: "riquadro" },
-    el("h2", { textContent: `Sideboard per la partita ${prossima}` }),
-    el("p", { className: "dettaglio", textContent: `Basato su ${c.base}: ${c.visto}.` }),
-    ...(c.promemoria && c.promemoria.length ? [el("h3", { textContent: "📋 Promemoria" }),
-      el("ul", {}, ...c.promemoria.map((t) => el("li", { textContent: t })))] : []),
-    ...(vuoto ? [el("p", { textContent: "Consiglio: nessun cambio. Le carte della tua sideboard non servono più di quelle che hai nel mazzo contro quello che hai visto." })]
-      : [el("h3", { textContent: "Metti dentro" }),
-         el("ul", {}, ...Object.entries(c.entra).map(([n, q]) => riga(n, q, c.motivi_entra[n], "+"))),
-         el("h3", { textContent: "Togli" }),
-         el("ul", {}, ...Object.entries(c.esce).map(([n, q]) => riga(n, q, c.motivi_esce[n], "−")))]),
-    el("div", { className: "riga-bottoni" },
-      ...(vuoto ? [] : [
-        bottone(`Applica e gioca la partita ${prossima}`, async () => { box.hidden = true; await applicaConsiglio(c); prossimaPartita(); }),
-        bottone("Applica e ritocca", async () => { box.hidden = true; cambi = { entra: { ...c.entra }, esce: { ...c.esce } }; disegnaSideboard(); })]),
-      bottone(vuoto ? "Ok" : "Lo faccio io", () => { box.hidden = true; }))));
-  box.hidden = false;
+  const cambi = Object.values(c.entra).reduce((a, b) => a + b, 0);
+  const riga = (nome, n, motivo, segno) => el("li", {},
+    conCarta(el("b", { textContent: `${segno}${n} ${nome}` }), nome),
+    ...(motivo ? [el("span", { className: "motivo", textContent: motivo })] : []));
+  const parlato = [el("p", { className: "battuta", textContent: vuoto
+    ? "«Il tuo mazzo è già giusto contro di lei. Non cambiare le carte: cambia come le giochi.»"
+    : `«Per la partita ${prossima}, ${cambi === 1 ? "un cambio" : `${cambi} cambi`}. Il bambù che si piega al vento non si spezza.»` })];
+  if (c.promemoria && c.promemoria.length) {
+    parlato.push(el("div", { className: "promemoria-sideboard" }, el("h3", { textContent: "📋 Promemoria" }),
+      el("ul", {}, ...c.promemoria.map((t) => el("li", { textContent: t })))));
+  }
+  if (!vuoto) {
+    parlato.push(el("div", { className: "cambi-maestro" },
+      el("div", { className: "esce" }, el("h3", { textContent: "Fuori dal mazzo" }),
+        el("ul", {}, ...Object.entries(c.esce).map(([n, q]) => riga(n, q, c.motivi_esce[n], "−")))),
+      el("div", { className: "entra" }, el("h3", { textContent: "Dentro dalla sideboard" }),
+        el("ul", {}, ...Object.entries(c.entra).map(([n, q]) => riga(n, q, c.motivi_entra[n], "+"))))));
+  }
+  const piano = [...(c.piano || []).slice(0, 2), ...(c.mulligan ? [c.mulligan] : [])];
+  if (piano.length) parlato.push(el("p", { className: "dettaglio" }, el("b", { textContent: "Come giocarla: " }), piano.join(" ")));
+  if (c.chi_inizia) parlato.push(el("p", { className: "dettaglio", textContent: c.chi_inizia }));
+  if (c.aspettati && c.aspettati.length) {
+    parlato.push(el("p", { className: "dettaglio" }, el("b", { textContent: "Occhio: " }),
+      `dalla sua sideboard può arrivare ${c.aspettati.slice(0, 2).join("; ")}.`));
+  }
+  const sezione = (titolo, righe) => (righe && righe.length
+    ? [el("h4", { textContent: titolo }), el("ul", {}, ...righe.map((t) => el("li", { textContent: t })))] : []);
+  const lettura = c.lei ? ` Lei sembra un mazzo ${c.lei.toLowerCase()}, il tuo è ${c.tu.toLowerCase()}.` : "";
+  parlato.push(el("details", { className: "dettagli-maestro" }, el("summary", { textContent: "Tutti i dettagli" }),
+    el("p", { className: "dettaglio", textContent: (c.carte_viste
+      ? `Hai visto ${c.carte_viste} ${c.carte_viste === 1 ? "carta" : "carte"} dell'avversaria (${c.visto}).`
+      : "Non hai ancora visto carte dell'avversaria.") + lettura }),
+    ...sezione("Come giocare questo confronto", c.piano),
+    ...sezione("Le tue carte migliori qui", c.punti_forti),
+    ...sezione("Da non togliere", c.tieni),
+    ...sezione("Dalla sua sideboard può arrivare", c.aspettati)));
+  const via = () => { box.hidden = true; maestroGiro++; };
+  const bottoni = vuoto
+    ? [bottone(`Gioca la partita ${prossima}`, () => { via(); prossimaPartita(); }), bottone("Ok", chiudi)]
+    : [bottone(`Fai i cambi e gioca la partita ${prossima}`, async () => { via(); await applicaConsiglio(c); prossimaPartita(); }),
+       bottone("Fai i cambi e ritocca", () => { via(); applicaInPreparazione(c); disegnaSideboard(); }),
+       bottone("Faccio io", chiudi)];
+  bottoni[0].classList.add("principale");
+  // la finestra copre il pulsante in alto: da qui si può ancora annullare la mossa che ha chiuso la partita
+  if (inc.annullabili) bottoni.push(bottone("↶ Annulla l'ultima mossa", () => { via(); annullaMossa(); }));
+  box.replaceChildren(el("div", { className: "riquadro maestro-riquadro sideboard-maestro" },
+    titoloMaestro(inc.numero, dallaMossa ? 2 : 0), scenaMaestro("indica", parlato), el("div", { className: "riga-bottoni" }, ...bottoni)));
+  fermaInPosa(box);
+}
+
+// il consiglio dentro il pannello della sideboard, da ritoccare con «−» e «+» prima di confermare
+function applicaInPreparazione(c) {
+  sb = null;
+  const s = sbInPreparazione();
+  for (const [nome, q] of Object.entries(c.entra)) { s.side[nome] -= q; s.mazzo[nome] = (s.mazzo[nome] || 0) + q; }
+  for (const [nome, q] of Object.entries(c.esce)) { s.mazzo[nome] -= q; s.side[nome] = (s.side[nome] || 0) + q; }
 }
 
 async function applicaConsiglio(c) {
   try {
     partita = await api(`/api/partite/${partita.id}/sideboard`, { method: "POST", body: JSON.stringify({ entra: c.entra, esce: c.esce }) });
+    sb = null;
     avvisa("Sideboard fatta come consigliato.");
   } catch (e) {
     avvisa("Errore: " + e.message);
@@ -1142,30 +2033,433 @@ api("/api/versione").then((v) => {
   $("versione").textContent = `v ${v.versione}`;
 }).catch(() => {});
 
-// «Annulla»: torna a prima della tua ultima mossa (anche più volte, dentro la partita in corso)
-async function annullaMossa() {
-  if (inAttesa) return;
-  inAttesa = true;
-  try {
-    const r = await api(`/api/partite/${partita.id}/annulla`, { method: "POST" });
-    azzeraScelteCombattimento();
-    magiaInAttesa = null;
-    rispostaPer = null;
-    document.body.classList.remove("mirino");
-    partita = r.partita;
-    avvisa(r.messaggio);
+// ------------------------------------------------------------------------------------------------ Allenatore
+// Acceso, il server controlla ogni mossa importante prima di eseguirla (app/allenatore.py): se c'è di meglio la
+// ferma e qui compare «✋ Aspetta!» con il consiglio, il perché e tre scelte. Dopo le mosse buone possono arrivare
+// note da pro (in basso a sinistra) e a fine partita la pagella.
+let timerNota = null;
+const noteSessione = [];  // note dell'allenatore viste da quando la pagina è aperta
+
+function preferenzaAllenamento() {  // per i nuovi incontri: l'ultima scelta fatta su questo dispositivo
+  try { return localStorage.getItem("osa-allenamento") === "1"; } catch { return false; }
+}
+
+function allenamentoAcceso() {
+  return partita && partita.incontro ? Boolean(partita.incontro.allenamento) : preferenzaAllenamento();
+}
+
+function disegnaInterruttoreAllenatore() {
+  const acceso = allenamentoAcceso();
+  $("apri-allenatore").classList.toggle("acceso", acceso);
+  $("apri-allenatore").textContent = acceso ? "🎓 Allenatore ON" : "🎓 Allenatore";
+  $("interruttore-allenamento").classList.toggle("acceso", acceso);
+  $("interruttore-allenamento").textContent = acceso ? "Allenamento: ACCESO (tocca per spegnere)"
+    : "Allenamento: spento (tocca per accendere)";
+}
+
+async function cambiaAllenamento() {
+  const attivo = !allenamentoAcceso();
+  try { localStorage.setItem("osa-allenamento", attivo ? "1" : "0"); } catch { /* solo una comodità */ }
+  if (partita && partita.incontro) {
+    try {
+      partita = await api(`/api/partite/${partita.id}/allenatore`, { method: "POST", body: JSON.stringify({ attivo }) });
+    } catch (e) {
+      return avvisa("Errore: " + e.message);
+    }
     disegna();
-  } catch (e) {
-    avvisa("Errore: " + e.message);
-  } finally {
-    inAttesa = false;
+  } else {
+    disegnaInterruttoreAllenatore();
+  }
+  avvisa(attivo ? "Allenatore acceso: prima di ogni mossa importante controllo se c'è di meglio."
+    : "Allenatore spento: adesso giochi senza aiuti.");
+}
+
+async function eseguiConsiglio(comandi) {
+  for (const c of comandi) {
+    const r = await invia(c, { forza: true });
+    if (!r || r.messaggio.startsWith("Mossa non valida") || partita.vincitore) break;
   }
 }
 
-document.addEventListener("keydown", (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && partita && partita.incontro && partita.incontro.annullabili
-      && !["INPUT", "TEXTAREA"].includes(document.activeElement.tagName)) {
-    e.preventDefault();
-    annullaMossa();
+function elencoPunti(righe) {
+  return el("ul", {}, ...righe.map((t) => el("li", { textContent: t })));
+}
+
+function barraStima(etichetta, valore, classe) {
+  const pieno = el("span", { className: "pieno" });
+  pieno.style.width = `${Math.round(valore * 100)}%`;
+  return el("div", { className: `stima ${classe}` }, el("span", { className: "etichetta-stima", textContent: etichetta }),
+    el("span", { className: "barra" }, pieno), el("b", { textContent: `${Math.round(valore * 100)}%` }));
+}
+
+function mostraFermata(testo, a, dopo) {
+  const box = $("allenatore-ferma");
+  const chiudi = () => { box.hidden = true; };
+  noteSessione.push(`✋ Volevi ${a.tua}; meglio: ${a.consiglio}.`);
+  disegnaNoteSessione();
+  const stime = a.stima_tua !== null && a.stima_tua !== undefined;
+  box.replaceChildren(el("div", { className: "riquadro" },
+    el("h2", { textContent: "✋ Aspetta!" }),
+    el("p", {}, "Vuoi ", el("b", { textContent: a.tua }), "."),
+    el("p", { className: "consiglio-coach" }, "Io farei: ", el("b", { textContent: a.consiglio })),
+    el("h3", { textContent: "Perché" }),
+    elencoPunti(a.perche),
+    ...(a.trucchi.length ? [el("h3", { textContent: "Da pro" }), elencoPunti(a.trucchi)] : []),
+    ...(stime ? [
+      el("div", { className: "stime" }, barraStima("La tua mossa", a.stima_tua, "tua"), barraStima("La mia", a.stima_mia, "mia")),
+      el("p", { className: "dettaglio", textContent: "Partite giocate in anticipo da questa posizione, senza conoscere la "
+        + "sua mano: è una stima, non una certezza." })] : []),
+    el("div", { className: "riga-bottoni" },
+      bottone("👍 Fai come dico io", () => { chiudi(); eseguiConsiglio(a.comandi); }),
+      bottone("Gioco la mia", async () => {
+        chiudi();
+        const r = await invia(testo, { forza: true });
+        if (r && dopo && !r.messaggio.startsWith("Mossa non valida")) await dopo();
+      }),
+      bottone("Ci ripenso", () => { chiudi(); avvisa("Pensaci con calma: la mossa non è partita."); }))));
+  box.hidden = false;
+}
+
+function mostraNota(a) {
+  const righe = [...(a.lode ? ["👍 " + a.lode] : []), ...a.trucchi.map((t) => "💡 " + t)];
+  if (!righe.length) return;
+  noteSessione.push(...righe);
+  disegnaNoteSessione();
+  const box = $("nota-allenatore");
+  box.replaceChildren(el("div", { className: "titolo-nota", textContent: "🎓 Allenatore" }),
+    ...righe.map((t) => el("p", { textContent: t })));
+  box.hidden = false;
+  box.onclick = () => { box.hidden = true; };
+  clearTimeout(timerNota);
+  timerNota = setTimeout(() => { box.hidden = true; }, Math.max(8000, righe.join(" ").length * 70));
+}
+
+function disegnaNoteSessione() {
+  $("elenco-note-allenatore").replaceChildren(...noteSessione.slice(-30).reverse().map((t) => el("li", { textContent: t })));
+}
+
+async function chiediConsiglio() {
+  const box = $("risposta-allenatore");
+  if (!partita) return box.replaceChildren(el("p", { textContent: "Prima inizia una partita." }));
+  box.replaceChildren(el("p", { className: "dettaglio", textContent: "Ci penso: provo tutte le tue mosse…" }));
+  let c;
+  try {
+    c = await api(`/api/partite/${partita.id}/allenatore/consiglio`);
+  } catch (e) {
+    return box.replaceChildren(el("p", { textContent: "Errore: " + e.message }));
   }
-});
+  const fattibile = c.comandi.length && c.consiglio && c.consiglio !== "passa";
+  box.replaceChildren(
+    ...(c.consiglio ? [el("p", { className: "consiglio-coach" }, "Io farei: ", el("b", { textContent: c.consiglio }))] : []),
+    elencoPunti(c.perche),
+    ...(c.lettura && c.lettura.length ? [el("h3", { textContent: "🧠 Come la vedo" }), elencoPunti(c.lettura)] : []),
+    ...(c.attenzione.length ? [el("h3", { textContent: "Attenzione" }), elencoPunti(c.attenzione)] : []),
+    ...(fattibile ? [bottone("Fallo", () => eseguiConsiglio(c.comandi))] : []));
+}
+
+async function mostraGuida() {
+  const box = $("risposta-allenatore");
+  if (!partita) return box.replaceChildren(el("p", { textContent: "Prima inizia una partita: la guida parla del mazzo che giochi." }));
+  let g;
+  try {
+    g = await api(`/api/partite/${partita.id}/allenatore/mazzo`);
+  } catch (e) {
+    return box.replaceChildren(el("p", { textContent: "Errore: " + e.message }));
+  }
+  const n = g.numeri;
+  box.replaceChildren(
+    el("h3", { textContent: `Il tuo mazzo: ${g.tipo}` }),
+    el("p", { className: "dettaglio", textContent: `${n.creature} creature · ${n.terre} terre · ${n.bruciature} bruciature · `
+      + `${n.contromagie} contromagie · ${n.rimozioni} rimozioni · ${n.acceleratori} acceleratori` }),
+    el("p", { textContent: g.piano }),
+    el("h3", { textContent: "Mulligan" }),
+    el("p", { textContent: g.mulligan }),
+    el("h3", { textContent: "Le carte chiave" }),
+    el("ul", { className: "guida-carte" }, ...g.carte.map((c) =>
+      el("li", {}, conCarta(el("b", { textContent: c.nome }), c.nome), el("span", { textContent: " — " + c.consiglio })))));
+}
+
+async function mostraPagella() {
+  if (!partita) return;
+  const box = $("pagella");
+  const chiudi = () => { box.hidden = true; disegna(); };
+  // subito visibile (anche mentre arriva): così il consiglio di sideboard aspetta che la pagella sia chiusa
+  box.replaceChildren(el("div", { className: "riquadro" }, el("p", { textContent: "Preparo la pagella…" })));
+  box.hidden = false;
+  let p;
+  try {
+    p = await api(`/api/partite/${partita.id}/allenatore/pagella`);
+  } catch (e) {
+    box.hidden = true;
+    return avvisa("Errore: " + e.message);
+  }
+  const riepilogo = (x) => `${x.fermate} ${x.fermate === 1 ? "mossa fermata" : "mosse fermate"} (seguite ${x.seguiti}, `
+    + `ignorate ${x.ignorati}) · ${x.lodi} ${x.lodi === 1 ? "lode" : "lodi"}`;
+  box.replaceChildren(el("div", { className: "riquadro" },
+    el("h2", { textContent: `📋 Pagella della partita ${p.numero}` }),
+    el("p", { textContent: p.partita.giudizio }),
+    el("p", { className: "dettaglio", textContent: riepilogo(p.partita) }),
+    ...(p.partita.da_rivedere.length ? [el("h3", { textContent: "Da rivedere (consigli che non hai seguito)" }),
+      el("ul", {}, ...p.partita.da_rivedere.map((d) => el("li", {},
+        el("b", { textContent: `Turno ${d.turno}: ` }), `hai scelto «${d.tua}», meglio «${d.consiglio}». `,
+        el("span", { className: "dettaglio", textContent: d.perche[0] || "" }))))] : []),
+    ...(p.numero > 1 ? [el("h3", { textContent: "Tutto l'incontro" }), el("p", { className: "dettaglio", textContent: riepilogo(p.incontro) })] : []),
+    el("div", { className: "riga-bottoni" }, bottone("Ok", chiudi))));
+  box.onclick = (e) => { if (e.target === box) chiudi(); };
+}
+
+$("apri-allenatore").onclick = () => apriPannello("pannello-allenatore");
+$("interruttore-allenamento").onclick = cambiaAllenamento;
+$("chiedi-consiglio").onclick = chiediConsiglio;
+$("apri-guida").onclick = mostraGuida;
+$("apri-pagella").onclick = mostraPagella;
+$("apri-maestro").onclick = () => mostraMaestro(null, false);
+disegnaInterruttoreAllenatore();
+
+// -------------------------------------------------------------------------------------------- Il Maestro del Dojo
+// A fine partita il Maestro rivede le tue mosse importanti (app/maestro.py) e ti dice la mossa più importante che hai
+// sbagliato, cosa avresti dovuto fare e quale kata del Dojo rileggere. Il server rivede un pezzo alla volta (circa 2 s a chiamata): qui si
+// richiama finché non ha finito, mostrando gli errori man mano che li trova. L'ultimo resoconto resta nel browser
+// (localStorage «osa-maestro-ultima») e il Dojo lo mostra in cima alla pagina.
+let maestroMostratoPer = null;
+// Più veloce (2026-11-23, Marco: «devi fare in modo che il dojo sia più veloce»): appena la partita finisce, durante
+// l'animazione, si chiede già il resoconto del Maestro (finché non è finito) e il consiglio di sideboard. Quando la
+// finestra del Maestro si apre, la mossa è già pronta e il tai chi parte subito; «Annulla mossa» butta via tutto.
+const maestroInArrivo = new Map();  // «id:numero» -> Promise del resoconto finito (null se qualcosa va storto)
+const consiglioInArrivo = new Map();  // «id:numero» -> Promise del consiglio di sideboard
+function preparaMaestro(id, numero, conSideboard) {
+  const chiave = `${id}:${numero}`;
+  if (!maestroInArrivo.has(chiave)) {
+    maestroInArrivo.set(chiave, (async () => {
+      let r = null;
+      for (let i = 0; i < 300 && !(r && (r.finito || !r.totale)); i++) {
+        r = await api(`/api/partite/${id}/maestro?numero=${numero}`, { method: "POST" });
+      }
+      return r && (r.finito || !r.totale) ? r : null;
+    })().catch(() => null));
+  }
+  if (conSideboard && !consiglioInArrivo.has(chiave)) {
+    const c = maestroInArrivo.get(chiave).then(() => api(`/api/partite/${id}/consiglio-sideboard`));
+    c.catch(() => consiglioInArrivo.delete(chiave));  // un errore: lo richiederà mostraConsiglio
+    consiglioInArrivo.set(chiave, c);
+  }
+}
+let maestroGiro = 0;  // ogni apertura ha il suo numero: chiudendo, il giro vecchio smette di chiamare il server
+
+function linkKata(n, titolo) {
+  return el("a", { className: "link-kata", href: `dojo.html#kata-${n}`, target: "_blank", rel: "noopener",
+    textContent: `🥋 Kata ${n}: ${titolo}` });
+}
+
+// Il Maestro (2026-11-21, Marco: «un maestro giapponese, una sola mossa, la più importante, e cosa dovevo fare con
+// un movimento di tai chi»): un vecchio maestro disegnato in SVG. Mentre rivede medita; poi fa «mani come nuvole»
+// (la tua mossa se ne va col vento), raccoglie l'energia e la spinge verso il fumetto, dove arriva la mossa giusta.
+// Le braccia girano con SMIL (animateTransform con il centro esplicito: va anche su Safari, come l'intro), le
+// scritte con le animazioni CSS sugli stessi tempi. Un tocco sulla scena salta alla fine; ↻ rifà il movimento.
+const TAICHI_DURATA = 3.6;  // secondi (era 6,5: «il dojo deve essere più veloce», 2026-11-23): alla fine resta ferma l'ultima posa (fill="freeze")
+const TAICHI_TEMPI = [0, 0.12, 0.3, 0.48, 0.62, 0.8, 1];  // basse, sx su, dx su, sx su, raccoglie, apre, ferma
+const PELLE = "#e2b48a", GI = "#efe9dc", GI_OMBRA = "#c9bfa9";
+
+function animaPosa(tipo, valori) {
+  const curve = TAICHI_TEMPI.slice(1).map(() => ".45 0 .55 1").join(";");
+  return `<animateTransform attributeName="transform" type="${tipo}" dur="${TAICHI_DURATA}s" fill="freeze"
+    calcMode="spline" keyTimes="${TAICHI_TEMPI.join(";")}" keySplines="${curve}" values="${valori.join(";")}"/>`;
+}
+
+// Un braccio: spalla (sx, sy) → gomito (ex, ey) → mano (hx, hy) nella posa di riposo (mani davanti alla pancia);
+// `spalla` e `gomito` sono gli angoli delle pose nei TAICHI_TEMPI (calcolati per le lunghezze 34 e 36). Posa finale:
+// la mano sinistra preme l'energia verso il basso, la destra si apre verso il fumetto.
+function braccioMaestro([sx, sy], [ex, ey], [hx, hy], spalla, gomito, anima) {
+  const verso = Math.atan2(hy - ey, hx - ex) * 180 / Math.PI;  // mano aperta, dita lungo l'avambraccio
+  const giro = (angoli, cx, cy) => (anima ? animaPosa("rotate", angoli.map((a) => `${a} ${cx} ${cy}`)) : "");
+  return `<g transform="rotate(0 ${sx} ${sy})">${giro(spalla, sx, sy)}
+      <line x1="${sx}" y1="${sy}" x2="${ex}" y2="${ey}" stroke="${GI_OMBRA}" stroke-width="17" stroke-linecap="round"/>
+      <line x1="${sx}" y1="${sy}" x2="${ex}" y2="${ey}" stroke="${GI}" stroke-width="15" stroke-linecap="round"/>
+      <g transform="rotate(0 ${ex} ${ey})">${giro(gomito, ex, ey)}
+        <line x1="${ex}" y1="${ey}" x2="${hx}" y2="${hy}" stroke="${GI_OMBRA}" stroke-width="14" stroke-linecap="round"/>
+        <line x1="${ex}" y1="${ey}" x2="${hx}" y2="${hy}" stroke="${GI}" stroke-width="12" stroke-linecap="round"/>
+        <ellipse cx="${hx}" cy="${hy}" rx="8" ry="5" transform="rotate(${verso} ${hx} ${hy})" fill="${PELLE}"
+          stroke="#b98a60" stroke-width=".8"/>
+      </g>
+    </g>`;
+}
+
+function figuraMaestro(modo) {  // "medita" | "taichi" | "inchino" | "indica" (il tai chi fermo alla fine)
+  const taichi = modo === "taichi" || modo === "indica";
+  const oscilla = taichi ? animaPosa("translate", ["0 0", "-3 2", "3 2", "-3 2", "0 3", "3 1", "3 1"]) : "";
+  const inchino = modo === "inchino" ? `<animateTransform attributeName="transform" type="translate" dur="1.4s"
+    begin="0.5s" repeatCount="2" values="0 0;0 8;0 8;0 0" keyTimes="0;.35;.6;1" fill="freeze"/>` : "";
+  const enso = taichi
+    ? `<animate attributeName="stroke-dashoffset" from="603" to="45" dur="1.8s" begin="0.2s" fill="freeze"/>` : "";
+  const qi = taichi ? `<circle cx="110" cy="156" r="0" fill="#ffd77a" opacity="0">
+      <animate attributeName="r" dur="${TAICHI_DURATA}s" fill="freeze" keyTimes="0;.6;.7;.8;.9;1" values="0;0;7;9;5;5"/>
+      <animate attributeName="cx" dur="${TAICHI_DURATA}s" fill="freeze" keyTimes="0;.6;.7;.8;.9;1" values="110;110;110;200;245;245"/>
+      <animate attributeName="cy" dur="${TAICHI_DURATA}s" fill="freeze" keyTimes="0;.6;.7;.8;.9;1" values="156;156;150;98;95;95"/>
+      <animate attributeName="opacity" dur="${TAICHI_DURATA}s" fill="freeze" keyTimes="0;.6;.66;.86;.9;1" values="0;0;1;1;0;0"/>
+    </circle>` : "";
+  const alone = taichi
+    ? `<animate attributeName="opacity" dur="${TAICHI_DURATA}s" fill="freeze" keyTimes="0;.58;.66;.86;1" values="0;0;1;.3;0"/>` : "";
+  return `<svg viewBox="0 0 220 270" role="img" aria-label="Il Maestro del Dojo">
+  <defs><radialGradient id="alone-qi"><stop offset="0" stop-color="#ffd77a" stop-opacity=".55"/>
+    <stop offset="1" stop-color="#ffd77a" stop-opacity="0"/></radialGradient></defs>
+  <circle cx="110" cy="128" r="96" fill="none" stroke="#b8504a" stroke-opacity=".55" stroke-width="9"
+    stroke-linecap="round" stroke-dasharray="603" stroke-dashoffset="${taichi ? 603 : 45}" transform="rotate(-115 110 128)">${enso}</circle>
+  <g opacity=".22" fill="#fff">
+    <ellipse cx="80" cy="258" rx="70" ry="7"><animate attributeName="cx" values="80;96;80" dur="7s" repeatCount="indefinite"/></ellipse>
+    <ellipse cx="150" cy="262" rx="60" ry="6"><animate attributeName="cx" values="150;132;150" dur="9s" repeatCount="indefinite"/></ellipse>
+  </g>
+  <g>${oscilla}
+    <path d="M84 178 L136 178 L162 247 L141 251 L110 202 L79 251 L58 247 Z" fill="${GI}" stroke="${GI_OMBRA}" stroke-width="1.5"/>
+    <ellipse cx="62" cy="252" rx="11" ry="5" fill="#1d1b19"/><ellipse cx="158" cy="252" rx="11" ry="5" fill="#1d1b19"/>
+    <g>${inchino}
+      <path d="M78 114 Q80 104 93 102 L127 102 Q140 104 142 114 L138 182 L82 182 Z" fill="${GI}" stroke="${GI_OMBRA}" stroke-width="1.5"/>
+      <path d="M99 102 L110 126 L121 102 Z" fill="${PELLE}"/>
+      <path d="M97 102 L110 142 M123 102 L110 142" stroke="${GI_OMBRA}" stroke-width="3" fill="none"/>
+      <rect x="81" y="166" width="58" height="9" rx="2" fill="#1d1b19"/>
+      <path d="M108 174 l-7 17 h5 l4 -12 l4 12 h5 l-7 -17 z" fill="#1d1b19"/>
+      <rect x="103" y="94" width="14" height="12" fill="${PELLE}"/>
+      <ellipse cx="89" cy="82" rx="4" ry="6" fill="${PELLE}"/><ellipse cx="131" cy="82" rx="4" ry="6" fill="${PELLE}"/>
+      <circle cx="110" cy="79" r="21" fill="${PELLE}"/>
+      <path d="M90 68 q-5 9 -1 22 q4 -2 5 -9 z M130 68 q5 9 1 22 q-4 -2 -5 -9 z" fill="#d6d6d6"/>
+      <ellipse cx="103" cy="65" rx="5" ry="2.5" fill="#fff" opacity=".25"/>
+      <path d="M94 72 q6 -5 13 -1 M113 71 q7 -4 13 1" stroke="#f4f4f4" stroke-width="3.2" fill="none" stroke-linecap="round"/>
+      <path d="M97 78 q4 3 8 0 M115 78 q4 3 8 0" stroke="#4a3020" stroke-width="1.6" fill="none" stroke-linecap="round"/>
+      <path d="M93 81 l-3 2 M127 81 l3 2" stroke="#b98a60" stroke-width="1" fill="none"/>
+      <path d="M110 79 q-3 7 0 8" stroke="#b98a60" stroke-width="1.4" fill="none" stroke-linecap="round"/>
+      <path d="M105 104 q5 14 5 17 q0 -3 5 -17 q-5 2 -10 0 z" fill="#f2f2f2"/>
+      <path d="M110 89 C102 87 96 92 94 103 C98 96 104 93 110 93 C116 93 122 96 126 103 C124 92 118 87 110 89 Z" fill="#f2f2f2"/>
+      <circle cx="110" cy="140" r="26" fill="url(#alone-qi)" opacity="0">${alone}</circle>
+      ${braccioMaestro([84, 112], [72.4, 143.9], [106.2, 156.3], [0, 25, 0, 25, 0, 15, 15], [0, -75, 0, -75, 0, -35, -35], taichi)}
+      ${braccioMaestro([136, 112], [147.6, 143.9], [113.8, 156.3], [0, 0, -25, 0, 0, -80, -80], [0, 0, 75, 0, 0, -95, -95], taichi)}
+    </g>
+  </g>
+  ${qi}
+</svg>`;
+}
+
+function scenaMaestro(modo, parlato) {
+  const figura = el("div", { className: `maestro-figura ${modo}` });
+  figura.innerHTML = figuraMaestro(modo);  // testo fisso, nessun dato della partita
+  return el("div", { className: "maestro-scena" }, figura, el("div", { className: "maestro-fumetto" }, ...parlato));
+}
+
+function fermaInPosa(box) {  // «indica»: il movimento già finito, la mano aperta verso il fumetto
+  const svg = box.querySelector(".maestro-figura.indica svg");
+  if (svg && svg.setCurrentTime) svg.setCurrentTime(TAICHI_DURATA + 1);
+}
+
+function saltaTaichi(box) {  // alla fine del movimento, subito
+  const svg = box.querySelector(".maestro-figura svg");
+  if (svg && svg.setCurrentTime) svg.setCurrentTime(TAICHI_DURATA + 1);
+  box.querySelector(".maestro-riquadro")?.classList.add("subito");
+}
+
+function laMossa(r) {  // la mossa più importante, detta col tai chi
+  const m = r.mossa;
+  const parlato = [
+    el("p", { className: "battuta", textContent: `Turno ${m.turno}. Una sola mossa, la più importante.` }),
+    el("p", { className: "sbagliata" }, "Hai giocato: ", el("span", { className: "fatto", textContent: m.tua })),
+    el("p", { className: "giusta" }, "Dovevi: ", el("b", { textContent: m.consiglio })),
+  ];
+  const resto = [];
+  if (m.perche.length) resto.push(elencoPunti(m.perche.slice(0, 2)));
+  // dalle partite vere dei tornei (app/partite_vere.py), o il piano contro il suo tipo di mazzo (2026-11-23)
+  if (m.vera) {
+    resto.push(el("p", { className: "partita-vera" }, "📜 Nelle partite vere: ", m.vera.testo, " ",
+      el("a", { className: "link-kata", href: `dojo.html#vera-${m.vera.chiave}`, target: "_blank", rel: "noopener",
+        textContent: `(${m.vera.chi})` })));
+  } else if (m.piano) {
+    resto.push(el("p", { className: "partita-vera", textContent: `🗺 ${m.piano.piano}` }));
+  }
+  if (r.quanti_errori > 1) resto.push(el("p", { className: "foglie", textContent: "Le altre mosse sono foglie. Questa era il ramo." }));
+  resto.push(el("p", { className: "kata-errore" }, linkKata(m.kata, m.titolo_kata), el("i", { textContent: ` «${m.detto}»` })));
+  parlato.push(el("div", { className: "resto" }, ...resto));
+  return parlato;
+}
+
+function disegnaMaestro(box, r, chiudi, avanti = null) {  // avanti: alla sideboard (se l'incontro continua)
+  const titolo = titoloMaestro(r.numero, avanti ? 1 : 0);
+  let modo, parlato;
+  if (!r.finito) {
+    const pieno = el("span", { className: "pieno" });
+    pieno.style.width = `${r.totale ? Math.round(100 * r.fatte / r.totale) : 0}%`;
+    modo = "medita";
+    parlato = [el("p", { className: "detto-maestro", textContent: "«Prima guardo. Poi parlo.»" }),
+      el("div", { className: "stima mia" }, el("span", { className: "etichetta-stima", textContent: "Mosse riviste" }),
+        el("span", { className: "barra" }, pieno), el("b", { textContent: `${r.fatte}/${r.totale}` }))];
+  } else if (r.mossa) {
+    modo = "taichi";
+    parlato = laMossa(r);
+  } else {
+    modo = "inchino";
+    parlato = [el("p", { className: "detto-maestro", textContent: `«${r.detto}»` })];
+    if (r.lodi.length) {
+      parlato.push(el("p", { className: "dettaglio", textContent: `Mi è piaciuto il turno ${r.lodi[0].turno}: ${r.lodi[0].lode}` }));
+    }
+  }
+  if (r.finito && r.parziale) {
+    parlato.push(el("p", { className: "dettaglio",
+      textContent: "Il gioco è stato riaperto a partita iniziata: le mosse di prima non le ho viste." }));
+  }
+  const scena = scenaMaestro(modo, parlato);
+  const bottoni = [avanti ? bottone(r.finito ? "Ho capito: ora la sideboard ➜" : "Salta alla sideboard ➜", avanti)
+    : bottone(r.finito ? "Ok, ho capito" : "Chiudi", chiudi)];
+  if (r.finito) bottoni[0].classList.add("principale");
+  if (modo === "taichi") {
+    scena.title = "Tocca per vedere subito la mossa";
+    scena.onclick = (e) => { if (!e.target.closest("a")) saltaTaichi(box); };
+    bottoni.push(bottone("↻ Rifai il movimento", () => disegnaMaestro(box, r, chiudi, avanti)));
+  }
+  bottoni.push(el("a", { className: "link", href: "dojo.html", target: "_blank", rel: "noopener", textContent: "Apri il Dojo" }));
+  box.replaceChildren(el("div", { className: `riquadro maestro-riquadro${modo === "taichi" ? " parla" : ""}` }, titolo, scena,
+    el("div", { className: "riga-bottoni" }, ...bottoni)));
+  if (modo === "taichi" && matchMedia("(prefers-reduced-motion: reduce)").matches) saltaTaichi(box);
+}
+
+async function mostraMaestro(numero, automatico) {
+  if (!partita || !partita.incontro) return;
+  const box = $("maestro");
+  const giro = ++maestroGiro;
+  const chiudi = () => { box.hidden = true; maestroGiro++; disegna(); };
+  box.onclick = (e) => { if (e.target === box) chiudi(); };
+  box.dataset.vista = "mossa";
+  // a fine partita, se l'incontro continua, dopo la mossa il Maestro passa alla sideboard (stessa finestra)
+  const avanti = automatico && partita.incontro.prossima_possibile ? () => mostraConsiglio(true) : null;
+  // subito visibile (anche mentre il server pensa): così il consiglio di sideboard aspetta il Maestro
+  box.replaceChildren(el("div", { className: "riquadro maestro-riquadro" },
+    titoloMaestro(numero || partita.incontro.numero, avanti ? 1 : 0),
+    scenaMaestro("medita", [el("p", { className: "detto-maestro", textContent: "«Prima guardo. Poi parlo.»" })])));
+  box.hidden = false;
+  const id = partita.id;
+  const pronto = numero ? maestroInArrivo.get(`${id}:${numero}`) : null;
+  for (let i = 0; i < 300; i++) {
+    let r;
+    try {
+      r = (i === 0 && pronto && await pronto)
+        || await api(`/api/partite/${id}/maestro` + (numero ? `?numero=${numero}` : ""), { method: "POST" });
+    } catch (e) {
+      if (giro !== maestroGiro) return;
+      box.hidden = true;
+      if (!automatico) avvisa("Errore: " + e.message);
+      return disegna();
+    }
+    if (giro !== maestroGiro || !partita || partita.id !== id) return;  // chiuso, o un'altra partita
+    if (!r.totale) {  // niente da rivedere (es. il gioco è stato riaperto a fine partita)
+      if (avanti) return mostraConsiglio();
+      if (automatico) { box.hidden = true; return disegna(); }
+      box.replaceChildren(el("div", { className: "riquadro" }, el("h2", { textContent: "🥋 Il Maestro" }),
+        el("p", { textContent: "Non ho visto le mosse di questa partita: le guardo solo mentre il gioco resta aperto. "
+          + "Gioca la prossima e a fine partita ti dico tutto." }),
+        el("div", { className: "riga-bottoni" }, bottone("Ok", chiudi))));
+      return;
+    }
+    disegnaMaestro(box, r, chiudi, avanti);
+    if (r.finito) {
+      try {
+        localStorage.setItem("osa-maestro-ultima", JSON.stringify({ quando: new Date().toISOString(),
+          contro: partita.incontro.mazzo_avversaria || "", ...r }));
+      } catch { /* solo una comodità: il Dojo non mostrerà l'ultima partita */ }
+      return;
+    }
+  }
+}

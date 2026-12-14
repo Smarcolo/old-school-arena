@@ -23,7 +23,7 @@ TESTI = {
     "Sylvan Library": ("Enchantment", "{1}{G}", "At the beginning of your draw step, you may draw two additional cards. If "
                        "you do, choose two cards in your hand drawn this turn. For each of those cards, pay 4 life or put "
                        "the card on top of your library."),
-    "Field of Dreams": ("World Enchantment", "{W}{U}", "Players play with the top card of their libraries revealed."),
+    "Field of Dreams": ("World Enchantment", "{U}", "Players play with the top card of their libraries revealed."),
 }
 
 
@@ -134,12 +134,11 @@ def test_sylvan_library(p):
     p.attivo = p.priorita = 1  # fine turno di B: il prossimo è di A
     while not p.scelta:
         azioni.passa_priorita(p, p.giocatore_con_priorita.nome)
+    assert p.scelta.tipo == "sylvan" and p.scelta.dati["fase"] == "scegli"  # pescate subito, poi si sceglie
     pescate = [c for c in a[Zona.MANO] if c.pescata_nel_turno == p.turno]
     assert len(pescate) == 3  # la pescata normale più le due di Sylvan Library
-    azioni.rispondi_scegli(p, "A", f"in_cima:{pescate[0].id}")
-    assert p.scelta and f"in_cima:{pescate[0].id}" not in p.scelta.dati["carte"]
     vita = a.vita
-    azioni.rispondi_scegli(p, "A", f"tieni_pagando:{pescate[1].id}")
+    azioni.rispondi_sylvan(p, "A", tieni=[pescate[1].id], in_cima=[pescate[0].id])
     assert p.scelta is None and a.vita == vita - 4
     assert a[Zona.GRIMORIO][-1] is pescate[0] and pescate[1] in a[Zona.MANO]
 

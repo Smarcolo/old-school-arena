@@ -15,15 +15,16 @@ class Effetto:
     max_bersagli: int = 1  # 0 = quanti se ne vuole (Fireball)
     costo_per_bersaglio: str = ""  # mana in più per ogni bersaglio oltre il primo
     rimuovi_dal_gioco: bool = False  # dopo la risoluzione va tra le rimosse, non nel cimitero (Recall)
+    x_colore: str = ""  # «Spend only black mana on X» (Drain Life): la X si paga solo con mana di quel colore
 
 
 EFFETTI: dict[str, Effetto] = {}
 
 
 def effetto(nome: str, bersaglio: str | None = None, max_bersagli: int = 1, costo_per_bersaglio: str = "",
-            rimuovi_dal_gioco: bool = False):
+            rimuovi_dal_gioco: bool = False, x_colore: str = ""):
     def registra(funzione: Callable) -> Callable:
-        EFFETTI[nome] = Effetto(funzione, bersaglio, max_bersagli, costo_per_bersaglio, rimuovi_dal_gioco)
+        EFFETTI[nome] = Effetto(funzione, bersaglio, max_bersagli, costo_per_bersaglio, rimuovi_dal_gioco, x_colore)
         return funzione
     return registra
 
@@ -56,6 +57,13 @@ def _controllore(partita, fonte) -> str | None:
     return next((o.controllore for o in partita.pila if o.carta is fonte), None)
 
 
+def _magia_di_colore(colore: str):
+    def legale(p, o, f) -> bool:
+        from app.engine.stato import OggettoPila
+        return isinstance(o, OggettoPila) and o.abilita is None and o.innesco is None and colore in o.carta.colori
+    return legale
+
+
 def _tipi():
     from app.engine.stato import Carta, Giocatore, OggettoPila
 
@@ -65,6 +73,9 @@ def _tipi():
     return {
         "qualsiasi": ("una creatura o un giocatore", lambda p, o, f: isinstance(o, Giocatore) or (in_campo(p, o) and o.is_creatura)),
         "creatura": ("una creatura", lambda p, o, f: in_campo(p, o) and o.is_creatura),
+        "creatura_tappata": ("una creatura tappata", lambda p, o, f: in_campo(p, o) and o.is_creatura and o.tappata),
+        "creatura_attaccante": ("una creatura attaccante", lambda p, o, f: in_campo(p, o) and o.is_creatura
+                                and p.combattimento is not None and o.id in p.combattimento.attaccanti),
         "giocatore": ("un giocatore", lambda p, o, f: isinstance(o, Giocatore)),
         "avversario": ("un avversario", lambda p, o, f: isinstance(o, Giocatore) and o.nome != _controllore(p, f)),
         "creatura_non_nera_non_artefatto": ("una creatura non nera e non artefatto", lambda p, o, f: in_campo(p, o)
@@ -78,11 +89,15 @@ def _tipi():
                                        and ("Artifact" in o.tipo_attuale or o.is_creatura or o.is_terra)),
         "assembly_worker": ("una creatura Assembly-Worker", lambda p, o, f: in_campo(p, o) and o.is_creatura
                             and "Assembly-Worker" in o.tipo_attuale),
-        "attaccante": ("una creatura che attacca", lambda p, o, f: in_campo(p, o) and o.is_creatura
-                       and p.combattimento is not None and o.id in p.combattimento.attaccanti),
         "magia": ("una magia in pila", lambda p, o, f: isinstance(o, OggettoPila) and o.abilita is None and o.innesco is None),
         "blu": ("una magia o un permanente blu", _di_colore("U")),
         "rosso": ("una magia o un permanente rosso", _di_colore("R")),
+        **{f"magia_{nome}": (f"una magia {it}", _magia_di_colore(c))
+           for nome, it, c in (("white", "bianca", "W"), ("blue", "blu", "U"), ("black", "nera", "B"),
+                               ("red", "rossa", "R"), ("green", "verde", "G"))},
+        "creatura_tuo_cimitero": ("una carta creatura nel tuo cimitero", lambda p, o, f: isinstance(o, Carta)
+                                  and o.is_creatura and (g := p.proprietario_cimitero(o)) is not None
+                                  and g.nome == _controllore(p, f)),
         "carta_tuo_cimitero": ("una carta nel tuo cimitero", lambda p, o, f: isinstance(o, Carta)
                                and (g := p.proprietario_cimitero(o)) is not None and g.nome == _controllore(p, f)),
     }

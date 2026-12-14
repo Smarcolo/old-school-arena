@@ -41,6 +41,11 @@ def is_aura_creatura(carta: Carta) -> bool:
     return "Aura" in carta.tipo and any(r.strip().lower() == "enchant creature" for r in carta.testo.splitlines())
 
 
+def is_aura_terra(carta: Carta) -> bool:
+    """«Enchant land» (Kudzu)."""
+    return "Aura" in carta.tipo and any(r.strip().lower() == "enchant land" for r in carta.testo.splitlines())
+
+
 def analizza_statici(carta: Carta) -> list[EffettoStatico]:
     if "Enchantment" not in carta.tipo:
         return []
@@ -59,17 +64,63 @@ def analizza_statici(carta: Carta) -> list[EffettoStatico]:
 def riga_capita(carta: Carta, riga: str) -> bool:
     from app.engine import speciali
     riga = riga.strip()
-    if riga.lower() == "enchant creature" and "Aura" in carta.tipo:
+    if riga.lower() in ("enchant creature", "enchant land") and "Aura" in carta.tipo:
+        return True
+    if CANZONE.match(riga):  # Titania's Song: vedi _canzone
         return True
     if riga == "Players play with the top card of their libraries revealed.":  # Field of Dreams: lo mostra il tavolo
         return True
     if speciali.riga_capita(carta, riga):
         return True
+    if carta.copia_artefatto and riga == carta.testo.strip():  # Copy Artifact: azioni._copia_artefatto
+        return True
     return any(e.testo == riga for e in analizza_statici(carta))
+
+
+CANZONE = re.compile(r"^Each noncreature artifact loses all abilities and becomes an artifact creature with power "
+                     r"and toughness each equal to its (?:mana value|converted mana cost)\. If .+ leaves the "
+                     r"battlefield, this effect continues until end of turn\.$")
+
+
+def is_canzone(carta: Carta) -> bool:
+    """Titania's Song (anche con il testo vecchio, «converted mana cost»)."""
+    return "noncreature artifact loses all abilities" in carta.testo and any(
+        CANZONE.match(r.strip()) for r in carta.testo.splitlines())
+
+
+def canzone_attiva(partita: Partita) -> bool:
+    """In campo adesso, o uscita in questo turno («this effect continues until end of turn»)."""
+    return partita.canzone_fino_al_turno == partita.turno or any(
+        is_canzone(c) for g in partita.giocatori for c in g[Zona.CAMPO])
+
+
+def _canzone(partita: Partita) -> None:
+    """Titania's Song: ogni artefatto non creatura perde tutte le abilità (vedi i controlli su `Carta.canzone` in
+    abilita, mana, inneschi, speciali e Carta.parole) e diventa una creatura artefatto con F/C = costo di mana
+    convertito (i Mox 0/0 muoiono nelle azioni di stato). Una Jade Statue già animata è già una creatura."""
+    if any(is_canzone(c) for g in partita.giocatori for c in g[Zona.CAMPO]):
+        partita.canzone_fino_al_turno = partita.turno
+    attiva = partita.canzone_fino_al_turno == partita.turno
+    for g in partita.giocatori:
+        for c in g[Zona.CAMPO]:
+            c.canzone = attiva and "Artifact" in c.tipo and "Creature" not in c.tipo and c.animata is None
+
+
+def _presenze(partita: Partita) -> None:
+    """Evil Presence: «Enchanted land is a Swamp.» La terra incantata perde gli altri tipi e le abilità del testo e
+    produce solo {B} (vedi i controlli su `Carta.palude` in mana, abilita, inneschi e speciali)."""
+    from app.engine import speciali
+    paludi = {a.attaccata_a for g in partita.giocatori for a in g[Zona.CAMPO]
+              if a.attaccata_a and speciali.ha_riga(a, speciali.EVIL_PRESENCE)}
+    for g in partita.giocatori:
+        for c in g[Zona.CAMPO]:
+            c.palude = c.is_terra and c.id in paludi
 
 
 def aggiorna(partita: Partita) -> None:
     from app.engine import speciali
+    _canzone(partita)
+    _presenze(partita)
     creature = [c for g in partita.giocatori for c in g[Zona.CAMPO] if c.is_creatura]
     for g in partita.giocatori:
         for c in g[Zona.CAMPO]:

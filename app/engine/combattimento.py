@@ -54,11 +54,13 @@ def puo_bloccare_contro(partita: Partita, giocatore: str, bloccante: Carta, atta
     from app.engine import speciali
     if speciali.non_bloccabile_da_muri(attaccante) and "Wall" in bloccante.tipo_attuale:
         return f"{attaccante.nome} non può essere bloccato dai muri"
+    if speciali.non_bloccabile_da_artefatti(attaccante) and "Artifact" in bloccante.tipo_attuale:
+        return f"{attaccante.nome} non può essere bloccato dalle creature artefatto"
     if attaccante.protetta_da(bloccante):
         return f"{attaccante.nome} ha protezione dal colore di {bloccante.nome}: non può bloccarla"
     if attaccante.ha("flying") and not (bloccante.ha("flying") or bloccante.ha("reach")):
         return f"{attaccante.nome} vola: la blocca solo una creatura con volare o raggiungere"
-    terre = {t for c in partita.giocatore(giocatore)[Zona.CAMPO] if c.is_terra for t in c.tipo.split()}
+    terre = {t for c in partita.giocatore(giocatore)[Zona.CAMPO] if c.is_terra for t in c.tipo_attuale.split()}
     for tipo in attaccante.passaterre:
         if tipo in terre:
             return f"{attaccante.nome} non si può bloccare: controlli una {tipo} e lei ha passa-{tipo.lower()}"
@@ -128,9 +130,10 @@ def dichiara_attaccanti(partita: Partita, giocatore: str, attaccanti: list[Carta
     if obbligati:  # «attacks each combat if able» (Juggernaut): attaccano comunque
         attaccanti = list(attaccanti) + obbligati
     bande_id = _valida_bande(attaccanti, bande or [])
+    from app.engine.azioni import diventa_tappata
     for c in attaccanti:
         if not c.ha("vigilance"):
-            c.tappata = True
+            diventa_tappata(partita, c)  # una Mishra's Factory animata con Kudzu: si innesca
     comb.attaccanti = [c.id for c in attaccanti]
     comb.bande = bande_id
     comb.attaccanti_dichiarati = True
@@ -319,12 +322,14 @@ def _passo_di_danno(partita: Partita, passo: str | None) -> None:
             danni_creature.append((b, bloccati[0], b.forza_attuale))
 
     from app.engine.azioni import danni_a_creatura, danni_a_giocatore
+    # Maze of Ith: prevenuti i danni da combattimento dati e ricevuti dalla creatura
+    danni_creature = [(f, b, n) for f, b, n in danni_creature
+                      if not f.senza_danni_da_combattimento and not b.senza_danni_da_combattimento]
+    danni_giocatore = [(f, n) for f, n in danni_giocatore if not f.senza_danni_da_combattimento]
     for fonte, bersaglio, n in danni_creature:
-        if not (fonte.labirinto or bersaglio.labirinto):  # Maze of Ith previene i danni fatti e subiti
-            danni_a_creatura(partita, fonte, bersaglio, n)
+        danni_a_creatura(partita, fonte, bersaglio, n)
     for fonte, n in danni_giocatore:
-        if not fonte.labirinto:
-            danni_a_giocatore(partita, fonte, difensore, n)
+        danni_a_giocatore(partita, fonte, difensore, n)
     azioni_di_stato(partita)
 
 
@@ -351,8 +356,29 @@ def infliggi_danni(partita: Partita) -> None:
         if partita.vincitore:
             break
     comb.danni_inflitti = True
+    _abominio(partita)
     partita.priorita = partita.attivo
     partita.passaggi = 0
+
+
+def _abominio(partita: Partita) -> None:
+    """Abomination: le creature verdi o bianche che l'hanno bloccata o che ha bloccato sono distrutte a fine
+    combattimento (qui subito dopo i danni)."""
+    from app.engine import speciali
+    from app.engine.azioni import distruggi
+    comb = partita.combattimento
+    coppie = [(a, b) for a, bloccanti in comb.blocchi.items() for b in bloccanti]
+    nomi = {}
+    for g in partita.giocatori:
+        for zona in (Zona.CAMPO, Zona.CIMITERO):
+            for c in g[zona]:
+                nomi[c.id] = c
+    for a, b in coppie:
+        for io, altro in ((a, b), (b, a)):
+            abominio, vittima = nomi.get(io), partita.trova_in_campo(altro)
+            if (abominio and vittima and speciali.ha_riga(abominio, speciali.ABOMINIO)
+                    and ({"G", "W"} & set(vittima[1].colori))):
+                distruggi(partita, vittima[1], f"({abominio.nome})")
 
 
 def dopo_doppio_passaggio(partita: Partita) -> bool:

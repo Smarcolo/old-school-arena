@@ -4,7 +4,7 @@ from app.ai.avversaria import agisci, scegli_attaccanti, scegli_bloccanti
 from app.api.main import _abilita
 from app.cards import mazzi
 from app.engine import azioni, combattimento
-from app.engine.stato import Carta, nuova_partita
+from app.engine.stato import Carta, Fase, nuova_partita
 from app.engine.validazione import AzioneIllegale
 from app.engine.zone import Zona
 
@@ -111,7 +111,7 @@ def test_ai_non_bolta_una_creatura_protetta(p):
     for c in list(p.giocatore("A")[Zona.MANO]):
         if c.is_terra:
             p.giocatore("A")[Zona.MANO].remove(c)
-    p.giocatore("B").vita = 10  # in faccia solo verso la fine della partita
+    p.attivo, p.priorita, p.fase = 1, 0, Fase.FINALE  # alla fine del turno avversario
     agisci(p, "A")
     assert p.pila and p.pila[-1].bersagli == ["giocatore:B"]  # niente creature legali: va in faccia
 

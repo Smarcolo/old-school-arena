@@ -50,6 +50,33 @@ function azzeraScelteCombattimento() {
   blocchiScelti = [];
 }
 
+// Chi blocca chi: ogni attaccante bloccato ha un numero e un colore, uguali sui suoi bloccanti.
+const COLORI_BLOCCO = ["#4f9be0", "#e0b33f", "#b46be0", "#3fc4c4", "#e07fb8", "#8fd05b"];  // non rosso: è degli attaccanti
+function coppieBlocco() {
+  const comb = partita.combattimento, coppie = new Map();  // id carta -> {n, colore, con: [id]}
+  if (!comb || !comb.bloccanti_dichiarati) return coppie;
+  let n = 0;
+  for (const a of comb.attaccanti) {
+    const bl = comb.blocchi[a] || [];
+    if (!bl.length) continue;
+    const segno = { n: ++n, colore: COLORI_BLOCCO[(n - 1) % COLORI_BLOCCO.length] };
+    coppie.set(a, { ...segno, con: bl });
+    for (const b of bl) {
+      const prima = coppie.get(b);
+      coppie.set(b, prima ? { ...prima, con: [...prima.con, a] } : { ...segno, con: [a] });
+    }
+  }
+  return coppie;
+}
+
+function descriviBlocchi() {
+  const comb = partita.combattimento, coppie = coppieBlocco();
+  return comb.attaccanti.map((a) => {
+    const c = coppie.get(a);
+    return c ? `${c.con.map(nomeCarta).join(" + ")} blocca ${nomeCarta(a)} (${c.n})` : `${nomeCarta(a)} non bloccato`;
+  }).join(" · ");
+}
+
 function nomeCarta(id) {
   for (const g of partita.giocatori) {
     const c = g.campo.find((x) => x.id === id);
@@ -91,9 +118,18 @@ function cartaEl(c, azione) {
   e.dataset.carta = c.nome;
   e.dataset.id = c.id;
   if (c.forza != null) e.append(el("span", { className: "pt", textContent: `${c.forza}/${c.costituzione - c.danni}` }));
+  const blocco = coppieBlocco().get(c.id);
+  const attacca = comb && comb.attaccanti.includes(c.id);
+  const nota_combattimento = blocco ? (attacca ? `bloccato da ${blocco.con.map(nomeCarta).join(" + ")}` : `blocca ${blocco.con.map(nomeCarta).join(" + ")}`)
+    : attacca ? (comb.bloccanti_dichiarati ? "non bloccato" : "attacca") : comb && comb.bloccanti.includes(c.id) && "blocca";
   const note = [c.incanta && `incanta ${c.incanta}`, c.scudi && (c.scudi > 1 ? `scudo ×${c.scudi}` : "scudo"),
-    comb && comb.attaccanti.includes(c.id) && "attacca", comb && comb.bloccanti.includes(c.id) && "blocca"].filter(Boolean);
+    nota_combattimento].filter(Boolean);
   if (note.length) e.append(el("span", { className: "nota", textContent: note.join(" · ") }));
+  if (blocco) {
+    e.style.setProperty("--colore-blocco", blocco.colore);
+    e.classList.add("in-blocco");
+    e.append(el("span", { className: "segno-blocco", textContent: `⚔${blocco.n}` }));
+  }
   e.title = [c.nome, c.tipo, c.costo, (c.abilita || []).join(", "), ...(c.attivabili || []).map((a) => "clic: " + a.testo),
     c.danni ? `${c.danni} danni` : "", c.appena_entrata ? "appena entrata" : "", c.tappata ? "tappata" : ""]
     .filter(Boolean).join(" · ");
@@ -404,8 +440,8 @@ function fase() {
       if (!comb.bloccanti_dichiarati) return mio ? "Combattimento: l'avversaria sceglie i bloccanti."
         : partita.richiesta === "bloccanti" ? "Combattimento: ti attaccano, scegli i bloccanti."
         : "Ti attaccano! Prima dei blocchi puoi usare abilità (es. animare Mishra's Factory) o istantanei.";
-      if (!comb.danni_inflitti) return (comb.primo_passo_fatto ? "Danni di «attacca per primo» fatti. " : "Blocchi fatti. ")
-        + "Ultima occasione per gli istantanei (es. Giant Growth) prima dei danni.";
+      if (!comb.danni_inflitti) return (comb.primo_passo_fatto ? "Danni di «attacca per primo» fatti. " : "Blocchi: ")
+        + descriviBlocchi() + ". Ultima occasione per gli istantanei (es. Giant Growth) prima dei danni.";
       return "Danni del combattimento fatti.";
     case "principale 2": return mio ? "Fase principale 2: dopo il combattimento puoi ancora giocare carte." : "Fase principale 2 dell'avversaria.";
     case "finale": return mio ? "Fase finale: il turno sta per finire (con più di 7 carte in mano scarti)."

@@ -375,3 +375,9 @@ main.editor, main.torneo { display: grid; align-items: start; gap: 1rem; padding
 .onda-urto { width: 50vmin; height: 50vmin; border-radius: 50%; border: 6px solid #ffcf6b; box-shadow: 0 0 30px #ff7a1a; }
 .scritta-armageddon { font: bold clamp(2rem, 8vw, 5rem) Georgia, serif; letter-spacing: .12em; color: #fff3c4;
   text-shadow: 0 0 12px #ff7a1a, 0 0 30px #c3200d, 0 3px 0 #5a1206; white-space: nowrap; }
+
+/* Chi blocca chi: stesso numero e colore su attaccante e bloccanti */
+.carta.in-blocco { box-shadow: 0 0 0 3px var(--colore-blocco), 0 2px 6px #0008; }
+.carta .segno-blocco { position: absolute; left: 50%; bottom: 18%; transform: translateX(-50%); z-index: 2;
+  font: bold .8rem/1.5 system-ui, sans-serif; padding: 0 .45rem; border-radius: 999px; color: #fff;
+  background: var(--colore-blocco); box-shadow: 0 1px 4px #000a; pointer-events: none; }

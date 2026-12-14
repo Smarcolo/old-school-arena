@@ -393,3 +393,13 @@ main.editor, main.torneo { display: grid; align-items: start; gap: 1rem; padding
 .lampo-tempesta { position: fixed; inset: 0; z-index: 59; pointer-events: none; background: #cfe6ff; mix-blend-mode: screen; }
 .scheggia { position: fixed; z-index: 60; pointer-events: none; background: linear-gradient(135deg, #d9dde2, #8b939c);
   border: 1px solid #f4f7fa; clip-path: polygon(0 10%, 70% 0, 100% 60%, 30% 100%); box-shadow: 0 2px 4px #0006; }
+
+/* Rivedi la partita */
+.replay .riga-replay { display: flex; flex-wrap: wrap; gap: .25rem; align-items: center; margin: .25rem 0; }
+.replay .riga-replay .etichetta { min-width: 6.5rem; }
+.chip-carta { font-size: .75rem; padding: .1rem .4rem; border-radius: 4px; background: #0005; border: 1px solid #fff3; cursor: help; }
+.fatto-replay { margin-top: .4rem; }
+.giudizio-replay { margin: .3rem 0; font-weight: bold; }
+.giudizio-replay.bene { color: #7fd58f; } .giudizio-replay.male { color: #ff8f80; } .giudizio-replay.medio { color: #f0cf6a; }
+.nav-replay { display: flex; gap: .4rem; flex-wrap: wrap; }
+#opzioni-maestro:has(.replay) { list-style: none; padding-left: 0; }

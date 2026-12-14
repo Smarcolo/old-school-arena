@@ -90,6 +90,10 @@ def test_l_analisi_trova_l_errore_e_il_dojo_lo_ricorda(tmp_path, monkeypatch):
     ai.vita = 3
     risultato = maestro.analizza_partita([(p, f"gioca lightning bolt su {elfo.id}")], "Tu", impara=True)
     assert risultato["decisioni"] == 1 and risultato["errori"]
+    # «Rivedi la partita»: il momento con il tavolo, la tua mossa e quella che vinceva (qui: Bolt in faccia vince sempre)
+    (momento,) = risultato["momenti"]
+    assert momento["errore"] and momento["vita"] == [20, 3] and momento["campo_avversaria"] == ["Llanowar Elves (1/1)"]
+    assert momento["vinte_meglio"] == momento["prove"] > momento["vinte_fatto"] and risultato["svolta"] == 0
     # la stessa analisi insegna a Maestro e avversaria: con l'avversaria a 3 vita il Bolt in faccia rende di più
     from app.ai import esperienza
     faccia = esperienza.valore("gioca Lightning Bolt sull'avversario")[1]

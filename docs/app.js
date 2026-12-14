@@ -920,10 +920,53 @@ async function analisiDojo() {
       if (e.lezione) voce.append(el("div", { className: "lezione", textContent: "📜 " + e.lezione }));
       return voce;
     }));
+    if (r.momenti && r.momenti.length) {
+      const svolta = r.svolta != null ? r.momenti[r.svolta] : null;
+      if (svolta) $("opzioni-maestro").prepend(el("li", { className: "opzione-maestro migliore" },
+        el("strong", { textContent: `⚡ La svolta: turno ${svolta.turno}` }),
+        el("div", { textContent: `Hai fatto «${svolta.fatto}»; con «${svolta.meglio}» vincevi ${svolta.vinte_meglio} prove su ${svolta.prove} (con la tua ${svolta.vinte_fatto}).` })));
+      $("opzioni-maestro").prepend(el("li", { className: "opzione-maestro" },
+        bottone("▶ Rivedi la partita mossa per mossa", () => rivediPartita(r, r.svolta ?? 0))));
+    }
     $("opzioni-maestro").append(el("li", { className: "opzione-maestro" }, el("a", { href: "dojo.html", textContent: "Apri il Dojo: la tua strada e i tuoi errori ricorrenti" })));
   } catch (e) {
     $("situazione-maestro").textContent = `Il Maestro non risponde: ${e.message}`;
   }
+}
+
+// «Rivedi la partita»: le tue decisioni una per una, con il tavolo di quel momento, la tua mossa e quella che il
+// Maestro ha trovato migliore rigiocandole (punti e prove vinte). Avanti/indietro con i pulsanti.
+function rivediPartita(r, i) {
+  const m = r.momenti[i], tot = r.momenti.length;
+  const chips = (nomi) => nomi.length ? nomi.map((n) => {
+    const c = el("span", { className: "chip-carta", textContent: n });
+    c.dataset.carta = n.replace(/ \(.*\)$/, "");  // anteprima dell'immagine (comune.js)
+    return c;
+  }) : [el("span", { className: "dettaglio", textContent: "niente" })];
+  const riga = (titolo, nomi) => el("div", { className: "riga-replay" }, el("span", { className: "etichetta", textContent: titolo }), ...chips(nomi));
+  const giudizio = !m.meglio ? ["✅ La tua era la mossa migliore.", "bene"]
+    : m.errore ? [`❌ Meglio: ${m.meglio} (${m.punti_meglio} contro ${m.punti_fatto} punti).`, "male"]
+    : [`🟡 Quasi uguale: ${m.meglio} rendeva appena di più (${m.punti_meglio} contro ${m.punti_fatto}).`, "medio"];
+  const prove = `Nelle ${m.prove} prove: con la tua mossa vincevi ${m.vinte_fatto} volte, perdevi ${m.perse_fatto}`
+    + (m.meglio ? `; con quella migliore vincevi ${m.vinte_meglio}.` : ".");
+  $("situazione-maestro").textContent = `Rivedi la partita · momento ${i + 1} di ${tot} · turno ${m.turno} (${m.fase})`
+    + (i === r.svolta ? " · ⚡ la svolta" : "");
+  const box = el("li", { className: "opzione-maestro replay" },
+    el("div", { textContent: `❤ Tu ${m.vita[0]} · Avversaria ${m.vita[1]} (in mano ${m.mano_avversaria} carte)` }),
+    riga("Avversaria", m.campo_avversaria), riga("Il tuo campo", m.campo), riga("La tua mano", m.mano),
+    el("div", { className: "fatto-replay" }, el("strong", { textContent: `Hai fatto: «${m.fatto}»` })),
+    el("div", { className: `giudizio-replay ${giudizio[1]}`, textContent: giudizio[0] }),
+    el("div", { className: "dettaglio", textContent: prove }));
+  if (m.lezione) box.append(el("div", { className: "lezione", textContent: "📜 " + m.lezione }));
+  const nav = el("div", { className: "nav-replay" },
+    bottone("◀ Prima", () => rivediPartita(r, i - 1)), bottone("Dopo ▶", () => rivediPartita(r, i + 1)),
+    bottone("Errori", () => rivediPartita(r, r.momenti.findIndex((x, k) => k > i && x.errore) >= 0
+      ? r.momenti.findIndex((x, k) => k > i && x.errore) : r.momenti.findIndex((x) => x.errore))));
+  nav.children[0].disabled = i === 0;
+  nav.children[1].disabled = i === tot - 1;
+  nav.children[2].disabled = !r.momenti.some((x) => x.errore);
+  nav.children[2].textContent = "Prossimo errore ⏭";
+  $("opzioni-maestro").replaceChildren(box, el("li", { className: "opzione-maestro" }, nav));
 }
 
 // «Maestro»: cosa farebbe l'avversaria (con le sue regole da esperta) al posto tuo, con il tuo mazzo, e perché

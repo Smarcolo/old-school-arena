@@ -448,7 +448,7 @@ def analizza_partita(diario: list, umano: str, limite_totale: float = 90.0, impa
     mossa e le alternative; dove una alternativa rende chiaramente di più (SOGLIA_ERRORE) è un errore, con la mossa
     migliore e la lezione. Si ferma dopo `limite_totale` secondi (analizza le decisioni più importanti per prime)."""
     inizio = time.monotonic()
-    errori, analizzate, saltate = [], 0, 0
+    errori, analizzate, saltate, momenti = [], 0, 0, []
     for partita, comando in diario:
         if time.monotonic() - inizio > limite_totale:
             saltate += 1
@@ -478,6 +478,20 @@ def analizza_partita(diario: list, umano: str, limite_totale: float = 90.0, impa
         if comando_meglio and comando_meglio.lower() == comando.strip().lower():
             continue
         perdita = punteggi[migliore] - mio
+        # per «Rivedi la partita»: com'era il tavolo, cosa hai fatto, cosa rendeva di più e quante prove si vincevano
+        io_, lui = partita.giocatore(umano), partita.avversario_di(umano)
+        n_prove = max(len(dati[len(tutte) - 1]["valori"]), 1)
+        momenti.append({"turno": partita.turno, "fase": partita.fase.value, "vita": [io_.vita, lui.vita],
+                        "mano": [c.nome for c in io_[Zona.MANO]], "mano_avversaria": len(lui[Zona.MANO]),
+                        "campo": [_in_campo_breve(c) for c in io_[Zona.CAMPO]],
+                        "campo_avversaria": [_in_campo_breve(c) for c in lui[Zona.CAMPO]],
+                        "fatto": _testo_comando(partita, umano, comando), "punti_fatto": round(mio),
+                        "meglio": _descrizione(partita, umano, meglio) if perdita > 0 else None,
+                        "punti_meglio": round(punteggi[migliore]), "prove": n_prove,
+                        "vinte_fatto": dati[len(tutte) - 1]["vinte"], "vinte_meglio": dati[migliore]["vinte"],
+                        "perse_fatto": dati[len(tutte) - 1]["perse"],
+                        "errore": perdita >= SOGLIA_ERRORE,
+                        "lezione": LEZIONI.get(_carta_della_mossa(partita, umano, meglio), "") if perdita > 0 else ""})
         if perdita >= SOGLIA_ERRORE:
             carta = _carta_della_mossa(partita, umano, meglio)
             errori.append({"turno": partita.turno, "fase": partita.fase.value,
@@ -487,4 +501,18 @@ def analizza_partita(diario: list, umano: str, limite_totale: float = 90.0, impa
                            "lezione": LEZIONI.get(carta, "") or LEZIONI.get(_chiave(partita, umano, ("comando", comando)), ""),
                            "mano": [c.nome for c in partita.giocatore(umano)[Zona.MANO]]})
     errori.sort(key=lambda e: -e["perdita"])
-    return {"decisioni": analizzate, "errori": errori, "non_analizzate": saltate}
+    # la svolta: il momento in cui un'altra mossa vinceva più prove della tua (o, se non c'è, l'errore più grosso)
+    svolta = max(range(len(momenti)), default=None,
+                 key=lambda i: (momenti[i]["vinte_meglio"] - momenti[i]["vinte_fatto"],
+                                momenti[i]["punti_meglio"] - momenti[i]["punti_fatto"]))
+    if svolta is not None and momenti[svolta]["punti_meglio"] - momenti[svolta]["punti_fatto"] < SOGLIA_ERRORE \
+            and momenti[svolta]["vinte_meglio"] <= momenti[svolta]["vinte_fatto"]:
+        svolta = None
+    return {"decisioni": analizzate, "errori": errori, "non_analizzate": saltate, "momenti": momenti, "svolta": svolta}
+
+
+def _in_campo_breve(c) -> str:
+    """Nome della carta in campo con lo stato che conta per capire il momento."""
+    extra = [f"{c.forza_attuale}/{c.costituzione_attuale}" if c.is_creatura else "", "tappata" if c.tappata else ""]
+    extra = [x for x in extra if x]
+    return c.nome + (f" ({', '.join(extra)})" if extra else "")

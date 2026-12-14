@@ -175,6 +175,10 @@ contro un'avversaria AI, con un giudice che risponde sulle regole e comandi scri
   passare), carte giocate da Marco. Il Maestro ricorda gli errori ricorrenti accanto ai consigli (`_ricordo`);
   l'avversaria usa le carte frequenti di Marco in `avversaria._viste` (impara il suo stile). Il Dojo artifact
   (`dojo/`) resta come copia; la pagina del gioco è generata da quella (`dojo.html` va aggiornata insieme).
+- «Rivedi la partita» (2026-12-14): `analizza_partita` ritorna anche `momenti` (per ogni decisione analizzata: tavolo
+  breve, mano, vite, mossa fatta e migliore con punti e prove vinte/perse) e `svolta` (dove un'altra mossa vinceva più
+  prove, o l'errore più grosso); nel pannello del Maestro «⚡ La svolta» e il pulsante «▶ Rivedi la partita»
+  (`app.js` `rivediPartita`: Prima/Dopo/Prossimo errore). I momenti non vanno in dojo.json.
 - Una sola mente che impara (2026-12-14, richiesta di Marco: Maestro e avversaria la stessa cosa, che impara dalle
   partite con lui): `ai/esperienza.py`. A fine partita l'analisi (`analizza_partita(..., impara=True)`) somma per ogni
   alternativa rigiocata quanto ha reso rispetto alla media, per chiave di mossa («gioca Lightning Bolt sull'avversario»,

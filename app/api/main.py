@@ -188,7 +188,7 @@ def _puo_attaccare_ora(p: Partita, c) -> bool:
 def vista(p: Partita) -> dict:
     """Stato visibile al giocatore umano: la mano dell'avversaria resta nascosta."""
     def zona(g, z):
-        return [{"id": c.id, "nome": c.nome, "tipo": c.tipo, "testo": c.testo, "costo": c.costo, "tappata": c.tappata,
+        return [{"id": c.id, "nome": c.nome, "tipo": c.tipo, "tipo_attuale": c.tipo_attuale, "testo": c.testo, "costo": c.costo, "tappata": c.tappata,
                  "forza": c.forza_attuale if c.is_creatura else None,
                  "costituzione": c.costituzione_attuale if c.is_creatura else None,
                  "danni": c.danni, "bersaglio": tipo_bersaglio(c),

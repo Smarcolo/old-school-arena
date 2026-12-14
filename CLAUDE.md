@@ -201,7 +201,8 @@ contro un'avversaria AI, con un giudice che risponde sulle regole e comandi scri
   REB contro The Deck 61→44%. `armageddon_forza`/`armageddon_margine` provati (3-5, margini): alla pari, lasciati.
   Il pulsante Giudice è stato tolto dal tavolo (Marco non lo usava); resta il comando «giudice <domanda>».
 - Abilità con «Sacrifice an artifact / a creature» (Atog, 2026-12-14): la vista manda `sacrifica` per ogni abilità;
-  il tavolo chiede di toccare la carta da sacrificare (mirino) e manda «attiva <id> <n> su <carta>»; esegui.py rifiuta
+  il tavolo apre un menu sopra la carta con i tuoi artefatti/creature (`tipo_attuale` nella vista) e manda
+  «attiva <id> <n> su <carta>»; esegui.py rifiuta
   una carta che non è tua invece di scegliere da sola (prima sceglieva l'artefatto meno caro).
 - Regia: con Field of Dreams in campo e Millstone pronto l'umano si ferma in ogni mantenimento
   (`millstone_con_cima_scoperta`); nel tavolo i pulsanti «Macina l'avversaria» / «Macina il tuo grimorio».

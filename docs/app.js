@@ -160,12 +160,14 @@ function scegliAttaccante(c) {
 
 function attivaAbilita(c, a, i) {
   const cmd = `attiva ${c.id} ${i + 1}`;
-  // «Sacrifice an artifact / a creature» (Atog...): scegli tu cosa sacrificare, toccandolo sul tavolo
+  // «Sacrifice an artifact / a creature» (Atog...): un menu con i tuoi artefatti (o creature) e scegli tu
   if (a.sacrifica && !a.bersaglio) {
-    magiaInAttesa = cmd;
-    document.body.classList.add("mirino");
-    avvisa(`Tocca ${a.sacrifica === "artefatto" ? "l'artefatto" : "la creatura"} da sacrificare per ${c.nome}.`);
-    return disegna();
+    const adatte = partita.giocatori[0].campo.filter((x) => a.sacrifica === "artefatto"
+      ? /Artifact/.test(x.tipo_attuale || x.tipo) : x.forza != null);
+    if (!adatte.length) return avvisa(`Non hai ${a.sacrifica === "artefatto" ? "artefatti" : "creature"} da sacrificare.`);
+    avvisa(`Scegli ${a.sacrifica === "artefatto" ? "l'artefatto" : "la creatura"} da sacrificare per ${c.nome}.`);
+    return apriMenu(c, adatte.map((x) =>
+      [`Sacrifica ${x.nome}${x.tappata ? " (tappato)" : ""}`, () => invia(`${cmd} su ${x.id}`)]));
   }
   if (a.bersaglio === "avversario" || (a.bersaglio && BERSAGLIO_OVVIO[c.nome])) return invia(`${cmd} su avversaria`);
   if (a.bersaglio) {

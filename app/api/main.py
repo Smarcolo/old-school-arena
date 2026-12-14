@@ -54,7 +54,15 @@ def _serializza(request: Request):
         yield
         return
     with _una_alla_volta:
-        yield
+        tavolo_libero.clear()  # lo studio del Maestro a fine partita si ferma (vedi _studia_da_sola)
+        try:
+            yield
+        finally:
+            tavolo_libero.set()
+
+
+tavolo_libero = threading.Event()  # nessuna richiesta /api/ in corso
+tavolo_libero.set()
 
 
 app = FastAPI(title="Old School Arena", dependencies=[Depends(_serializza)])
@@ -675,8 +683,12 @@ def analisi_partita(id_partita: str) -> dict:
     inc = _incontro(id_partita)
     chiave = (inc.id, inc.numero)
     in_studio = analisi_in_corso.get(chiave)
-    if in_studio:  # la sta già studiando da sola (fine partita): si aspetta quella
-        in_studio.join()
+    if in_studio:  # la sta già studiando da sola (fine partita): si aspetta quella, che intanto non deve cedere
+        studio_atteso.add(chiave)
+        try:
+            in_studio.join()
+        finally:
+            studio_atteso.discard(chiave)
     if chiave in analisi_fatte:
         return analisi_fatte[chiave]
     return _analizza(inc, inc.numero)
@@ -705,6 +717,15 @@ def _analizza(inc: Incontro, numero: int) -> dict:
 
 
 analisi_in_corso: dict[tuple[str, int], object] = {}
+studio_atteso: set[tuple[str, int]] = set()  # «Dove ho sbagliato?» aspetta lo studio: niente pause
+
+
+def _aspetta_il_tavolo(chiave: tuple[str, int]) -> None:
+    """Per lo studio in un thread: aspetta che il tavolo non stia servendo una richiesta (la mossa dell'avversaria
+    va a piena velocità), salvo che sia proprio una richiesta ad aspettare lo studio."""
+    while not tavolo_libero.wait(0.1):
+        if chiave in studio_atteso:
+            return
 
 
 def _studia_da_sola(inc: Incontro, numero: int) -> None:
@@ -717,8 +738,10 @@ def _studia_da_sola(inc: Incontro, numero: int) -> None:
         return
 
     def lavora():
+        from app.ai import previsione
         try:
-            _analizza(inc, numero)
+            with previsione.cedendo(lambda: _aspetta_il_tavolo(chiave)):
+                _analizza(inc, numero)
         except Exception:
             pass
         finally:

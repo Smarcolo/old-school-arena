@@ -328,13 +328,14 @@ def _punteggia(partita: Partita, umano: str, opzioni: list[tuple], prove_max: in
     fino = partita.turno + turni
     dati = {i: {"valori": [], "mia": [], "sua": [], "risposte": Counter(), "vinte": 0, "perse": 0, "turni": 0}
             for i in range(len(opzioni))}
-    inizio, prove = time.monotonic(), 0
+    inizio, prove = previsione.orologio(), 0
     with previsione.spenta():
         for seme in semi:
-            if prove >= 2 and time.monotonic() - inizio > limite:
+            if prove >= 2 and previsione.orologio() - inizio > limite:
                 break
             prove += 1
             for i, opzione in enumerate(opzioni):
+                previsione.cedi()  # studio a fine partita: si ferma finché il tavolo serve una mossa
                 c = previsione._copia(partita, umano, seme)
                 c.registro = RegistroEventi()
                 try:
@@ -447,10 +448,10 @@ def analizza_partita(diario: list, umano: str, limite_totale: float = 90.0, impa
     """diario: [(partita prima della mossa, comando scritto)]. Per ogni decisione con più possibilità rigioca la tua
     mossa e le alternative; dove una alternativa rende chiaramente di più (SOGLIA_ERRORE) è un errore, con la mossa
     migliore e la lezione. Si ferma dopo `limite_totale` secondi (analizza le decisioni più importanti per prime)."""
-    inizio = time.monotonic()
+    inizio = previsione.orologio()
     errori, analizzate, saltate, momenti = [], 0, 0, []
     for partita, comando in diario:
-        if time.monotonic() - inizio > limite_totale:
+        if previsione.orologio() - inizio > limite_totale:
             saltate += 1
             continue
         if partita.vincitore:

@@ -305,6 +305,11 @@ contro un'avversaria AI, con un giudice che risponde sulle regole e comandi scri
   fine partita in un thread (`main._studia_da_sola`, `STUDIO_AUTOMATICO`, spento nei test; il pulsante aspetta quello);
   nel browser (niente thread) solo con «Dove ho sbagliato?». Per questo `previsione.spenta` è per thread
   (`threading.local`) e `dojo.blocco` protegge la scrittura di dojo.json.
+  Lo studio cede il passo al tavolo (2026.12.14-15: senza pause ogni richiesta durava fino a 10 volte tanto,
+  il GIL): `previsione.cedendo(aspetta)` / `cedi()` a ogni passo delle prove, `main.tavolo_libero` (Event tolto da
+  `_serializza` durante ogni richiesta /api/), `_aspetta_il_tavolo` non aspetta se è «Dove ho sbagliato?» ad aspettare
+  lo studio (`studio_atteso`); i limiti di tempo usano `previsione.orologio()` (senza le pause). Test:
+  `tests/test_studio_cede.py`.
 - Studio di un mazzo (`strumenti/banco/studio.py mazzo.txt N`, rivedi.py, mani.py, debug.py): fa giocare il mazzo
   contro i mazzi del banco e lo confronta con la versione vecchia (VECCHIA=1). Sul mazzo Millstone Dreams di prova ha
   trovato: mulligan che ignorava Mox/Sol Ring/Fellwar (ora contano come fonti, serve una terra), Fellwar Stone non

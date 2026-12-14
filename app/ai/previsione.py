@@ -91,9 +91,40 @@ def valuta(p: Partita, nome: str) -> float:
     return math.tanh((forza(io, _valore_vita(io.vita)) - forza(avv, 0.45 * max(avv.vita, 0))) / 15)
 
 
+# Lo studio a fine partita (main._studia_da_sola) gira sul PC in un thread mentre si gioca la partita dopo. In Python
+# due thread non calcolano davvero insieme: senza pause ogni richiesta del tavolo (la mossa dell'avversaria compresa)
+# durava fino a 10 volte tanto (misurato il 2026-12-14). `cedendo(aspetta)` vale per il thread dello studio: a ogni
+# passo delle prove chiama `aspetta()` (main aspetta che il tavolo non stia servendo una richiesta) e i limiti di tempo
+# contano solo il tempo di lavoro, non quello passato ad aspettare.
+_studio = threading.local()
+
+
+@contextmanager
+def cedendo(aspetta):
+    _studio.aspetta, _studio.pausa = aspetta, 0.0
+    try:
+        yield
+    finally:
+        _studio.aspetta, _studio.pausa = None, 0.0
+
+
+def cedi() -> None:
+    aspetta = getattr(_studio, "aspetta", None)
+    if aspetta:
+        t = time.monotonic()
+        aspetta()
+        _studio.pausa += time.monotonic() - t
+
+
+def orologio() -> float:
+    """Secondi di lavoro: senza le pause dello studio che lascia passare il tavolo."""
+    return time.monotonic() - getattr(_studio, "pausa", 0.0)
+
+
 def _gioca_avanti(p: Partita, fino_al_turno: int) -> None:
     from app.ai import avversaria
     for _ in range(MAX_PASSI):
+        cedi()
         if p.vincitore or p.turno > fino_al_turno:
             return
         if mulligan.in_corso(p):

@@ -1034,7 +1034,7 @@ contro un'avversaria AI, con un giudice che risponde sulle regole e comandi scri
   aggiornamento automatico `git status` mostra i file cambiati: allinearla con `git pull`. Remoti della cartella:
   `origin` = archivio pubblico, `main` segue `origin/claude/old-school-arena-setup-o0x9qi` (`git push` va lì,
   `push.default=upstream`); `pc-privato` = old-school-arena-pc (storia del PC fino alla 2026.12.10-2, ramo locale
-  `pc-fino-al-10-dicembre`; release dei mazzi; release ponte v2026.12.14-12 sul ramo `versione-unita`). Nella
+  `pc-fino-al-10-dicembre`; release dei mazzi; release ponte v2026.12.14-12 e -13 sul ramo `versione-unita`). Nella
   cartella l'identità git è quella già usata nell'archivio pubblico: la storia del PC (con l'indirizzo del negozio)
   NON va pubblicata, per questo l'unione è un commit solo, con un solo genitore.
   Casa = `app/aggiornamento.py` dal ramo pubblico (sopra). iPad = `python -m ipad.costruisci docs` a ogni consegna.

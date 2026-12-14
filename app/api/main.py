@@ -230,6 +230,9 @@ def vista(p: Partita) -> dict:
                       else "attaccanti" if combattimento.deve_dichiarare_attaccanti(p, UMANO)
                       else "bloccanti" if combattimento.deve_dichiarare_bloccanti(p, UMANO) else None),
         "eventi": [e.descrizione for e in p.registro.ultimi(30)],
+        # lanci di Chaos Orb (per l'animazione del tavolo): ognuno con una chiave unica, l'Orb e la carta colpita
+        "chaos_orb": [{"chiave": e.quando, "orb": e.dati.get("orb"), "colpito": e.dati.get("colpito")}
+                      for e in p.registro.ultimi(40) if e.tipo == "chaos_orb"],
     }
 
 

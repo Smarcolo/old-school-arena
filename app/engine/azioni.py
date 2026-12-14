@@ -370,7 +370,7 @@ def _risolvi_abilita(partita: Partita, oggetto: OggettoPila) -> None:
             _log(partita, chi, "neutralizzata", f"{fonte.nome} non è più in campo: non cade su niente")
             return
         colpito = partita.risolvi_bersaglio(oggetto.bersagli[0])
-        _log(partita, chi, "chaos_orb", f"{fonte.nome} cade su {colpito.nome}")
+        _log(partita, chi, "chaos_orb", f"{fonte.nome} cade su {colpito.nome}", orb=fonte.id, colpito=colpito.id)
         distruggi(partita, colpito, f"(colpita da {fonte.nome})")
         if partita.trova_in_campo(fonte.id):
             distruggi(partita, fonte, "(Chaos Orb si distrugge)")

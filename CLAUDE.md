@@ -204,6 +204,9 @@ contro un'avversaria AI, con un giudice che risponde sulle regole e comandi scri
   il tavolo apre un menu sopra la carta con i tuoi artefatti/creature (`tipo_attuale` nella vista) e manda
   «attiva <id> <n> su <carta>»; esegui.py rifiuta
   una carta che non è tua invece di scegliere da sola (prima sceglieva l'artefatto meno caro).
+- Chaos Orb animato (2026-12-14): l'evento «chaos_orb» porta `orb` e `colpito`, la vista li manda in `chaos_orb`;
+  `app.js` `animaChaosOrb` (in `invia`, prima di `disegna` sul tavolo vecchio) fa volare l'immagine dell'Orb girando
+  sulla carta colpita, che sparisce; `orbGiaVisti` evita di ripeterla (disegna segna quelli già sul tavolo).
 - Regia: con Field of Dreams in campo e Millstone pronto l'umano si ferma in ogni mantenimento
   (`millstone_con_cima_scoperta`); nel tavolo i pulsanti «Macina l'avversaria» / «Macina il tuo grimorio».
 - Previsione (`ai/previsione.py`): nei momenti importanti l'AI confronta le alternative giocandole su copie della

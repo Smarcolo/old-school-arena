@@ -1,4 +1,5 @@
 let partita = null;
+const orbGiaVisti = new Set();  // lanci di Chaos Orb già animati (o già sul tavolo)
 let magiaInAttesa = null; // comando ("gioca X" o "attiva X") che aspetta il clic sul bersaglio
 let attaccantiScelti = new Set(); // id delle tue creature scelte per attaccare
 let bloccanteScelto = null; // id della tua creatura che sta per bloccare
@@ -573,6 +574,7 @@ function disegnaMano() {
 }
 
 function disegna() {
+  (partita.chaos_orb || []).forEach((l) => orbGiaVisti.add(l.chiave));  // già sul tavolo: niente animazione
   const inc = partita.incontro;
   const punteggio = inc ? `Incontro ${inc.vittorie["Tu"]}-${inc.vittorie["Avversaria"]} · partita ${inc.numero}` : "";
   $("info").textContent = punteggio + (inc && inc.mazzo_avversaria ? ` · contro ${inc.mazzo_avversaria}` : "");
@@ -604,6 +606,7 @@ async function invia(testo) {
   try {
     const r = await api(`/api/partite/${partita.id}/comando`, { method: "POST", body: JSON.stringify({ testo }) });
     if (r.partita.richiesta !== partita.richiesta || !r.messaggio.startsWith("Mossa non valida")) azzeraScelteCombattimento();
+    await animaChaosOrb(r.partita);  // sul tavolo di prima: l'Orb vola sulla carta colpita
     partita = r.partita;
     avvisa(r.messaggio);
     disegna();
@@ -612,6 +615,46 @@ async function invia(testo) {
   } finally {
     inAttesa = false;
   }
+}
+
+// Chaos Orb: la carta parte dal suo posto, vola in alto girando su sé stessa (il «flip» da almeno 30 cm) e
+// atterra sulla carta colpita, che sobbalza e sparisce. Si anima ogni lancio una volta sola (chiave = momento).
+async function animaChaosOrb(nuova) {
+  const lanci = (nuova && nuova.chaos_orb) || [];
+  const nuovi = lanci.filter((l) => !orbGiaVisti.has(l.chiave));
+  nuovi.forEach((l) => orbGiaVisti.add(l.chiave));
+  if (!nuovi.length || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  for (const l of nuovi) await volaOrb(l);
+}
+
+function volaOrb(lancio) {
+  const bersaglio = document.querySelector(`.carta[data-id="${lancio.colpito}"]`);
+  if (!bersaglio) return Promise.resolve();
+  const partenza = document.querySelector(`.carta[data-id="${lancio.orb}"]`);
+  const arrivo = bersaglio.getBoundingClientRect();
+  const da = partenza ? partenza.getBoundingClientRect()
+    : { left: innerWidth / 2 - arrivo.width / 2, top: innerHeight - arrivo.height - 20, width: arrivo.width, height: arrivo.height };
+  const orb = el("img", { className: "orb-in-volo", src: urlImmagine("Chaos Orb"), alt: "Chaos Orb" });
+  Object.assign(orb.style, { left: `${da.left}px`, top: `${da.top}px`, width: `${da.width}px`, height: `${da.height}px` });
+  document.body.append(orb);
+  const dx = arrivo.left - da.left, dy = arrivo.top - da.top;
+  const alto = -Math.max(220, innerHeight * 0.35);
+  const volo = orb.animate([
+    { transform: "translate(0, 0) rotateY(0) rotateZ(0) scale(1)" },
+    { transform: `translate(${dx * 0.3}px, ${alto}px) rotateY(540deg) rotateZ(200deg) scale(1.5)`, offset: 0.35 },
+    { transform: `translate(${dx * 0.7}px, ${alto * 0.8}px) rotateY(1080deg) rotateZ(420deg) scale(1.4)`, offset: 0.65 },
+    { transform: `translate(${dx}px, ${dy}px) rotateY(1440deg) rotateZ(720deg) scale(1)` },
+  ], { duration: 1700, easing: "cubic-bezier(.3,.1,.3,1)", fill: "forwards" });
+  return volo.finished.then(() => {
+    bersaglio.classList.add("colpita-da-orb");
+    const colpo = bersaglio.animate([
+      { transform: "translate(0,0) rotate(0)" }, { transform: "translate(-8px,4px) rotate(-6deg)" },
+      { transform: "translate(8px,-4px) rotate(5deg)" }, { transform: "translate(0,0) rotate(0) scale(.2)", opacity: 0 },
+    ], { duration: 600, easing: "ease-in", fill: "forwards" });
+    orb.animate([{ opacity: 1 }, { opacity: 0, transform: `translate(${dx}px, ${dy}px) rotateZ(720deg) scale(1.2)` }],
+      { duration: 600, fill: "forwards" });
+    return colpo.finished;
+  }).finally(() => orb.remove());
 }
 
 async function caricaMazzi() {

@@ -90,6 +90,10 @@ def test_chaos_orb(p):
     azioni.attiva(p, "A", orb, analizza_abilita(orb)[0], [f"carta:{drago.id}"])
     risolvi(p)
     assert drago in p.giocatore("B")[Zona.CIMITERO] and orb in p.giocatore("A")[Zona.CIMITERO]
+    # il tavolo anima il volo dell'Orb: la vista dice quale Orb è caduto su quale carta
+    from app.api.main import vista
+    (lancio,) = vista(p)["chaos_orb"]
+    assert lancio["orb"] == orb.id and lancio["colpito"] == drago.id and lancio["chiave"]
 
 
 def test_fellwar_stone_prende_i_colori_delle_terre_avversarie(p):

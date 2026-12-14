@@ -86,6 +86,8 @@ tornei: dict[str, Torneo] = archivio.carica_tutti("torneo")
 partite: dict[str, Incontro] = archivio.carica_tutti("incontro")  # incontri al meglio di tre, per id
 for _t in tornei.values():
     partite.update(_t.incontri)  # gli incontri di un torneo stanno dentro il torneo: stesso oggetto
+for _inc in partite.values():  # l'Allenatore non è più nel tavolo (2026-12-14, Marco: «allenatore non serve»): un
+    _inc.allenamento, _inc.fermata = False, None  # incontro salvato acceso fermerebbe le mosse senza pop-up
 costruttore = database.CostruttoreMazzi()
 conn_carte = database.connetti()
 database.carica_carte_base(conn_carte)  # aggiunge le carte di prova mancanti; quelle di Scryfall non si toccano

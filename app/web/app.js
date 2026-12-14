@@ -235,8 +235,8 @@ async function animaInCombattimento(c, i) {
       if (r && !r.messaggio.startsWith("Mossa non valida")) avvisa(`${c.nome} è una creatura fino a fine combattimento: toccala per attaccare.`);
     } else avvisa(`${c.nome}: non si è arrivati al combattimento. ` + ($("messaggio").textContent || ""));
   };
-  const r = await invia("passa", { dopo: anima });
-  if (!r || (r.allenatore && r.allenatore.ferma)) return;  // errore, o l'allenatore ha fermato il passaggio
+  const r = await invia("passa");
+  if (!r) return;
   await anima();
 }
 
@@ -319,8 +319,7 @@ async function attaccaConScelte() {
     else avvisa("Non si è arrivati alla dichiarazione degli attaccanti: " + ($("messaggio").textContent || ""));
   };
   if (partita.richiesta !== "attaccanti") {  // dalla principale 1 si va al combattimento
-    const r = await invia("passa", { dopo: attacca });
-    if (r && r.allenatore && r.allenatore.ferma) return;  // l'allenatore ha fermato il passaggio al combattimento
+    await invia("passa");
   }
   await attacca();
 }
@@ -1093,7 +1092,6 @@ function disegna() {
     ? "Si risolve per prima la carta più a sinistra (l'ultima giocata), poi le altre verso destra." : "";
   disegnaBarraCombattimento();
   disegnaGiocataAvversaria();
-  disegnaInterruttoreAllenatore();
   mostraFinePartita();
   if (inc && partita.vincitore) preparaMaestro(partita.id, inc.numero, inc.prossima_possibile);
   if (inc && partita.vincitore && $("fine-partita").hidden  // il Maestro rivede la partita dopo l'animazione
@@ -1101,7 +1099,7 @@ function disegna() {
     maestroMostratoPer = `${partita.id}:${inc.numero}`;
     mostraMaestro(inc.numero, true);
   }
-  if (inc && inc.prossima_possibile && $("fine-partita").hidden && $("pagella").hidden && $("maestro").hidden  // il consiglio arriva dopo l'animazione
+  if (inc && inc.prossima_possibile && $("fine-partita").hidden && $("maestro").hidden  // il consiglio arriva dopo l'animazione
       && consiglioMostratoPer !== `${partita.id}:${inc.numero}`) {
     consiglioMostratoPer = `${partita.id}:${inc.numero}`;  // a fine partita il consiglio compare da solo, una volta
     mostraConsiglio();
@@ -1114,8 +1112,8 @@ function disegna() {
 
 let inAttesa = false;  // una richiesta di gioco alla volta: un doppio clic non manda due comandi
 
-// opzioni.forza: senza il controllo dell'allenatore (scelta già fatta nel suo pop-up); opzioni.dopo: cosa fare se,
-// fermata dall'allenatore, la mossa si gioca lo stesso («Gioco la mia»). Ritorna la risposta del server (o null).
+// opzioni.forza: senza chiedere come pagare il mana (mossa già decisa, es. dal Maestro Miyagi). Ritorna la risposta
+// del server (o null).
 async function invia(testo, opzioni = {}) {
   if (inAttesa) return null;
   if (!opzioni.forza && !pagamento && /^(gioca|lancia|attiva) /.test(testo) && !/ pagando /.test(testo)
@@ -1125,25 +1123,18 @@ async function invia(testo, opzioni = {}) {
     testo = pagato;
   }
   inAttesa = true;
-  // l'avversaria esperta (e l'allenatore) a volte provano le opzioni prima di decidere: se la risposta tarda, lo si dice
-  $("pensiero").textContent = allenamentoAcceso() && !opzioni.forza ? "L'allenatore prova tutte le tue mosse…" : "L'avversaria sta pensando…";
+  // l'avversaria esperta a volte prova le opzioni prima di decidere: se la risposta tarda, lo si dice
+  $("pensiero").textContent = "L'avversaria sta pensando…";
   const pensiero = setTimeout(() => { $("pensiero").hidden = false; }, 500);
   let r = null;
   try {
     r = await api(`/api/partite/${partita.id}/comando`, { method: "POST", body: JSON.stringify({ testo, forza: Boolean(opzioni.forza) }) });
-    if (r.allenatore && r.allenatore.ferma) {  // la mossa non è partita: prima si sceglie nel pop-up
-      partita = r.partita;
-      mostraFermata(testo, r.allenatore, opzioni.dopo);
-      disegna();
-      return r;
-    }
     if (r.partita.richiesta !== partita.richiesta || !r.messaggio.startsWith("Mossa non valida")) azzeraScelteCombattimento();
     await animaChaosOrb(r.partita);  // sul tavolo di prima: l'Orb vola sulla carta colpita
     await animaSpazzate(r.partita);  // Armageddon: esplosione e via tutte le terre
     partita = r.partita;
     avvisa(r.messaggio);
     disegna();
-    if (r.allenatore) mostraNota(r.allenatore);
   } catch (e) {
     avvisa("Errore: " + e.message);
   } finally {
@@ -1496,8 +1487,7 @@ $("elimina-salvato").onclick = async () => {
 $("nuova").onclick = async () => {
   try {
     partita = await api("/api/partite", { method: "POST",
-      body: JSON.stringify({ mazzo: $("mazzo").value, mazzo_avversaria: $("mazzo-avversaria").value,
-                             allenamento: preferenzaAllenamento() }) });
+      body: JSON.stringify({ mazzo: $("mazzo").value, mazzo_avversaria: $("mazzo-avversaria").value }) });
   } catch (e) {
     return avvisa("Errore: " + e.message);
   }
@@ -1603,7 +1593,6 @@ async function ricaricaDaFuori(id, messaggio) {
   partita = nuova;
   azzeraSceltaLocale();
   sb = null;  // la sideboard può essere stata cambiata di là
-  $("allenatore-ferma").hidden = true;
   if (!(partita.incontro && partita.incontro.prossima_possibile) && $("maestro").dataset.vista === "sideboard") {
     $("maestro").hidden = true;  // la partita dopo è iniziata (anche sull'altro dispositivo): il consiglio non serve più
     maestroGiro++;
@@ -1640,7 +1629,7 @@ document.addEventListener("click", (e) => {
 
 // Giudice e registro in pannelli che si aprono solo quando servono
 function apriPannello(id) {
-  for (const altro of ["pannello-registro", "pannello-maestro", "pannello-allenatore"]) if (altro !== id) $(altro).hidden = true;
+  for (const altro of ["pannello-registro", "pannello-maestro"]) if (altro !== id) $(altro).hidden = true;
   $(id).hidden = !$(id).hidden;
 }
 // «Dove ho sbagliato?»: a fine partita il Dojo rigioca le tue decisioni e ti dice dove potevi fare meglio
@@ -2036,190 +2025,11 @@ api("/api/versione").then((v) => {
   $("versione").textContent = `v ${v.versione}`;
 }).catch(() => {});
 
-// ------------------------------------------------------------------------------------------------ Allenatore
-// Acceso, il server controlla ogni mossa importante prima di eseguirla (app/allenatore.py): se c'è di meglio la
-// ferma e qui compare «✋ Aspetta!» con il consiglio, il perché e tre scelte. Dopo le mosse buone possono arrivare
-// note da pro (in basso a sinistra) e a fine partita la pagella.
-let timerNota = null;
-const noteSessione = [];  // note dell'allenatore viste da quando la pagina è aperta
-
-function preferenzaAllenamento() {  // per i nuovi incontri: l'ultima scelta fatta su questo dispositivo
-  try { return localStorage.getItem("osa-allenamento") === "1"; } catch { return false; }
-}
-
-function allenamentoAcceso() {
-  return partita && partita.incontro ? Boolean(partita.incontro.allenamento) : preferenzaAllenamento();
-}
-
-function disegnaInterruttoreAllenatore() {
-  const acceso = allenamentoAcceso();
-  $("apri-allenatore").classList.toggle("acceso", acceso);
-  $("apri-allenatore").textContent = acceso ? "🎓 Allenatore ON" : "🎓 Allenatore";
-  $("interruttore-allenamento").classList.toggle("acceso", acceso);
-  $("interruttore-allenamento").textContent = acceso ? "Allenamento: ACCESO (tocca per spegnere)"
-    : "Allenamento: spento (tocca per accendere)";
-}
-
-async function cambiaAllenamento() {
-  const attivo = !allenamentoAcceso();
-  try { localStorage.setItem("osa-allenamento", attivo ? "1" : "0"); } catch { /* solo una comodità */ }
-  if (partita && partita.incontro) {
-    try {
-      partita = await api(`/api/partite/${partita.id}/allenatore`, { method: "POST", body: JSON.stringify({ attivo }) });
-    } catch (e) {
-      return avvisa("Errore: " + e.message);
-    }
-    disegna();
-  } else {
-    disegnaInterruttoreAllenatore();
-  }
-  avvisa(attivo ? "Allenatore acceso: prima di ogni mossa importante controllo se c'è di meglio."
-    : "Allenatore spento: adesso giochi senza aiuti.");
-}
-
-async function eseguiConsiglio(comandi) {
-  for (const c of comandi) {
-    const r = await invia(c, { forza: true });
-    if (!r || r.messaggio.startsWith("Mossa non valida") || partita.vincitore) break;
-  }
-}
-
+// -------------------------------------------------------------------------------------------- Il Maestro del Dojo
 function elencoPunti(righe) {
   return el("ul", {}, ...righe.map((t) => el("li", { textContent: t })));
 }
 
-function barraStima(etichetta, valore, classe) {
-  const pieno = el("span", { className: "pieno" });
-  pieno.style.width = `${Math.round(valore * 100)}%`;
-  return el("div", { className: `stima ${classe}` }, el("span", { className: "etichetta-stima", textContent: etichetta }),
-    el("span", { className: "barra" }, pieno), el("b", { textContent: `${Math.round(valore * 100)}%` }));
-}
-
-function mostraFermata(testo, a, dopo) {
-  const box = $("allenatore-ferma");
-  const chiudi = () => { box.hidden = true; };
-  noteSessione.push(`✋ Volevi ${a.tua}; meglio: ${a.consiglio}.`);
-  disegnaNoteSessione();
-  const stime = a.stima_tua !== null && a.stima_tua !== undefined;
-  box.replaceChildren(el("div", { className: "riquadro" },
-    el("h2", { textContent: "✋ Aspetta!" }),
-    el("p", {}, "Vuoi ", el("b", { textContent: a.tua }), "."),
-    el("p", { className: "consiglio-coach" }, "Io farei: ", el("b", { textContent: a.consiglio })),
-    el("h3", { textContent: "Perché" }),
-    elencoPunti(a.perche),
-    ...(a.trucchi.length ? [el("h3", { textContent: "Da pro" }), elencoPunti(a.trucchi)] : []),
-    ...(stime ? [
-      el("div", { className: "stime" }, barraStima("La tua mossa", a.stima_tua, "tua"), barraStima("La mia", a.stima_mia, "mia")),
-      el("p", { className: "dettaglio", textContent: "Partite giocate in anticipo da questa posizione, senza conoscere la "
-        + "sua mano: è una stima, non una certezza." })] : []),
-    el("div", { className: "riga-bottoni" },
-      bottone("👍 Fai come dico io", () => { chiudi(); eseguiConsiglio(a.comandi); }),
-      bottone("Gioco la mia", async () => {
-        chiudi();
-        const r = await invia(testo, { forza: true });
-        if (r && dopo && !r.messaggio.startsWith("Mossa non valida")) await dopo();
-      }),
-      bottone("Ci ripenso", () => { chiudi(); avvisa("Pensaci con calma: la mossa non è partita."); }))));
-  box.hidden = false;
-}
-
-function mostraNota(a) {
-  const righe = [...(a.lode ? ["👍 " + a.lode] : []), ...a.trucchi.map((t) => "💡 " + t)];
-  if (!righe.length) return;
-  noteSessione.push(...righe);
-  disegnaNoteSessione();
-  const box = $("nota-allenatore");
-  box.replaceChildren(el("div", { className: "titolo-nota", textContent: "🎓 Allenatore" }),
-    ...righe.map((t) => el("p", { textContent: t })));
-  box.hidden = false;
-  box.onclick = () => { box.hidden = true; };
-  clearTimeout(timerNota);
-  timerNota = setTimeout(() => { box.hidden = true; }, Math.max(8000, righe.join(" ").length * 70));
-}
-
-function disegnaNoteSessione() {
-  $("elenco-note-allenatore").replaceChildren(...noteSessione.slice(-30).reverse().map((t) => el("li", { textContent: t })));
-}
-
-async function chiediConsiglio() {
-  const box = $("risposta-allenatore");
-  if (!partita) return box.replaceChildren(el("p", { textContent: "Prima inizia una partita." }));
-  box.replaceChildren(el("p", { className: "dettaglio", textContent: "Ci penso: provo tutte le tue mosse…" }));
-  let c;
-  try {
-    c = await api(`/api/partite/${partita.id}/allenatore/consiglio`);
-  } catch (e) {
-    return box.replaceChildren(el("p", { textContent: "Errore: " + e.message }));
-  }
-  const fattibile = c.comandi.length && c.consiglio && c.consiglio !== "passa";
-  box.replaceChildren(
-    ...(c.consiglio ? [el("p", { className: "consiglio-coach" }, "Io farei: ", el("b", { textContent: c.consiglio }))] : []),
-    elencoPunti(c.perche),
-    ...(c.lettura && c.lettura.length ? [el("h3", { textContent: "🧠 Come la vedo" }), elencoPunti(c.lettura)] : []),
-    ...(c.attenzione.length ? [el("h3", { textContent: "Attenzione" }), elencoPunti(c.attenzione)] : []),
-    ...(fattibile ? [bottone("Fallo", () => eseguiConsiglio(c.comandi))] : []));
-}
-
-async function mostraGuida() {
-  const box = $("risposta-allenatore");
-  if (!partita) return box.replaceChildren(el("p", { textContent: "Prima inizia una partita: la guida parla del mazzo che giochi." }));
-  let g;
-  try {
-    g = await api(`/api/partite/${partita.id}/allenatore/mazzo`);
-  } catch (e) {
-    return box.replaceChildren(el("p", { textContent: "Errore: " + e.message }));
-  }
-  const n = g.numeri;
-  box.replaceChildren(
-    el("h3", { textContent: `Il tuo mazzo: ${g.tipo}` }),
-    el("p", { className: "dettaglio", textContent: `${n.creature} creature · ${n.terre} terre · ${n.bruciature} bruciature · `
-      + `${n.contromagie} contromagie · ${n.rimozioni} rimozioni · ${n.acceleratori} acceleratori` }),
-    el("p", { textContent: g.piano }),
-    el("h3", { textContent: "Mulligan" }),
-    el("p", { textContent: g.mulligan }),
-    el("h3", { textContent: "Le carte chiave" }),
-    el("ul", { className: "guida-carte" }, ...g.carte.map((c) =>
-      el("li", {}, conCarta(el("b", { textContent: c.nome }), c.nome), el("span", { textContent: " — " + c.consiglio })))));
-}
-
-async function mostraPagella() {
-  if (!partita) return;
-  const box = $("pagella");
-  const chiudi = () => { box.hidden = true; disegna(); };
-  // subito visibile (anche mentre arriva): così il consiglio di sideboard aspetta che la pagella sia chiusa
-  box.replaceChildren(el("div", { className: "riquadro" }, el("p", { textContent: "Preparo la pagella…" })));
-  box.hidden = false;
-  let p;
-  try {
-    p = await api(`/api/partite/${partita.id}/allenatore/pagella`);
-  } catch (e) {
-    box.hidden = true;
-    return avvisa("Errore: " + e.message);
-  }
-  const riepilogo = (x) => `${x.fermate} ${x.fermate === 1 ? "mossa fermata" : "mosse fermate"} (seguite ${x.seguiti}, `
-    + `ignorate ${x.ignorati}) · ${x.lodi} ${x.lodi === 1 ? "lode" : "lodi"}`;
-  box.replaceChildren(el("div", { className: "riquadro" },
-    el("h2", { textContent: `📋 Pagella della partita ${p.numero}` }),
-    el("p", { textContent: p.partita.giudizio }),
-    el("p", { className: "dettaglio", textContent: riepilogo(p.partita) }),
-    ...(p.partita.da_rivedere.length ? [el("h3", { textContent: "Da rivedere (consigli che non hai seguito)" }),
-      el("ul", {}, ...p.partita.da_rivedere.map((d) => el("li", {},
-        el("b", { textContent: `Turno ${d.turno}: ` }), `hai scelto «${d.tua}», meglio «${d.consiglio}». `,
-        el("span", { className: "dettaglio", textContent: d.perche[0] || "" }))))] : []),
-    ...(p.numero > 1 ? [el("h3", { textContent: "Tutto l'incontro" }), el("p", { className: "dettaglio", textContent: riepilogo(p.incontro) })] : []),
-    el("div", { className: "riga-bottoni" }, bottone("Ok", chiudi))));
-  box.onclick = (e) => { if (e.target === box) chiudi(); };
-}
-
-$("apri-allenatore").onclick = () => apriPannello("pannello-allenatore");
-$("interruttore-allenamento").onclick = cambiaAllenamento;
-$("chiedi-consiglio").onclick = chiediConsiglio;
-$("apri-guida").onclick = mostraGuida;
-$("apri-pagella").onclick = mostraPagella;
-$("apri-maestro").onclick = () => mostraMaestro(null, false);
-disegnaInterruttoreAllenatore();
-
-// -------------------------------------------------------------------------------------------- Il Maestro del Dojo
 // A fine partita il Maestro rivede le tue mosse importanti (app/maestro.py) e ti dice la mossa più importante che hai
 // sbagliato, cosa avresti dovuto fare e quale kata del Dojo rileggere. Il server rivede un pezzo alla volta (circa 2 s a chiamata): qui si
 // richiama finché non ha finito, mostrando gli errori man mano che li trova. L'ultimo resoconto resta nel browser

@@ -1026,7 +1026,10 @@ contro un'avversaria AI, con un giudice che risponde sulle regole e comandi scri
 - Due Maestri: «🥋 Maestro Miyagi» in alto (`#apri-miyagi`, pannello `#pannello-maestro` con le schede Adesso / Dove ho
   sbagliato / La tua strada / Kata: `ai/maestro.py`, `app/dojo.py`, diario `main.decisioni_dojo`, memoria
   `data/dojo.json`) e il Maestro del tai chi a fine partita (`#maestro`, `app/maestro.py`, diario `main.diario`).
-  L'Allenatore (🎓) e il pagamento del mana scelto (💧) restano. Dojo (`app/web/dojo.html`): kata 1-25 del PC, 26-30
+  Il pagamento del mana scelto (💧) resta. L'Allenatore (🎓) è stato tolto dal tavolo nella 2026.12.14-14 (Marco:
+  «allenatore non serve»): niente pulsante, pannello, «✋ Aspetta!», note e pagella; all'avvio `main` spegne
+  `allenamento` e `fermata` degli incontri salvati (fermerebbero le mosse senza pop-up). `app/allenatore.py` e i suoi
+  endpoint restano: li usa il Maestro del tai chi (`allenatore.esamina`). Dojo (`app/web/dojo.html`): kata 1-25 del PC, 26-30
   del browser (lezioni dei campioni, labirinto, Erhnamgeddon, Dreams of the Sea, esperienza), «Conosci il nemico» del
   browser, «La tua strada» (`/api/dojo`), ultima partita, errori ricorrenti e partite vere.
 - Aggiornamenti: negozio = `avvia.bat` → `python -m app.aggiorna` (zip del ramo pubblico sopra la cartella, salta

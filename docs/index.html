@@ -23,7 +23,6 @@
   </span>
   <button id="nuova">Nuovo incontro</button>
   <button id="annulla-mossa" type="button" class="secondario" hidden title="Annulla l'ultima mossa (Ctrl+Z)">↶ Annulla mossa</button>
-  <button id="apri-allenatore" type="button" class="secondario" title="Allenatore: consigli da pro mentre giochi">🎓 Allenatore</button>
   <button id="apri-registro" type="button" class="secondario">Registro</button>
   <button id="apri-miyagi" type="button" class="secondario" title="Il Maestro Miyagi: le mosse di adesso, dove hai sbagliato, la tua strada, i kata">🥋 Maestro Miyagi</button>
   <button id="scegli-mana" type="button" class="secondario">💧 Mana: scegli tu</button>
@@ -43,10 +42,7 @@
 <div id="popup-mana" hidden role="dialog" aria-modal="true" aria-label="Paga il mana"></div>
 <div id="fine-partita" hidden></div>
 <div id="pensiero" hidden role="status">L'avversaria sta pensando…</div>
-<div id="allenatore-ferma" class="finestra-allenatore" hidden role="dialog" aria-modal="true"></div>
-<div id="pagella" class="finestra-allenatore" hidden role="dialog" aria-modal="true"></div>
 <div id="maestro" class="finestra-allenatore" hidden role="dialog" aria-modal="true" aria-label="Il Maestro rivede la partita"></div>
-<div id="nota-allenatore" hidden role="status"></div>
 <section id="pannello-sideboard" hidden></section>
 <main>
   <section class="giocatore" id="avversaria"></section>
@@ -65,21 +61,6 @@
   </nav>
   <p id="situazione-maestro" class="dettaglio"></p>
   <ol id="opzioni-maestro"></ol>
-</aside>
-<aside id="pannello-allenatore" class="pannello-laterale" hidden>
-  <div class="testata"><h2>🎓 Allenatore</h2><button type="button" class="chiudi" data-chiudi="pannello-allenatore">✕</button></div>
-  <button id="interruttore-allenamento" type="button" class="interruttore">Allenamento: spento</button>
-  <p class="dettaglio">Acceso, guardo ogni tua mossa importante prima che parta: se c'è di meglio ti fermo e ti spiego
-    perché. Non vedo la mano dell'avversaria né l'ordine dei mazzi: ragiono solo su quello che vedi anche tu.</p>
-  <div class="riga-bottoni">
-    <button id="chiedi-consiglio" type="button">💡 Cosa farebbe un pro?</button>
-    <button id="apri-guida" type="button" class="secondario">📘 Il tuo mazzo</button>
-    <button id="apri-pagella" type="button" class="secondario">📋 Pagella</button>
-    <button id="apri-maestro" type="button" class="secondario" title="Il Maestro del Dojo rivede l'ultima partita finita">🥋 Il Maestro</button>
-  </div>
-  <div id="risposta-allenatore"></div>
-  <h3>Note di questa sessione</h3>
-  <ol id="elenco-note-allenatore" class="note-allenatore"></ol>
 </aside>
 <aside id="pannello-registro" class="pannello-laterale" hidden>
   <div class="testata"><h2>Registro</h2><button type="button" class="chiudi" data-chiudi="pannello-registro">✕</button></div>

@@ -139,28 +139,31 @@ def boomerang(partita, oggetto):
     _az().torna_in_mano(partita, _bersaglio(partita, oggetto))
 
 
-def _distruggi_tutti(partita, condizione, motivo, rigenerabile):
-    for g in partita.giocatori:
-        for c in list(g[Zona.CAMPO]):
-            if condizione(c):
-                _az().distruggi(partita, c, motivo, rigenerabile=rigenerabile)
+def _distruggi_tutti(partita, condizione, motivo, rigenerabile, oggetto=None):
+    colpite = [c for g in partita.giocatori for c in g[Zona.CAMPO] if condizione(c)]
+    if oggetto is not None:  # prima di distruggere: il tavolo anima la spazzata sulle carte ancora in campo
+        _az()._log(partita, oggetto.controllore, "spazzata", f"{oggetto.carta.nome}: {len(colpite)} permanenti",
+                   carta=oggetto.carta.nome, colpite=[c.id for c in colpite])
+    for c in colpite:
+        if any(c in g[Zona.CAMPO] for g in partita.giocatori):
+            _az().distruggi(partita, c, motivo, rigenerabile=rigenerabile)
 
 
 @effetto("Wrath of God")
 def wrath_of_god(partita, oggetto):
     """Destroy all creatures. They can't be regenerated."""
-    _distruggi_tutti(partita, lambda c: c.is_creatura, "(Wrath of God)", rigenerabile=False)
+    _distruggi_tutti(partita, lambda c: c.is_creatura, "(Wrath of God)", rigenerabile=False, oggetto=oggetto)
 
 
 @effetto("Armageddon")
 def armageddon(partita, oggetto):
-    _distruggi_tutti(partita, lambda c: c.is_terra, "(Armageddon)", rigenerabile=True)
+    _distruggi_tutti(partita, lambda c: c.is_terra, "(Armageddon)", rigenerabile=True, oggetto=oggetto)
 
 
 @effetto("Shatterstorm")
 def shatterstorm(partita, oggetto):
     """Destroy all artifacts. They can't be regenerated."""
-    _distruggi_tutti(partita, lambda c: "Artifact" in c.tipo_attuale, "(Shatterstorm)", rigenerabile=False)
+    _distruggi_tutti(partita, lambda c: "Artifact" in c.tipo_attuale, "(Shatterstorm)", rigenerabile=False, oggetto=oggetto)
 
 
 @effetto("Twiddle", bersaglio="artefatto_creatura_o_terra")

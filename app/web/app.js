@@ -585,6 +585,7 @@ function disegnaMano() {
 
 function disegna() {
   (partita.chaos_orb || []).forEach((l) => orbGiaVisti.add(l.chiave));  // già sul tavolo: niente animazione
+  (partita.spazzate || []).forEach((l) => orbGiaVisti.add(l.chiave));
   const inc = partita.incontro;
   const punteggio = inc ? `Incontro ${inc.vittorie["Tu"]}-${inc.vittorie["Avversaria"]} · partita ${inc.numero}` : "";
   $("info").textContent = punteggio + (inc && inc.mazzo_avversaria ? ` · contro ${inc.mazzo_avversaria}` : "");
@@ -617,6 +618,7 @@ async function invia(testo) {
     const r = await api(`/api/partite/${partita.id}/comando`, { method: "POST", body: JSON.stringify({ testo }) });
     if (r.partita.richiesta !== partita.richiesta || !r.messaggio.startsWith("Mossa non valida")) azzeraScelteCombattimento();
     await animaChaosOrb(r.partita);  // sul tavolo di prima: l'Orb vola sulla carta colpita
+    await animaSpazzate(r.partita);  // Armageddon: esplosione e via tutte le terre
     partita = r.partita;
     avvisa(r.messaggio);
     disegna();
@@ -635,6 +637,47 @@ async function animaChaosOrb(nuova) {
   nuovi.forEach((l) => orbGiaVisti.add(l.chiave));
   if (!nuovi.length || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   for (const l of nuovi) await volaOrb(l);
+}
+
+// Armageddon: lampo al centro del tavolo, onda d'urto, le terre tremano e volano via verso i bordi.
+async function animaSpazzate(nuova) {
+  const nuove = ((nuova && nuova.spazzate) || []).filter((l) => !orbGiaVisti.has(l.chiave));
+  nuove.forEach((l) => orbGiaVisti.add(l.chiave));
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  for (const l of nuove) if (l.carta === "Armageddon") await esplosione(l.colpite);
+}
+
+function esplosione(ids) {
+  const carte = ids.map((id) => document.querySelector(`.carta[data-id="${id}"]`)).filter(Boolean);
+  const cx = innerWidth / 2, cy = innerHeight / 2;
+  const lampo = el("div", { className: "esplosione" }), onda = el("div", { className: "onda-urto" });
+  const scritta = el("div", { className: "scritta-armageddon", textContent: "ARMAGEDDON" });
+  document.body.append(lampo, onda, scritta);
+  const animazioni = [
+    lampo.animate([{ opacity: 0, transform: "translate(-50%,-50%) scale(.1)" },
+      { opacity: 1, transform: "translate(-50%,-50%) scale(1)", offset: 0.25 },
+      { opacity: 0, transform: "translate(-50%,-50%) scale(1.8)" }], { duration: 1100, easing: "ease-out", fill: "forwards" }),
+    onda.animate([{ opacity: .9, transform: "translate(-50%,-50%) scale(.05)" },
+      { opacity: 0, transform: "translate(-50%,-50%) scale(3)" }], { duration: 1200, easing: "ease-out", fill: "forwards" }),
+    scritta.animate([{ opacity: 0, transform: "translate(-50%,-50%) scale(.4)" },
+      { opacity: 1, transform: "translate(-50%,-50%) scale(1.1)", offset: 0.3 },
+      { opacity: 1, transform: "translate(-50%,-50%) scale(1)", offset: 0.75 },
+      { opacity: 0, transform: "translate(-50%,-50%) scale(1.3)" }], { duration: 1800, fill: "forwards" }),
+    document.querySelector("main").animate([{ transform: "translate(0,0)" }, { transform: "translate(-10px,6px)" },
+      { transform: "translate(9px,-7px)" }, { transform: "translate(-6px,-4px)" }, { transform: "translate(0,0)" }],
+      { duration: 450, delay: 150 }),
+  ];
+  carte.forEach((c) => {
+    const r = c.getBoundingClientRect();
+    const dx = r.left + r.width / 2 - cx, dy = r.top + r.height / 2 - cy, d = Math.hypot(dx, dy) || 1;
+    const via = 500 + Math.random() * 300, giro = (Math.random() - .5) * 720;
+    animazioni.push(c.animate([
+      { transform: "translate(0,0) rotate(0)", filter: "none", opacity: 1 },
+      { transform: "translate(-4px,3px) rotate(-3deg)", filter: "brightness(2) sepia(1) saturate(4)", opacity: 1, offset: 0.25 },
+      { transform: `translate(${dx / d * via}px, ${dy / d * via}px) rotate(${giro}deg) scale(.4)`, filter: "brightness(.3)", opacity: 0 },
+    ], { duration: 1300, delay: 200 + Math.random() * 250, easing: "cubic-bezier(.5,0,.8,.6)", fill: "forwards" }));
+  });
+  return Promise.all(animazioni.map((a) => a.finished)).finally(() => { lampo.remove(); onda.remove(); scritta.remove(); });
 }
 
 function volaOrb(lancio) {

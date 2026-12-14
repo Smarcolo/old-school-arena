@@ -208,6 +208,9 @@ contro un'avversaria AI, con un giudice che risponde sulle regole e comandi scri
   `app.js` `animaChaosOrb` (in `invia`, prima di `disegna` sul tavolo vecchio) fa volare l'immagine dell'Orb girando
   sulla carta colpita, che sparisce; `orbGiaVisti` evita di ripeterla (disegna segna quelli già sul tavolo).
   Attivando Chaos Orb il tavolo apre un menu con i permanenti dell'avversaria (più «Scegli un'altra carta sul tavolo»).
+- Armageddon animato (2026-12-14): `_distruggi_tutti` (Wrath, Armageddon, Shatterstorm) scrive prima l'evento
+  «spazzata» (carta, colpite); vista `spazzate`; `app.js` `animaSpazzate`/`esplosione` (solo Armageddon per ora):
+  lampo, onda d'urto, scritta, il tavolo (`main`, non il body: sposterebbe gli elementi fixed) trema, le terre volano via.
 - Regia: con Field of Dreams in campo e Millstone pronto l'umano si ferma in ogni mantenimento
   (`millstone_con_cima_scoperta`); nel tavolo i pulsanti «Macina l'avversaria» / «Macina il tuo grimorio».
 - Previsione (`ai/previsione.py`): nei momenti importanti l'AI confronta le alternative giocandole su copie della

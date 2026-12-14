@@ -233,6 +233,8 @@ def vista(p: Partita) -> dict:
         # lanci di Chaos Orb (per l'animazione del tavolo): ognuno con una chiave unica, l'Orb e la carta colpita
         "chaos_orb": [{"chiave": e.quando, "orb": e.dati.get("orb"), "colpito": e.dati.get("colpito")}
                       for e in p.registro.ultimi(40) if e.tipo == "chaos_orb"],
+        "spazzate": [{"chiave": e.quando, "carta": e.dati.get("carta"), "colpite": e.dati.get("colpite", [])}
+                     for e in p.registro.ultimi(60) if e.tipo == "spazzata"],
     }
 
 

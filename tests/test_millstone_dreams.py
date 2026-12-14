@@ -246,3 +246,14 @@ def test_mossa_disperata_millstone_su_di_se_dopo_sylvan(p):
     assert bersaglio_millstone(p, "B") == "B"
     b[Zona.MANO].append(Carta("Swords to Plowshares", "Instant", "{W}"))
     assert bersaglio_millstone(p, "B") == "A"  # ha già la risposta in mano: niente mossa disperata
+
+
+def test_armageddon_scrive_la_spazzata_per_il_tavolo(p):
+    from app.api.main import vista
+    from app.engine import carte_implementate
+    from app.engine.stato import OggettoPila
+    terre = [c for g in p.giocatori for c in g[Zona.CAMPO] if c.is_terra]
+    carte_implementate.armageddon(p, OggettoPila(Carta("Armageddon", "Sorcery", "{3}{W}"), "A"))
+    assert not any(c.is_terra for g in p.giocatori for c in g[Zona.CAMPO])
+    (spazzata,) = vista(p)["spazzate"]
+    assert spazzata["carta"] == "Armageddon" and sorted(spazzata["colpite"]) == sorted(c.id for c in terre)

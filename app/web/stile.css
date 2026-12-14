@@ -367,3 +367,11 @@ main.editor, main.torneo { display: grid; align-items: start; gap: 1rem; padding
 .orb-in-volo { position: fixed; z-index: 60; border-radius: 6%; box-shadow: 0 18px 40px #000b; pointer-events: none;
   backface-visibility: visible; will-change: transform; }
 .colpita-da-orb { outline: 3px solid #e0675b; }
+
+/* Armageddon */
+.esplosione, .onda-urto, .scritta-armageddon { position: fixed; left: 50%; top: 50%; z-index: 60; pointer-events: none; }
+.esplosione { width: 70vmin; height: 70vmin; border-radius: 50%;
+  background: radial-gradient(circle, #fff 0%, #ffe28a 18%, #ff8a1e 40%, #c3200d 62%, transparent 72%); }
+.onda-urto { width: 50vmin; height: 50vmin; border-radius: 50%; border: 6px solid #ffcf6b; box-shadow: 0 0 30px #ff7a1a; }
+.scritta-armageddon { font: bold clamp(2rem, 8vw, 5rem) Georgia, serif; letter-spacing: .12em; color: #fff3c4;
+  text-shadow: 0 0 12px #ff7a1a, 0 0 30px #c3200d, 0 3px 0 #5a1206; white-space: nowrap; }

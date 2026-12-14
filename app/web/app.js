@@ -171,6 +171,16 @@ function attivaAbilita(c, a, i) {
       [`Sacrifica ${x.nome}${x.tappata ? " (tappato)" : ""}`, () => invia(`${cmd} su ${x.id}`)]));
   }
   if (a.bersaglio === "avversario" || (a.bersaglio && BERSAGLIO_OVVIO[c.nome])) return invia(`${cmd} su avversaria`);
+  // Chaos Orb: un menu con i permanenti dell'avversaria (o tocca una carta sul tavolo), poi l'Orb vola e la distrugge
+  if (a.tipo === "chaos_orb") {
+    const suoi = partita.giocatori[1].campo;
+    avvisa(`Su quale carta lanci ${c.nome}?`);
+    return apriMenu(c, [...suoi.map((x) => [`🌀 Lancia su ${x.nome}`, () => invia(`${cmd} su ${x.id}`)]),
+      ["Scegli un'altra carta sul tavolo", () => {
+        magiaInAttesa = cmd; document.body.classList.add("mirino");
+        avvisa(`Tocca la carta su cui far cadere ${c.nome}.`); disegna();
+      }]]);
+  }
   if (a.bersaglio) {
     magiaInAttesa = cmd;
     document.body.classList.add("mirino");

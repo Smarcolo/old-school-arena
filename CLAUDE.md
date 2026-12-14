@@ -135,8 +135,8 @@ contro un'avversaria AI, con un giudice che risponde sulle regole e comandi scri
   `gioco.zip`, controlla la versione dentro, scambia gioco ↔ gioco.nuovo (la precedente in gioco.vecchio). Non fa
   niente nel progetto, con il gioco acceso o senza rete. Strumento: `tools/distribuzione.py` (`pubblica`: commit, tag,
   push e release; `installatore [--drive]`: zip con Python, gioco, carte+mazzi e immagini, `Installa.bat` +
-  `tools/installazione/installa.py`, che copia i dati solo se mancano). **A ogni consegna, dopo aver aggiornato
-  `VERSIONE` e passato i test: `.venv\Scripts\python.exe tools\distribuzione.py pubblica --note "..."`.**
+  `tools/installazione/installa.py`, che copia i dati solo se mancano). (Fino alla 2026.12.10-2 a ogni consegna
+  si lanciava `tools\distribuzione.py pubblica`; dal 2026-12-14 NON serve più: vedi «Versione unita» in fondo.)
   Dal 2026-12-14 (versione unita, vedi in fondo) `aggiorna` segue il ramo pubblico come `app/aggiorna.py`: versione
   da raw.githubusercontent, zip del ramo → gioco.nuovo (app/, data/regole, icona, requirements.txt) + copia di
   gioco/lib, poi lo scambio. Non serve più il codice di accesso per il codice: resta per i mazzi del negozio
@@ -1024,6 +1024,11 @@ contro un'avversaria AI, con un giudice che risponde sulle regole e comandi scri
   browser, «La tua strada» (`/api/dojo`), ultima partita, errori ricorrenti e partite vere.
 - Aggiornamenti: negozio = `avvia.bat` → `python -m app.aggiorna` (zip del ramo pubblico sopra la cartella, salta
   data/ .venv/ docs/ .bat) → `python -m app.avvio`. ATTENZIONE: la cartella del negozio è anche un clone git; dopo un
-  aggiornamento automatico `git status` mostra i file cambiati: allinearla con `git pull` (origine = ramo pubblico).
+  aggiornamento automatico `git status` mostra i file cambiati: allinearla con `git pull`. Remoti della cartella:
+  `origin` = archivio pubblico, `main` segue `origin/claude/old-school-arena-setup-o0x9qi` (`git push` va lì,
+  `push.default=upstream`); `pc-privato` = old-school-arena-pc (storia del PC fino alla 2026.12.10-2, ramo locale
+  `pc-fino-al-10-dicembre`; release dei mazzi; release ponte v2026.12.14-12 sul ramo `versione-unita`). Nella
+  cartella l'identità git è quella già usata nell'archivio pubblico: la storia del PC (con l'indirizzo del negozio)
+  NON va pubblicata, per questo l'unione è un commit solo, con un solo genitore.
   Casa = `app/aggiornamento.py` dal ramo pubblico (sopra). iPad = `python -m ipad.costruisci docs` a ogni consegna.
   Per consegnare: VERSIONE nuova, test, `ipad.costruisci docs`, commit e push sul ramo pubblico.

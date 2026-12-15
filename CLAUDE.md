@@ -1047,3 +1047,26 @@ contro un'avversaria AI, con un giudice che risponde sulle regole e comandi scri
   NON va pubblicata, per questo l'unione è un commit solo, con un solo genitore.
   Casa = `app/aggiornamento.py` dal ramo pubblico (sopra). iPad = `python -m ipad.costruisci docs` a ogni consegna.
   Per consegnare: VERSIONE nuova, test, `ipad.costruisci docs`, commit e push sul ramo pubblico.
+
+## Mazzo Reanimator (2026-12-15)
+- Marco: «mi attivi Animate Dead e Bazaar of Baghdad... verifica se ci sono altre carte come Rasputin Dreamweaver che
+  non funzionano». Nella lista erano senza regole cinque carte, ora attive (anche in `carte_base.json`):
+  Animate Dead (`speciali.is_animate_dead`, bersaglio «creatura_in_un_cimitero» = cimitero di CHIUNQUE, risolta da
+  `azioni._anima_i_morti`: la creatura entra sotto il controllo di chi lancia, `Carta.rianimata_da`, -1/-0 da
+  `statici`; aura via → `_rianimate_senza_aura` la sacrifica; morta va al cimitero del proprietario), Bazaar of
+  Baghdad (abilità «bazar», `azioni.continua_bazar`, seguito «bazar», azione «scarta_bazar»), Rasputin Dreamweaver
+  (`Carta.sogni`: 7 all'ingresso; mana `FonteMana.sogno` = una fonte {C} per segnalino in `fonti_di_mana`, niente
+  {T}, `validazione.puo_usare_sogni`; abilità «previeni» → `Carta.scudi_danno` usati in `danni_a_creatura`; innesco
+  «sogno» nel mantenimento solo se `stappata_a_inizio_turno`, segnata in `_stap`; massimo 7), Karakas (abilità
+  «rimbalza», bersaglio «creatura_leggendaria»), All Hallow's Eve (rimossa con `Carta.urla` = 2,
+  `azioni._inneschi_dalle_rimosse` / `_urlo`; il tavolo mostra «🎃» nella scheda del giocatore).
+- Tavolo: Animate Dead apre il pop-up con i DUE cimiteri (`cimiteroAperto = "tutti"`); il comando «gioca animate dead
+  su <id>» trova anche le carte del cimitero avversario (`esegui`). Sulle carte «💤 n sogni».
+- AI (`avversaria.py`, sezione «Mazzo Reanimator»): `rianimazione` (creatura migliore di un cimitero qualsiasi,
+  `valore_rianimazione` ≥ `SOGLIA_RIANIMARE`), `bazar_da_usare` (con una rianimazione in mano, nella principale 1 o a
+  fine turno avversario) e `scarta_per_il_bazar` (scarta le creature grosse, mai la rianimazione), `scudo_da_alzare`
+  (Rasputin, solo se gli scudi bastano), `karakas_da_usare` (salva la sua leggendaria o rimanda in mano
+  l'attaccante leggendario), `spara_i_segnalini` (Marco: «quando faccio Divine Offering su Triskelion deve lanciarmi i
+  3 segnalini, anche con Disenchant»: un permanente che `sta_per_andarsene` — bersagliato, o il suo Animate Dead
+  bersagliato, spazzata o morte in combattimento — spara tutti i segnalini: prima su una creatura che così muore,
+  altrimenti in faccia). `politiche.vigilia` per All Hallow's Eve. Test: `tests/test_reanimator.py`.

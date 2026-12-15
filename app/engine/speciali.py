@@ -10,6 +10,9 @@ Ogni regola è riconosciuta dalla frase Oracle esatta.
 - Nevinyrral's Disk: «NAME enters the battlefield tapped.»
 - Kudzu: «When enchanted land becomes tapped, destroy it. That land's controller may attach this Aura to a land of
   their choice.» (innesco messo da `azioni.diventa_tappata`, risolto in `azioni._risolvi_innesco`, effetto «kudzu»)
+- Mazzo Reanimator (2026-12-15): Rasputin Dreamweaver («NAME enters the battlefield with seven dream counters on
+  it.», «NAME can't have more than seven dream counters on it.»: `Carta.sogni`; mana in mana.py, scudo in abilita.py,
+  segnalino nel mantenimento in inneschi.py), Animate Dead (`is_animate_dead`, risolto da `azioni._anima_i_morti`).
 - Mazzo Land Destruction (2026-12-08): Blight (come Kudzu, senza spostarsi), Evil Presence (`Carta.palude`, messa da
   `statici.aggiorna`), Cursed Land (`azioni._inneschi_aure_terra`), Nether Void (`azioni.inneschi_di_lancio`),
   Worms of the Earth (`validazione.puo_giocare_terra` e `azioni._vermi`), Winter Orb (`azioni._stap`).
@@ -80,6 +83,45 @@ def segnalini_iniziali(carta: Carta) -> int:
         if m := re.match(rf"^{_nome(carta)} enters the battlefield with (\w+) \+1/\+1 counters? on it\.$", riga):
             return _NUMERI.get(m.group(1), int(m.group(1)) if m.group(1).isdigit() else 0)
     return 0
+
+
+_SOGNI_INIZIALI = r"^{nome} enters the battlefield with (\w+) dream counters? on it\.$"
+_SOGNI_MASSIMI = r"^{nome} can't have more than (\w+) dream counters? on it\.$"
+_NUMERI_SOGNI = {**_NUMERI, "six": 6, "seven": 7, "eight": 8}
+
+
+def _numero(parola: str) -> int:
+    return _NUMERI_SOGNI.get(parola.lower(), int(parola) if parola.isdigit() else 0)
+
+
+def sogni_iniziali(carta: Carta) -> int:
+    """Rasputin Dreamweaver: «enters the battlefield with seven dream counters on it»."""
+    for riga in _righe(carta):
+        if m := re.match(_SOGNI_INIZIALI.format(nome=_nome(carta)), riga):
+            return _numero(m.group(1))
+    return 0
+
+
+def massimo_sogni(carta: Carta) -> int | None:
+    """Rasputin: «can't have more than seven dream counters on it» (None = nessun limite scritto)."""
+    for riga in _righe(carta):
+        if m := re.match(_SOGNI_MASSIMI.format(nome=_nome(carta)), riga):
+            return _numero(m.group(1))
+    return None
+
+
+ANIMATE_DEAD = "enchant creature card in a graveyard"
+_ANIMATE_DEAD_RITORNO = "Return enchanted creature card to the battlefield under your control"
+
+
+def is_animate_dead(carta: Carta) -> bool:
+    """Animate Dead: aura che si lancia su una carta creatura in un cimitero (di chiunque) e la riporta in campo
+    sotto il controllo di chi la lancia, con -1/-0; quando l'aura lascia il campo la creatura si sacrifica."""
+    return "Aura" in carta.tipo and any(r.strip().lower() == ANIMATE_DEAD for r in carta.testo.splitlines())
+
+
+def _riga_animate_dead(carta: Carta, riga: str) -> bool:
+    return is_animate_dead(carta) and _ANIMATE_DEAD_RITORNO in riga and "sacrifices it" in riga
 
 
 def entra_tappata(carta: Carta) -> bool:
@@ -215,7 +257,10 @@ def riga_capita(carta: Carta, riga: str) -> bool:
             or bool(CURSED_LAND.match(riga)) or bool(VELENO.match(riga))
             or bool(re.match(_CONDIZIONALE.format(nome=_nome(carta)), riga))
             or bool(re.match(_SE_AVVERSARIO.format(nome=_nome(carta)), riga))
-            or bool(re.match(rf"^{_nome(carta)} enters the battlefield with \w+ \+1/\+1 counters? on it\.$", riga)))
+            or bool(re.match(rf"^{_nome(carta)} enters the battlefield with \w+ \+1/\+1 counters? on it\.$", riga))
+            or bool(re.match(_SOGNI_INIZIALI.format(nome=_nome(carta)), riga))
+            or bool(re.match(_SOGNI_MASSIMI.format(nome=_nome(carta)), riga))
+            or _riga_animate_dead(carta, riga))
 
 
 def danni_maledizione(aura: Carta) -> int:

@@ -762,6 +762,18 @@ POLITICHE = {
 }
 
 
+def vigilia(p: Partita, nome: str, carta: Carta):
+    """All Hallow's Eve: fra due turni tutte le creature dei cimiteri tornano in campo (di ciascuno le sue). Conviene
+    se nel suo cimitero ci sono creature che valgono molto più di quelle nel cimitero avversario."""
+    from app.ai.avversaria import valore_rianimazione
+    mie = sum(valore_rianimazione(c) for c in p.giocatore(nome)[Zona.CIMITERO] if "Creature" in c.tipo)
+    sue = sum(valore_rianimazione(c) for c in p.avversario_di(nome)[Zona.CIMITERO] if "Creature" in c.tipo)
+    return ([], 0) if mie >= sue + 8 else None
+
+
+POLITICHE["All Hallow's Eve"] = vigilia
+
+
 def scegli_magia(p: Partita, nome: str):
     """La prima magia della mano che una politica vuole lanciare adesso: (carta, bersagli, x) o None."""
     for carta in list(p.giocatore(nome)[Zona.MANO]):

@@ -156,7 +156,9 @@ function cartaEl(c, azione) {
   const nota_combattimento = blocco ? (attacca ? `bloccato da ${blocco.con.map(nomeCarta).join(" + ")}` : `blocca ${blocco.con.map(nomeCarta).join(" + ")}`)
     : attacca ? (comb.bloccanti_dichiarati ? "non bloccato" : "attacca") : comb && comb.bloccanti.includes(c.id) && "blocca";
   const note = [c.copia_di && `${c.copia_di} (copia)`, c.incanta && `incanta ${c.incanta}`,
-    c.scudi && (c.scudi > 1 ? `scudo ×${c.scudi}` : "scudo"), nota_combattimento].filter(Boolean);
+    c.scudi && (c.scudi > 1 ? `scudo ×${c.scudi}` : "scudo"),
+    c.sogni && `💤 ${c.sogni} sogni`, c.scudi_danno && `previene ${c.scudi_danno}`,  // Rasputin Dreamweaver
+    nota_combattimento].filter(Boolean);
   if (note.length) e.append(el("span", { className: "nota", textContent: note.join(" · ") }));
   if (blocco) {
     e.style.setProperty("--colore-blocco", blocco.colore);
@@ -562,6 +564,15 @@ function suMano(c) {
   const x = chiediX(c);
   if (x === null) return;
   if (c.bersaglio && BERSAGLIO_OVVIO[c.nome]) return invia(`gioca ${c.nome}${x} su ${BERSAGLIO_OVVIO[c.nome]}`);
+  if (c.bersaglio === "creatura_in_un_cimitero") {  // Animate Dead: il pop-up con tutti e due i cimiteri
+    if (!c.bersagli || !c.bersagli.length) return avvisa(`${c.nome}: non ci sono creature nei cimiteri.`);
+    magiaInAttesa = `gioca ${c.nome}${x}`;
+    titoloCimitero = `${c.nome}: scegli la creatura da riportare in campo (dal tuo cimitero o da quello dell'avversaria)`;
+    bersagliValidi = new Set(c.bersagli);
+    sceltaCimitero = null;
+    cimiteroAperto = "tutti";
+    return disegna();
+  }
   if (c.bersaglio === "carta_tuo_cimitero") {  // Regrowth: pop-up con il tuo cimitero, «Indietro» e «Conferma»
     if (!c.bersagli || !c.bersagli.length) return avvisa(`${c.nome}: il tuo cimitero è vuoto, non c'è niente da riprendere.`);
     magiaInAttesa = `gioca ${c.nome}${x}`;
@@ -727,6 +738,9 @@ function disegnaGiocatore(sezione, g, umano) {
     vitaEl(g, umano),
     ...(g.veleno ? [el("span", { className: "veleno" + (g.veleno >= 7 ? " bassa" : ""),
       title: "Segnalini veleno: con 10 si perde", textContent: `☠ ${g.veleno}/10` })] : []),
+    ...(g.vigilie || []).map((v) => el("span", { className: "dato",  // All Hallow's Eve rimossa con segnalini urlo
+      title: `${v.nome}: a ogni mantenimento perde un segnalino; a zero tutte le creature dei cimiteri tornano in campo`,
+      textContent: `🎃 ${v.nome} ${v.urla}` })),
     ...(umano ? [] : [el("span", { className: "dato", textContent: `mano ${g.mano}` }),
       el("span", { className: "dorsi" }, ...Array.from({ length: Math.min(g.mano, 12) }, () => el("span", { className: "dorso" })))]),
     ...(g.riserva && g.riserva !== "vuota" ? [el("span", { className: "dato riserva", title: "Mana in riserva" },
@@ -769,7 +783,7 @@ function mucchi(g, umano) {
 // Il cimitero si apre in un riquadro con le immagini delle carte (l'ultima entrata per prima).
 // Durante la scelta di un bersaglio (Regrowth) si clicca la carta lì dentro.
 function regrowthInCorso() {
-  return Boolean(magiaInAttesa && bersagliValidi && cimiteroAperto === "tu"
+  return Boolean(magiaInAttesa && bersagliValidi && (cimiteroAperto === "tu" || cimiteroAperto === "tutti")
     && [...bersagliValidi].every((r) => r.startsWith("cimitero:")));
 }
 
@@ -796,7 +810,9 @@ function disegnaSceltaCimitero(box, g) {
 
 function disegnaCimitero() {
   const box = $("vista-cimitero");
-  const g = cimiteroAperto === "tu" ? partita.giocatori[0] : cimiteroAperto === "avversaria" ? partita.giocatori[1] : null;
+  // «tutti» (Animate Dead): i due cimiteri insieme, prima il tuo
+  const g = cimiteroAperto === "tu" ? partita.giocatori[0] : cimiteroAperto === "avversaria" ? partita.giocatori[1]
+    : cimiteroAperto === "tutti" ? { cimitero: [...partita.giocatori[1].cimitero, ...partita.giocatori[0].cimitero] } : null;
   box.hidden = !g || !g.cimitero.length;
   if (box.hidden) return;
   if (regrowthInCorso()) return disegnaSceltaCimitero(box, g);

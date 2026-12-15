@@ -87,6 +87,11 @@ class Carta:
     canzone: bool = False  # Titania's Song: artefatto non creatura che è una creatura F/C = costo, senza abilità
     palude: bool = False  # Evil Presence: la terra è una Swamp e basta (niente altri tipi né abilità), da statici.aggiorna
     copia_da: dict | None = None  # Copy Artifact in campo come copia: i suoi valori stampati, rimessi quando lascia il campo
+    sogni: int = 0  # segnalini sogno (Rasputin Dreamweaver)
+    scudi_danno: int = 0  # danni da prevenire fino a fine turno (Rasputin: «Prevent the next 1 damage»)
+    stappata_a_inizio_turno: bool = False  # Rasputin: «if NAME started the turn untapped» (segnata nello stap)
+    rianimata_da: str | None = None  # Animate Dead: id dell'aura che l'ha riportata in campo (finita lei, si sacrifica)
+    urla: int = 0  # segnalini urlo di All Hallow's Eve tra le carte rimosse dal gioco
 
     @property
     def _base(self) -> tuple[int, int]:
@@ -147,6 +152,7 @@ class Carta:
         self.danneggiata_da = set()
         self.disintegrata = False
         self.senza_danni_da_combattimento = False
+        self.scudi_danno = 0
 
     def lascia_il_campo(self) -> None:
         """Una carta che lascia il campo diventa un oggetto nuovo: niente di quello che aveva in campo resta."""
@@ -160,6 +166,8 @@ class Carta:
         self.parole_extra = set()
         self.canzone = False
         self.palude = False
+        self.sogni = 0
+        self.rianimata_da = None
         if originale := getattr(self, "copia_da", None):  # Copy Artifact torna sé stesso (getattr: salvataggi vecchi)
             for campo, valore in originale.items():
                 setattr(self, campo, valore)

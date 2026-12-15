@@ -1,4 +1,6 @@
 """Azioni che modificano lo stato. Validano, applicano e scrivono sempre nel registro eventi."""
+import re
+
 from app.engine import carte_implementate  # noqa: F401  registra gli effetti delle carte
 from app.engine import mana, speciali, statici
 from app.engine.effetti import EFFETTI
@@ -7,7 +9,8 @@ from app.engine.inneschi import Innesco, analizza_inneschi
 from app.engine.stato import ORDINE_FASI, PAREGGIO, Carta, Fase, OggettoPila, Partita, Scelta
 from app.engine.effetti import bersaglio_legale
 from app.engine.validazione import (AzioneIllegale, costo_abilita, costo_di_lancio, da_sacrificare, fonti_di_mana, puo_attivare,
-                                    puo_giocare_terra, puo_lanciare, puo_passare, puo_tappare, tipo_bersaglio)
+                                    puo_giocare_terra, puo_lanciare, puo_passare, puo_tappare, puo_usare_sogni,
+                                    tipo_bersaglio)
 from app.engine.arabian_nights import di_arabian_nights
 from app.engine.zone import Zona
 
@@ -69,6 +72,7 @@ def _entra_in_campo(partita: Partita, giocatore: str, carta: Carta) -> None:
     carta.tappata = speciali.entra_tappata(carta)  # Nevinyrral's Disk
     partita.giocatore(giocatore)[Zona.CAMPO].append(carta)
     carta.segnalini = speciali.segnalini_iniziali(carta)
+    carta.sogni = speciali.sogni_iniziali(carta)  # Rasputin Dreamweaver
     statici.aggiorna(partita)
     for innesco in analizza_inneschi(carta):
         if innesco.momento == "entra":
@@ -183,6 +187,8 @@ def metti_inneschi(partita: Partita, momento: str) -> None:
                     continue
                 if (innesco.chi == "tuo" and g.nome != attivo) or (innesco.chi == "avversario" and g.nome == attivo):
                     continue
+                if innesco.effetto == "sogno" and not getattr(carta, "stappata_a_inizio_turno", False):
+                    continue  # Rasputin: «if NAME started the turn untapped»
                 _metti_innesco(partita, g.nome, carta, innesco)
     partita.priorita = partita.attivo
 
@@ -272,6 +278,14 @@ def _risolvi_innesco(partita: Partita, oggetto: OggettoPila) -> None:
             if in_campo and carta.tappata:
                 partita.scelta = Scelta(chi, oggetto, inn.costo, f"pagare {inn.costo} per stappare {carta.nome}?")
                 _log(partita, chi, "scelta", f"{chi} può pagare {inn.costo} per stappare {carta.nome}")
+        case "sogno":  # Rasputin Dreamweaver: un segnalino sogno, al massimo sette
+            if in_campo:
+                massimo = speciali.massimo_sogni(carta)
+                carta.sogni = carta.sogni + 1 if massimo is None else min(massimo, carta.sogni + 1)
+                _log(partita, chi, "segnalino", f"{carta.nome} prende un segnalino sogno (ora {carta.sogni})",
+                     carta=carta.id)
+        case "urlo":
+            _urlo(partita, oggetto)
         case "kudzu":
             _kudzu(partita, oggetto)
         case "blight":  # «When enchanted land becomes tapped, destroy it.»
@@ -299,6 +313,49 @@ def _risolvi_innesco(partita: Partita, oggetto: OggettoPila) -> None:
             cosa = "sacrificare" if inn.effetto == "sacrifica_salvo_paga" else f"subire {inn.n} danni"
             partita.scelta = Scelta(chi, oggetto, inn.costo, f"pagare {inn.costo} per {carta.nome} o {cosa}?")
             _log(partita, chi, "scelta", f"{chi} deve scegliere: pagare {inn.costo} o {cosa}")
+
+
+ALL_HALLOWS_EVE = re.compile(r"^At the beginning of your upkeep, if (?P<nome>.+) is (?:exiled|removed from the game) with "
+                             r"a scream counter on it, remove a scream counter from it\. If there are no more scream "
+                             r"counters on it, put it into your graveyard and each player returns all creature cards "
+                             r"from (?:their|his or her) graveyard to the battlefield\.$")
+
+
+def riga_urlo(carta: Carta) -> str | None:
+    """All Hallow's Eve: la riga del mantenimento (vale mentre la carta è rimossa dal gioco con segnalini urlo)."""
+    return next((r.strip() for r in carta.testo.splitlines() if ALL_HALLOWS_EVE.match(r.strip())), None)
+
+
+def _inneschi_dalle_rimosse(partita: Partita) -> None:
+    """All Hallow's Eve rimossa dal gioco con segnalini urlo: nel mantenimento di chi la possiede va in pila."""
+    attivo = partita.giocatore_attivo
+    for carta in list(attivo[Zona.RIMOSSE]):
+        if getattr(carta, "urla", 0) > 0 and (riga := riga_urlo(carta)):
+            _metti_innesco(partita, attivo.nome, carta, Innesco(riga, "mantenimento", "tuo", "urlo"))
+    partita.priorita = partita.attivo
+
+
+def _urlo(partita: Partita, oggetto: OggettoPila) -> None:
+    """Toglie un segnalino urlo; finiti i segnalini All Hallow's Eve va nel cimitero e ogni giocatore rimette in campo
+    tutte le carte creatura del suo cimitero (sotto il suo controllo)."""
+    carta, chi = oggetto.carta, oggetto.controllore
+    g = partita.giocatore(chi)
+    if carta not in g[Zona.RIMOSSE] or carta.urla <= 0:
+        return
+    carta.urla -= 1
+    if carta.urla:
+        _log(partita, chi, "segnalino", f"{carta.nome}: tolto un segnalino urlo (ne resta {carta.urla})", carta=carta.id)
+        return
+    g[Zona.RIMOSSE].remove(carta)
+    g[Zona.CIMITERO].append(carta)
+    _log(partita, chi, "risolve", f"{carta.nome}: niente più segnalini urlo, va nel cimitero e tutte le creature dei "
+                                  "cimiteri tornano in campo", carta=carta.id)
+    for giocatore in partita.giocatori:
+        for creatura in [c for c in giocatore[Zona.CIMITERO] if "Creature" in c.tipo]:
+            giocatore[Zona.CIMITERO].remove(creatura)
+            creatura.proprietario = creatura.proprietario or giocatore.nome
+            _log(partita, giocatore.nome, "in_campo", f"{creatura.nome} torna in campo ({carta.nome})", carta=creatura.id)
+            _entra_in_campo(partita, giocatore.nome, creatura)
 
 
 def _kudzu(partita: Partita, oggetto: OggettoPila) -> None:
@@ -481,8 +538,18 @@ def tappa(partita: Partita, giocatore: str, carta: Carta, colore: str | None = N
     """Tappa un permanente. Se ha un'abilità di mana, il mana va nella riserva (abilità di mana: niente pila);
     `colore` sceglie tra le opzioni della fonte (di default la prima). Black Lotus si sacrifica, City of Brass fa
     1 danno a chi la tappa."""
-    _verifica(puo_tappare(partita, giocatore, carta))
     fonte = mana.fonte_in_partita(carta, partita.avversario_di(giocatore)[Zona.CAMPO])
+    if fonte and fonte.sogno:  # Rasputin: «Remove a dream counter: Add {C}.» Non si tappa
+        _verifica(puo_usare_sogni(partita, giocatore, carta))
+        if colore and colore != "C":
+            raise AzioneIllegale(f"{carta.nome} produce solo {{C}}")
+        carta.sogni -= 1
+        riserva = partita.giocatore(giocatore).riserva
+        riserva["C"] = riserva.get("C", 0) + 1
+        _log(partita, giocatore, "mana", f"{giocatore} toglie un segnalino sogno da {carta.nome} per {{C}} "
+                                         f"(ne restano {carta.sogni})", carta=carta.id)
+        return
+    _verifica(puo_tappare(partita, giocatore, carta))
     if fonte and colore and colore not in fonte.colori:
         raise AzioneIllegale(f"{carta.nome} non produce {{{colore}}}")
     diventa_tappata(partita, carta)
@@ -538,11 +605,16 @@ def controlla_fonti_scelte(partita: Partita, giocatore: str, scelte: list[tuple[
     g = partita.giocatore(giocatore)
     disponibili = {f.carta.id: f for f in fonti_di_mana(partita, giocatore, esclusa)}
     simulata, risultato, viste = dict(g.riserva), [], set()
+    sogni_usati: dict[str, int] = {}
     for carta, colore in scelte:
-        if carta.id in viste:
+        fonte = disponibili.get(carta.id)
+        if fonte is not None and fonte.sogno:  # Rasputin: un {C} per segnalino, anche più volte
+            sogni_usati[carta.id] = sogni_usati.get(carta.id, 0) + 1
+            if sogni_usati[carta.id] > carta.sogni:
+                raise AzioneIllegale(f"{carta.nome} non ha abbastanza segnalini sogno")
+        elif carta.id in viste:
             raise AzioneIllegale(f"{carta.nome} è scelta due volte")
         viste.add(carta.id)
-        fonte = disponibili.get(carta.id)
         if fonte is None:
             raise AzioneIllegale(f"{carta.nome} ora non può dare mana" + (" (è già tappata)" if carta.tappata else ""))
         if fonte.solo_artefatti and not artefatto:
@@ -646,6 +718,8 @@ def attiva(partita: Partita, giocatore: str, carta: Carta, abilita, bersagli: li
     if abilita.togli_segnalino:
         carta.segnalini -= 1
         azioni_di_stato(partita)
+    if getattr(abilita, "togli_sogno", False):  # Rasputin
+        carta.sogni -= 1
     partita.pila.append(OggettoPila(carta, giocatore, bersagli, abilita=abilita))
     _inneschi_sopra(partita, prima)
     partita.passaggi = 0
@@ -771,12 +845,69 @@ def _risolvi_abilita(partita: Partita, oggetto: OggettoPila) -> None:
         distruggi(partita, colpito, f"(colpita da {fonte.nome})")
         if partita.trova_in_campo(fonte.id):
             distruggi(partita, fonte, "(Chaos Orb si distrugge)")
+    elif ab.tipo == "previeni":  # Rasputin: «Prevent the next N damage that would be dealt to NAME this turn»
+        if not partita.trova_in_campo(fonte.id):
+            return
+        fonte.scudi_danno += ab.quante
+        _log(partita, chi, "risolve", f"{fonte.nome}: prevenuti i prossimi {fonte.scudi_danno} danni in questo turno")
+    elif ab.tipo == "bazar":  # Bazaar of Baghdad: pesca due carte, poi ne scarta tre
+        pesca(partita, chi, 2)
+        continua_bazar(partita, chi, fonte.nome, 0)
+    elif ab.tipo == "rimbalza":  # Karakas: la creatura leggendaria torna in mano al proprietario
+        torna_in_mano(partita, partita.risolvi_bersaglio(oggetto.bersagli[0]))
     elif ab.tipo == "rigenera":
         if not partita.trova_in_campo(fonte.id):
             _log(partita, chi, "neutralizzata", f"{fonte.nome} non è più in campo: niente rigenerazione")
             return
         fonte.scudi_rigenerazione += 1
         _log(partita, chi, "risolve", f"{fonte.nome} ha uno scudo di rigenerazione fino a fine turno")
+
+
+SCARTI_BAZAR = 3
+
+
+def continua_bazar(partita: Partita, chi: str, fonte: str, fatte: int) -> None:
+    """Bazaar of Baghdad: scarta tre carte, una alla volta (l'umano sceglie con «scelgo»)."""
+    g = partita.giocatore(chi)
+    if fatte >= SCARTI_BAZAR or not g[Zona.MANO]:
+        return
+    scegli_o_decidi(partita, chi, fonte, "scarta_bazar", list(g[Zona.MANO]),
+                    f"{fonte}: scegli una carta da scartare ({fatte + 1} di {SCARTI_BAZAR})",
+                    seguito=("bazar", chi, fonte, fatte + 1))
+
+
+def _anima_i_morti(partita: Partita, chi: str, carta: Carta, bersagli: list[str]) -> None:
+    """Animate Dead: la carta creatura scelta (in un cimitero qualsiasi) torna in campo sotto il controllo di chi ha
+    lanciato l'aura, con l'aura attaccata (-1/-0 da statici). Se il bersaglio non c'è più, l'aura va al cimitero."""
+    if not bersagli or not bersaglio_legale(partita, "creatura_in_un_cimitero", bersagli[0], carta):
+        _log(partita, chi, "neutralizzata", f"{carta.nome} non ha più un bersaglio valido e va al cimitero")
+        partita.giocatore(carta.proprietario or chi)[Zona.CIMITERO].append(carta)
+        return
+    creatura = partita.risolvi_bersaglio(bersagli[0])
+    proprietario = partita.proprietario_cimitero(creatura)
+    proprietario[Zona.CIMITERO].remove(creatura)
+    creatura.proprietario = creatura.proprietario or proprietario.nome
+    di = "" if proprietario.nome == chi else f" dal cimitero di {proprietario.nome}"
+    _log(partita, chi, "rianima", f"{carta.nome} riporta in campo {creatura.nome}{di} sotto il controllo di {chi}",
+         carta=creatura.id)
+    _entra_in_campo(partita, chi, creatura)
+    creatura.rianimata_da = carta.id
+    carta.attaccata_a = creatura.id
+    _entra_in_campo(partita, chi, carta)
+
+
+def _rianimate_senza_aura(partita: Partita) -> bool:
+    """«When Animate Dead leaves the battlefield, that creature's controller sacrifices it.»"""
+    cambiato = False
+    for g in partita.giocatori:
+        for c in list(g[Zona.CAMPO]):
+            id_aura = getattr(c, "rianimata_da", None)
+            if id_aura and not any(a.id == id_aura and a.attaccata_a == c.id for h in partita.giocatori
+                                   for a in h[Zona.CAMPO]):
+                c.rianimata_da = None
+                distruggi(partita, c, "(Animate Dead ha lasciato il campo)", rigenerabile=False, sacrificio=True)
+                cambiato = True
+    return cambiato
 
 
 def _copia_artefatto(partita: Partita, chi: str, carta: Carta, bersagli: list[str]) -> None:
@@ -808,6 +939,8 @@ def risolvi_pila(partita: Partita) -> None:
         _risolvi_innesco(partita, oggetto)
     elif oggetto.abilita:
         _risolvi_abilita(partita, oggetto)
+    elif speciali.is_animate_dead(carta):
+        _anima_i_morti(partita, chi, carta, oggetto.bersagli)
     elif carta.is_aura:
         if not bersaglio_legale(partita, tipo_bersaglio(carta) or "creatura", oggetto.bersagli[0], carta):
             _log(partita, chi, "neutralizzata", f"{carta.nome} non ha più un bersaglio valido e va al cimitero")
@@ -904,6 +1037,12 @@ def danni_a_creatura(partita: Partita, fonte: Carta, creatura: Carta, quantita: 
     if speciali.danni_prevenuti(creatura, fonte):
         _log(partita, fonte.proprietario, "prevenuto", f"{creatura.nome}: prevenuti i danni da {fonte.nome}")
         return
+    if scudi := min(getattr(creatura, "scudi_danno", 0), quantita):  # Rasputin Dreamweaver
+        creatura.scudi_danno -= scudi
+        quantita -= scudi
+        _log(partita, fonte.proprietario, "prevenuto", f"{creatura.nome}: prevenuti {scudi} danni da {fonte.nome}")
+        if quantita <= 0:
+            return
     creatura.danni += quantita
     creatura.danneggiata_da.add(fonte.id)
     _log(partita, fonte.proprietario, "danno", f"{fonte.nome} infligge {quantita} danni a {creatura.nome}")
@@ -1177,7 +1316,7 @@ def _applica_scelta(partita: Partita, giocatore: str, azione: str, carta: Carta,
         carta.passaforeste_fino_al_turno = partita.turno + 2  # fino al prossimo mantenimento di chi l'ha scelto
         _log(partita, giocatore, "passaforeste", f"{carta.nome} ha passa-foreste fino al prossimo mantenimento di {giocatore}")
         statici.aggiorna(partita)
-    elif azione == "scarta":
+    elif azione in ("scarta", "scarta_bazar"):
         scarta(partita, giocatore, carta, f"({fonte})")
     elif azione == "scarta_per_avversario":
         scarta(partita, giocatore, carta, f"({fonte})", causato_da=partita.avversario_di(giocatore).nome)
@@ -1454,7 +1593,7 @@ def _un_giro_di_controlli(partita: Partita) -> bool:
     for g in partita.giocatori:  # una pedina fuori dal campo smette di esistere
         for zona in (Zona.MANO, Zona.CIMITERO, Zona.GRIMORIO, Zona.RIMOSSE):
             g[zona][:] = [c for c in g[zona] if not c.pedina]
-    if _controllo_delle_aure(partita) or _bottiglia(partita):
+    if _controllo_delle_aure(partita) or _bottiglia(partita) or _rianimate_senza_aura(partita):
         return True
     cambiato = False
     mondi = [c for g in partita.giocatori for c in g[Zona.CAMPO] if "World" in c.tipo]
@@ -1687,6 +1826,7 @@ def _automatismi_fase(partita: Partita) -> None:
         metti_inneschi(partita, "mantenimento")
         _inneschi_paralisi(partita)
         _inneschi_aure_terra(partita)
+        _inneschi_dalle_rimosse(partita)
     elif partita.fase == Fase.PESCATA:
         pesca(partita, g.nome)
         controlla_sconfitte(partita)
@@ -1711,6 +1851,8 @@ def _stap(partita: Partita) -> None:
     g = partita.giocatore_attivo
     orbi = speciali.orbi_stappati(partita)  # conta com'era prima dello stap
     terre = []
+    for c in g[Zona.CAMPO]:  # Rasputin: «if NAME started the turn untapped»
+        c.stappata_a_inizio_turno = not c.tappata
     for c in g[Zona.CAMPO]:
         if speciali.resta_tappata(partita, c):  # Time Vault, Paralyze, Meekstone
             continue

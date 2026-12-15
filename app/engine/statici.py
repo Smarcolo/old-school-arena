@@ -46,13 +46,18 @@ def is_aura_terra(carta: Carta) -> bool:
     return "Aura" in carta.tipo and any(r.strip().lower() == "enchant land" for r in carta.testo.splitlines())
 
 
+def _animate_dead(carta: Carta) -> bool:
+    from app.engine.speciali import is_animate_dead
+    return is_animate_dead(carta)
+
+
 def analizza_statici(carta: Carta) -> list[EffettoStatico]:
     if "Enchantment" not in carta.tipo:
         return []
     effetti = []
     for riga in carta.testo.splitlines():
         riga = riga.strip()
-        if is_aura_creatura(carta) and (m := _AURA.match(riga)):
+        if (is_aura_creatura(carta) or _animate_dead(carta)) and (m := _AURA.match(riga)):  # Animate Dead: -1/-0
             parole = _parole(m["p1"] or m["p2"])
             if parole is not None:
                 effetti.append(EffettoStatico(riga, "aura", int(m["f"] or 0), int(m["c"] or 0), parole))
@@ -64,7 +69,7 @@ def analizza_statici(carta: Carta) -> list[EffettoStatico]:
 def riga_capita(carta: Carta, riga: str) -> bool:
     from app.engine import speciali
     riga = riga.strip()
-    if riga.lower() in ("enchant creature", "enchant land") and "Aura" in carta.tipo:
+    if riga.lower() in ("enchant creature", "enchant land", "enchant creature card in a graveyard") and "Aura" in carta.tipo:
         return True
     if CANZONE.match(riga):  # Titania's Song: vedi _canzone
         return True

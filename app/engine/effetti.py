@@ -98,6 +98,10 @@ def _tipi():
         "creatura_tuo_cimitero": ("una carta creatura nel tuo cimitero", lambda p, o, f: isinstance(o, Carta)
                                   and o.is_creatura and (g := p.proprietario_cimitero(o)) is not None
                                   and g.nome == _controllore(p, f)),
+        "creatura_in_un_cimitero": ("una carta creatura in un cimitero", lambda p, o, f: isinstance(o, Carta)
+                                    and "Creature" in o.tipo and p.proprietario_cimitero(o) is not None),
+        "creatura_leggendaria": ("una creatura leggendaria", lambda p, o, f: in_campo(p, o) and o.is_creatura
+                                 and "Legend" in o.tipo_attuale),
         "carta_tuo_cimitero": ("una carta nel tuo cimitero", lambda p, o, f: isinstance(o, Carta)
                                and (g := p.proprietario_cimitero(o)) is not None and g.nome == _controllore(p, f)),
     }

@@ -20,6 +20,7 @@ TERRE_BASE = {"Plains": "W", "Island": "U", "Swamp": "B", "Mountain": "R", "Fore
 _RIGA_MANA = re.compile(r"^\(?\{T\}(?:, Sacrifice (?P<sacrifica>[^:]+))?: Add (?P<cosa>.+?)\."
                         r"(?: (?P<chi>.+?) deals (?P<danno>\d+) damage to you\.)?"
                         r"(?P<solo_artefatti> Spend this mana only to cast artifact spells\.)?\)?$")
+_RIGA_SOGNO = re.compile(r"^Remove a dream counter from (?P<nome>.+): Add \{C\}\.$")  # Rasputin Dreamweaver
 _DANNO_TAPPATA = re.compile(r"^Whenever (?P<nome>.+) becomes tapped, it deals (?P<n>\d+) damage to you\.$")
 _NUMERI = {"one": 1, "two": 2, "three": 3}
 
@@ -33,13 +34,14 @@ class FonteMana:
     danno: int = 0
     solo_artefatti: bool = False  # Mishra's Workshop: il mana va nella riserva come "A"
     altri_usi: bool = False  # Library of Alexandria, Strip Mine: il {T} serve anche ad altro (vedi _altri_usi)
+    sogno: bool = False  # Rasputin Dreamweaver: costa un segnalino sogno, non il {T} (fonti_di_mana: una per segnalino)
 
     @property
     def costo_d_uso(self) -> tuple:
         """Più è alto, più conviene tenerla per ultima. Le fonti con un altro uso del {T} (Library of Alexandria)
         vengono subito prima di Black Lotus: Marco, 2026-11-28, «spesso mi tappa la Library che vorrei usare per
         pescare, quando ho comunque libero il mana»."""
-        return (self.sacrifica, self.altri_usi, self.danno, self.carta.is_creatura, len(self.colori))
+        return (self.sacrifica, self.sogno, self.altri_usi, self.danno, self.carta.is_creatura, len(self.colori))
 
 
 def _cosa_produce(cosa: str) -> tuple[str, int] | None:
@@ -65,7 +67,7 @@ def danno_da_tappata(carta: Carta) -> int:
 def riga_di_mana(riga: str) -> bool:
     riga = riga.strip()
     m = _RIGA_MANA.match(riga)
-    return bool((m and _cosa_produce(m["cosa"])) or _DANNO_TAPPATA.match(riga))
+    return bool((m and _cosa_produce(m["cosa"])) or _DANNO_TAPPATA.match(riga) or _RIGA_SOGNO.match(riga))
 
 
 _GIA_LETTE: dict[tuple, tuple | None] = {}  # (nome, tipo, testo) -> (colori, quantità, sacrifica, danno, solo_art.,
@@ -92,7 +94,7 @@ def mana_prodotto(carta: Carta) -> FonteMana | None:
     if chiave not in _GIA_LETTE:
         fonte = _leggi_mana_prodotto(carta)
         _GIA_LETTE[chiave] = (fonte.colori, fonte.quantita, fonte.sacrifica, fonte.danno,
-                              fonte.solo_artefatti, _altri_usi(carta)) if fonte else None
+                              fonte.solo_artefatti, _altri_usi(carta), fonte.sogno) if fonte else None
     letta = _GIA_LETTE[chiave]
     return FonteMana(carta, *letta) if letta else None
 
@@ -112,6 +114,9 @@ def _leggi_mana_prodotto(carta: Carta) -> FonteMana | None:
                 continue
             return FonteMana(carta, prodotto[0], prodotto[1], sacrifica, danno + int(m["danno"] or 0),
                              bool(m["solo_artefatti"]))
+    for riga in carta.testo.splitlines():
+        if (s := _RIGA_SOGNO.match(riga.strip())) and s["nome"] in (carta.nome, "it"):
+            return FonteMana(carta, "C", 1, sogno=True)
     if carta.is_terra:
         colori = "".join(c for tipo, c in TERRE_BASE.items() if re.search(rf"\b{tipo}\b", carta.tipo.split("—")[-1]))
         if "—" in carta.tipo and colori:

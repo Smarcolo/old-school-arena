@@ -109,6 +109,9 @@ def analizza_inneschi(carta: Carta) -> list[Innesco]:
     for riga in carta.testo.splitlines():
         if _SYLVAN.match(riga.strip()):
             trovati.append(Innesco(riga.strip(), "pescata", "tuo", "sylvan"))
+        if re.match(rf"^At the beginning of your upkeep, if {nome} started the turn untapped, put a dream counter on "
+                    rf"(?:it|{nome})\.$", riga.strip(), re.I):  # Rasputin (condizione in azioni.metti_inneschi)
+            trovati.append(Innesco(riga.strip(), "mantenimento", "tuo", "sogno"))
     for riga in carta.testo.splitlines():
         riga = riga.strip()
         corpo = riga.rstrip(".")

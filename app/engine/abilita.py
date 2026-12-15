@@ -21,6 +21,10 @@
 - «Return target creature card from your graveyard to the battlefield.» (Hell's Caretaker) -> rianima
 - «Exile target player's graveyard.» (Tormod's Crypt)                                     -> svuota_cimitero
 - «Create a 1/1 colorless Snake artifact creature token. It has "..."» (Serpent Generator) -> pedina
+- «Draw two cards, then discard three cards.» (Bazaar of Baghdad)                        -> bazar
+- «Return target legendary creature to its owner's hand.» (Karakas)                      -> rimbalza
+- «Prevent the next N damage that would be dealt to NAME this turn.» (Rasputin, costo «Remove a dream counter from
+  NAME»)                                                                                  -> previeni
 - Chaos Orb: lancio fisico sul tavolo, reso come «distruggi un permanente a scelta, poi Chaos Orb» -> chaos_orb
 
 Le abilità di mana («...: Add ...») stanno in mana.py e non usano la pila.
@@ -30,7 +34,8 @@ from dataclasses import dataclass
 
 from app.engine.stato import Carta
 
-_PARTE = r"(?:(?:\{[^}]+\})+|Sacrifice [^:,]+|Remove a \+1/\+1 counter from [^:,]+)"  # anche «{G}{G}»
+_PARTE = (r"(?:(?:\{[^}]+\})+|Sacrifice [^:,]+|Remove a \+1/\+1 counter from [^:,]+"
+          r"|Remove a dream counter from [^:,]+)")  # anche «{G}{G}»
 _RIGA = re.compile(rf"^(?P<costo>{_PARTE}(?:, {_PARTE})*):\s*(?P<effetto>.+)$")
 _POMPA = re.compile(r"^(?P<nome>.+) gets (?P<f>[+-]\d+)/(?P<c>[+-]\d+) until end of turn\.$")
 _DANNO = re.compile(r"^(?P<nome>.+) deals (?P<n>\d+) damage to (?P<bersaglio>any target|target creature|target player)\.$")
@@ -58,6 +63,9 @@ _ANIMA = re.compile(r"^(?P<nome>.+) becomes an? (?P<f>\d+)/(?P<c>\d+) (?P<tipi>[
 _POMPA_BERSAGLIO = re.compile(r"^Target Assembly-Worker creature gets (?P<f>[+-]\d+)/(?P<c>[+-]\d+) until end of turn\.$")
 _SCARTA = re.compile(r"^Target player discards a card\.(?P<turno> Activate only during your turn\.)?$")
 _MACINA = re.compile(r"^Target player (?:mills (?P<n>\w+) cards?|puts the top (?P<n2>\w+) cards? of (?:their|his or her) library into (?:their|his or her) graveyard)\.$")
+_BAZAR = re.compile(r"^Draw two cards, then discard three cards\.$")
+_RIMBALZA = re.compile(r"^Return target legendary creature to its owner's hand\.$")
+_PREVIENI = re.compile(r"^Prevent the next (?P<n>\d+) damage that would be dealt to (?P<nome>.+) this turn\.$")
 _SCAMBIA_VITA = re.compile(r"^Exchange life totals with target opponent\.(?P<mantenimento> Activate only during your upkeep\.)?$")
 _NUMERI = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5}
 _BERSAGLI = {"any target": "qualsiasi", "target creature": "creatura", "target player": "giocatore"}
@@ -88,6 +96,7 @@ class AbilitaAttivata:
     testo_pedina: str = ""  # testo della pedina creata (Serpent Generator: il veleno)
     solo_in_combattimento: bool = False  # «Activate only during combat.» (Jade Statue)
     fino_a_fine_combattimento: bool = False  # «until end of combat» (Jade Statue)
+    togli_sogno: bool = False  # «Remove a dream counter from NAME» (Rasputin Dreamweaver)
 
 
 def _di_se_stessa(nome_nel_testo: str, carta: Carta) -> bool:
@@ -122,6 +131,10 @@ def _analizza_abilita(carta: Carta) -> list[AbilitaAttivata]:
         sacrifici = [p.removeprefix("Sacrifice ").strip() for p in parti if p.startswith("Sacrifice ")]
         togli_segnalino = any(p.startswith("Remove a +1/+1 counter from ") and _di_se_stessa(p.removeprefix(
             "Remove a +1/+1 counter from "), carta) for p in parti)
+        togli_sogno = any(p.startswith("Remove a dream counter from ") and _di_se_stessa(p.removeprefix(
+            "Remove a dream counter from "), carta) for p in parti)
+        if any(p.startswith("Remove a dream counter from ") for p in parti) and not togli_sogno:
+            continue
         sacrifica_se = any(_di_se_stessa(s, carta) for s in sacrifici)
         tipi_sacrificio = {"an artifact": "artefatto", "a creature": "creatura", "a Forest": "foresta"}
         sacrifica_tipo = next((tipi_sacrificio[s] for s in sacrifici if s in tipi_sacrificio), "")
@@ -129,7 +142,7 @@ def _analizza_abilita(carta: Carta) -> list[AbilitaAttivata]:
             continue  # un sacrificio che non sappiamo pagare
         base = dict(indice=len(trovate), testo=riga, costo_mana="".join(s for s in simboli if s != "{T}"),
                     tappa="{T}" in simboli, sacrifica_se=sacrifica_se, sacrifica_tipo=sacrifica_tipo,
-                    togli_segnalino=togli_segnalino)
+                    togli_segnalino=togli_segnalino, togli_sogno=togli_sogno)
         effetto = m["effetto"].strip()
         if (p := _POMPA.match(effetto)) and _di_se_stessa(p["nome"], carta):
             trovate.append(AbilitaAttivata(**base, tipo="pompa", forza=int(p["f"]), costituzione=int(p["c"])))
@@ -147,6 +160,12 @@ def _analizza_abilita(carta: Carta) -> list[AbilitaAttivata]:
             trovate.append(AbilitaAttivata(**base, tipo="pesca", solo_con_sette=bool(pe["sette"])))
         elif ci := _CIRCOLO.match(effetto):  # il colore («A» = artefatto) in tipo_animato
             trovate.append(AbilitaAttivata(**base, tipo="circolo", tipo_animato=_COLORI_CIRCOLO[ci["colore"]]))
+        elif _BAZAR.match(effetto):
+            trovate.append(AbilitaAttivata(**base, tipo="bazar"))
+        elif _RIMBALZA.match(effetto):
+            trovate.append(AbilitaAttivata(**base, tipo="rimbalza", bersaglio="creatura_leggendaria"))
+        elif (pv := _PREVIENI.match(effetto)) and _di_se_stessa(pv["nome"], carta):
+            trovate.append(AbilitaAttivata(**base, tipo="previeni", quante=int(pv["n"])))
         elif effetto == _SINDBAD:
             trovate.append(AbilitaAttivata(**base, tipo="sindbad"))
         elif effetto in (_LABIRINTO, _LABIRINTO.replace("that creature", "it")):  # «it»: la carta di prova

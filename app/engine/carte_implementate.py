@@ -548,7 +548,17 @@ SEGUITI = {"balance": continua_balance, "recall": continua_recall, "sylvan": con
            "fine_stap": lambda partita: _az().passa_fase(partita),  # Winter Orb: scelta la terra, si va al mantenimento
            "nether_void": lambda partita, *a: _az().continua_nether_void(partita, *a),
            "vermi": lambda partita, *a: _az().continua_vermi(partita, *a),
-           "vermi_sacrifica": lambda partita, *a: _az().vermi_sacrifica(partita, *a)}
+           "vermi_sacrifica": lambda partita, *a: _az().vermi_sacrifica(partita, *a),
+           "bazar": lambda partita, *a: _az().continua_bazar(partita, *a)}
+
+
+@effetto("All Hallow's Eve", rimuovi_dal_gioco=True)
+def all_hallows_eve(partita, oggetto):
+    """«Exile All Hallow's Eve with two scream counters on it.» Il resto lo fa il suo innesco nel mantenimento di chi
+    la possiede (azioni._inneschi_dalle_rimosse / _urlo)."""
+    oggetto.carta.urla = 2
+    _az()._log(partita, oggetto.controllore, "segnalino", f"{oggetto.carta.nome} è rimossa dal gioco con 2 segnalini "
+                                                         "urlo", carta=oggetto.carta.id)
 
 
 # --- Creature e potenziamenti ------------------------------------------------------------------

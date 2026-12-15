@@ -261,6 +261,9 @@ def _mana_della_carta(p: Partita, g, c, z) -> dict:
     fonte = mana.fonte_in_partita(c, p.avversario_di(g.nome)[Zona.CAMPO])
     if fonte is None:
         return {}
+    if fonte.sogno:  # Rasputin: un segnalino sogno per {C}, anche tappato
+        from app.engine.validazione import puo_usare_sogni
+        return {"mana": fonte.colori, "mana_ora": puo_usare_sogni(p, UMANO, c) is None}
     return {"mana": fonte.colori, "mana_ora": puo_tappare(p, UMANO, c) is None}
 
 
@@ -289,6 +292,8 @@ def vista(p: Partita) -> dict:
                  "puo_attaccare": g.nome == UMANO and z == Zona.CAMPO and _puo_attaccare_ora(p, c),
                  **_mana_della_carta(p, g, c, z),
                  "x": "X" in c.costo, "pedina": c.pedina,
+                 "sogni": getattr(c, "sogni", 0), "scudi_danno": getattr(c, "scudi_danno", 0),  # Rasputin
+                 "urla": getattr(c, "urla", 0),  # All Hallow's Eve rimossa dal gioco
                  "copia_di": (getattr(c, "copia_da", None) or {}).get("nome"),  # Copy Artifact che copia questa carta
                  "appena_entrata": p.ha_debolezza_da_evocazione(c),
                  "giocabile": g.nome == UMANO and z in (Zona.MANO, Zona.CAMPO) and _giocabile(p, c, z == Zona.MANO),
@@ -301,6 +306,8 @@ def vista(p: Partita) -> dict:
         dati = {"nome": g.nome, "vita": g.vita, "veleno": g.veleno, "grimorio": len(g[Zona.GRIMORIO]),
                 "riserva": mana.formatta(g.riserva),
                 "campo": zona(g, Zona.CAMPO), "cimitero": zona(g, Zona.CIMITERO),
+                "vigilie": [{"nome": c.nome, "urla": c.urla} for c in g[Zona.RIMOSSE]
+                            if getattr(c, "urla", 0)],  # All Hallow's Eve in attesa
                 "mano": zona(g, Zona.MANO) if g.nome == UMANO else len(g[Zona.MANO]),
                 "cima": g[Zona.GRIMORIO][-1].nome if rivelate and g[Zona.GRIMORIO] else None}  # Field of Dreams
         giocatori.append(dati)

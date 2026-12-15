@@ -33,9 +33,10 @@ def trova_bersaglio(partita: Partita, giocatore: str, testo: str, esclusi: tuple
     for o in sorted(reversed(partita.pila), key=lambda o: o.controllore == giocatore):
         if o.id == t or o.carta.nome.lower() == t:
             return f"pila:{o.id}"
-    for c in partita.giocatore(giocatore)[Zona.CIMITERO]:
-        if c.id == t or c.nome.lower() == t:
-            return f"cimitero:{c.id}"
+    for g in (partita.giocatore(giocatore), partita.avversario_di(giocatore)):  # Animate Dead: anche il suo cimitero
+        for c in g[Zona.CIMITERO]:
+            if c.id == t or c.nome.lower() == t:
+                return f"cimitero:{c.id}"
     return None
 
 

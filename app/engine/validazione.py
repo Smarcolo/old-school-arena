@@ -90,6 +90,18 @@ def puo_tappare(partita: Partita, nome_giocatore: str, carta: Carta) -> str | No
     return None
 
 
+def puo_usare_sogni(partita: Partita, nome_giocatore: str, carta: Carta) -> str | None:
+    """Rasputin Dreamweaver: «Remove a dream counter: Add {C}.» Niente {T}: va bene anche tappato o appena entrato."""
+    if not (partita.scelta and partita.scelta.giocatore == nome_giocatore and not partita.vincitore):
+        if motivo := _priorita(partita, nome_giocatore):
+            return motivo
+    if carta not in partita.giocatore(nome_giocatore)[Zona.CAMPO]:
+        return f"{carta.nome} non è sul tuo campo di battaglia"
+    if getattr(carta, "sogni", 0) < 1:
+        return f"{carta.nome} non ha più segnalini sogno"
+    return None
+
+
 def fonti_di_mana(partita: Partita, nome_giocatore: str, esclusa: Carta | None = None) -> list:
     """Fonti di mana (mana.FonteMana) su permanenti stappati che possono produrre mana adesso."""
     from dataclasses import replace
@@ -99,6 +111,10 @@ def fonti_di_mana(partita: Partita, nome_giocatore: str, esclusa: Carta | None =
     aure = [a for g in partita.giocatori for a in g[Zona.CAMPO] if a.attaccata_a]
     for c in partita.giocatore(nome_giocatore)[Zona.CAMPO]:
         fonte = mana.fonte_in_partita(c, terre_avversarie)
+        if fonte and fonte.sogno:  # Rasputin: una fonte da {C} per ogni segnalino sogno
+            if c is not esclusa and puo_usare_sogni(partita, nome_giocatore, c) is None:
+                fonti.extend(replace(fonte) for _ in range(c.sogni))
+            continue
         if fonte and c is not esclusa and puo_tappare(partita, nome_giocatore, c) is None:
             # Psychic Venom sulla terra: tapparla costa vita come City of Brass (il pagamento la usa per ultima e
             # l'AI non si uccide); i danni veri li fa l'innesco in diventa_tappata, non tappa()
@@ -130,6 +146,8 @@ def _motivo_bersaglio(partita: Partita, rif: str, fonte: Carta, altrimenti: str)
 
 def tipo_bersaglio(carta: Carta) -> str | None:
     from app.engine.statici import is_aura_creatura, is_aura_terra
+    if speciali.is_animate_dead(carta):  # Animate Dead: una carta creatura in un cimitero qualsiasi
+        return "creatura_in_un_cimitero"
     if is_aura_creatura(carta):
         return "creatura"
     if is_aura_terra(carta):
@@ -248,6 +266,8 @@ def puo_attivare(partita: Partita, nome_giocatore: str, carta: Carta, abilita, b
         return motivo
     if abilita.togli_segnalino and carta.segnalini < 1:
         return f"{carta.nome} non ha segnalini +1/+1 da togliere"
+    if getattr(abilita, "togli_sogno", False) and getattr(carta, "sogni", 0) < 1:
+        return f"{carta.nome} non ha segnalini sogno da togliere"
     if abilita.solo_con_sette and len(partita.giocatore(nome_giocatore)[Zona.MANO]) != 7:
         return f"{carta.nome}: si attiva solo con esattamente sette carte in mano"
     if abilita.sacrifica_tipo and not da_sacrificare(partita, nome_giocatore, carta, abilita.sacrifica_tipo):

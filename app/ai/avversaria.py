@@ -352,6 +352,8 @@ def bersaglio_aura(partita: Partita, nome: str, aura: Carta) -> Carta | None:
     """Le aure di potenziamento vanno sulla propria creatura più forte che possono incantare; Paralyze (su una
     stappata) e Control Magic sulla creatura avversaria più forte; Kudzu sulla terra avversaria migliore."""
     from app.engine import speciali
+    if speciali.is_animate_dead(aura):  # va su un cimitero: vedi rianimazione()
+        return None
     if statici.is_aura_terra(aura):
         gia = {a.attaccata_a for g in partita.giocatori for a in g[Zona.CAMPO]
                if statici.is_aura_terra(a) and a.nome == aura.nome}
@@ -604,6 +606,8 @@ def scelta_automatica(partita: Partita, nome: str, azione: str, candidate: list[
     """Scelte tra carte fatte dall'AI: sacrifica/scarta la meno preziosa; con Erhnam Djinn dà passa-foreste alla
     creatura avversaria più debole."""
     from app.engine.carte_implementate import valore_carta
+    if azione == "scarta_bazar":  # Bazaar of Baghdad: le creature grosse nel cimitero, da rianimare
+        return scarta_per_il_bazar(partita, nome, candidate)
     if azione == "passaforeste":
         return min(candidate, key=lambda c: (c.forza_attuale, c.costituzione_attuale))
     if azione == "riprendi":  # Recall: la migliore dal cimitero
@@ -1134,6 +1138,12 @@ def agisci(partita: Partita, nome: str) -> None:
 
     if (salvabile := da_rigenerare(partita, nome)) and _attiva(partita, nome, *salvabile):
         return
+    if (scudo := scudo_da_alzare(partita, nome)) and _attiva(partita, nome, *scudo):
+        return
+    if (colpo := spara_i_segnalini(partita, nome)) and _attiva(partita, nome, *colpo):
+        return
+    if (rimbalzo := karakas_da_usare(partita, nome)) and _attiva(partita, nome, *rimbalzo):
+        return
 
     growth = next((c for c in mano if c.nome == "Giant Growth" and puo_lanciare(partita, nome, c) is None), None)
     if (growth and (da_salvare := bersaglio_growth(partita, nome, growth))
@@ -1168,6 +1178,8 @@ def agisci(partita: Partita, nome: str) -> None:
                 and _lancia(partita, nome, bolt, [rif], pensaci=True)):
             return
 
+    if (bazar := bazar_da_usare(partita, nome)) and _attiva(partita, nome, *bazar):
+        return
     if partita.giocatore_attivo.nome == nome and not partita.pila:
         terra = terra_da_giocare(partita, nome)
         if terra:
@@ -1180,6 +1192,8 @@ def agisci(partita: Partita, nome: str) -> None:
         if acceleratori and _lancia(partita, nome, acceleratori[0]):
             return
         if (rituale := rituale_utile(partita, nome)) and _lancia(partita, nome, rituale):
+            return
+        if (rianima := rianimazione(partita, nome)) and _lancia(partita, nome, rianima[0], [rianima[1]]):
             return
         lanciabili = [c for c in mano if c.is_creatura and puo_lanciare(partita, nome, c) is None
                       and lascia_contromagia(partita, nome, c)]
@@ -1264,6 +1278,9 @@ def _bersagli_candidati(partita: Partita, nome: str, carta: Carta, tipo: str) ->
         rif.append(f"giocatore:{nome}")
     if carta.nome == "Giant Growth":
         rif = [f"carta:{c.id}" for c in partita.giocatore(nome)[Zona.CAMPO] if c.is_creatura]
+    if tipo == "creatura_in_un_cimitero":  # Animate Dead: le creature migliori dei due cimiteri
+        morti = [c for g in partita.giocatori for c in g[Zona.CIMITERO] if "Creature" in c.tipo]
+        rif = [f"cimitero:{c.id}" for c in sorted(morti, key=valore_rianimazione, reverse=True)]
     return [r for r in rif if bersaglio_legale(partita, tipo, r, carta)][:3]
 
 
@@ -1322,3 +1339,150 @@ def _esegui(partita: Partita, nome: str, giocata: tuple) -> None:
         _, id_carta, bersagli, x = giocata
         carta = next(c for c in partita.giocatore(nome)[Zona.MANO] if c.id == id_carta)
         azioni.lancia(partita, nome, carta, list(bersagli), x)
+
+
+# --- Mazzo Reanimator (2026-12-15): Animate Dead, Bazaar of Baghdad, Rasputin Dreamweaver, Karakas, Triskelion -----
+
+RIANIMAZIONI = {"Animate Dead", "All Hallow's Eve"}
+SOGLIA_RIANIMARE = 8  # valore_rianimazione minimo per spendere Animate Dead (Grizzly Bears = 6, 3/3 = 9)
+SOGLIA_DA_SCARTARE = 9  # le creature da scartare col Bazaar per rianimarle (Mahamoti = 16, Su-Chi = 12)
+
+
+def valore_rianimazione(c: Carta) -> int:
+    """Quanto vale riportare in campo una carta creatura (valori stampati, segnalini d'ingresso compresi)."""
+    from app.engine import speciali
+    forza = (c.forza or 0) + speciali.segnalini_iniziali(c)
+    corpo = (c.costituzione or 0) + speciali.segnalini_iniziali(c)
+    return 2 * forza + corpo + (3 if c.ha("flying") else 0) + speciali.sogni_iniziali(c)
+
+
+def rianimazione(partita: Partita, nome: str) -> tuple[Carta, str] | None:
+    """Animate Dead da lanciare adesso: (aura, «cimitero:<id>») sulla creatura migliore di un cimitero qualsiasi."""
+    from app.engine import speciali
+    aura = next((c for c in partita.giocatore(nome)[Zona.MANO]
+                 if speciali.is_animate_dead(c) and puo_lanciare(partita, nome, c) is None), None)
+    if aura is None:
+        return None
+    morti = [c for g in partita.giocatori for c in g[Zona.CIMITERO]
+             if bersaglio_legale(partita, "creatura_in_un_cimitero", f"cimitero:{c.id}", aura)]
+    if not morti:
+        return None
+    migliore = max(morti, key=lambda c: (valore_rianimazione(c), c.id))
+    return (aura, f"cimitero:{migliore.id}") if valore_rianimazione(migliore) >= SOGLIA_RIANIMARE else None
+
+
+def _ha_rianimazione(partita: Partita, nome: str) -> bool:
+    return any(c.nome in RIANIMAZIONI for c in partita.giocatore(nome)[Zona.MANO])
+
+
+def bazar_da_usare(partita: Partita, nome: str) -> tuple[Carta, object] | None:
+    """Bazaar of Baghdad (pesca 2, scarta 3): serve a riempire il cimitero di creature grosse da rianimare. Lo usa
+    con Animate Dead (o All Hallow's Eve) in mano, se non ha già una creatura grossa nel cimitero o ne ha una in mano
+    da scartare, nella sua fase principale (poi rianima subito) o alla fine del turno avversario. Mai col grimorio
+    quasi vuoto."""
+    g = partita.giocatore(nome)
+    if partita.pila or len(g[Zona.GRIMORIO]) <= 6 or not _ha_rianimazione(partita, nome):
+        return None
+    mio_turno = partita.giocatore_attivo.nome == nome
+    if not ((mio_turno and partita.fase == Fase.PRINCIPALE_1) or (not mio_turno and partita.fase == Fase.FINALE)):
+        return None
+    grosse_in_mano = [c for c in g[Zona.MANO] if c.is_creatura and valore_rianimazione(c) >= SOGLIA_DA_SCARTARE]
+    grosse_nel_cimitero = [c for h in partita.giocatori for c in h[Zona.CIMITERO]
+                           if "Creature" in c.tipo and valore_rianimazione(c) >= SOGLIA_DA_SCARTARE]
+    if grosse_nel_cimitero and not grosse_in_mano:
+        return None
+    return next(((c, ab) for c, ab in _abilita_pronte(partita, nome, "bazar")), None)
+
+
+def scarta_per_il_bazar(partita: Partita, nome: str, candidate: list[Carta]) -> Carta:
+    """Con una rianimazione in mano prima le creature grosse (finiscono dove servono), mai la rianimazione;
+    altrimenti come uno scarto normale."""
+    if _ha_rianimazione(partita, nome):
+        grosse = [c for c in candidate if c.is_creatura and valore_rianimazione(c) >= SOGLIA_DA_SCARTARE]
+        if grosse:
+            return max(grosse, key=valore_rianimazione)
+        altre = [c for c in candidate if c.nome not in RIANIMAZIONI]
+        if altre:
+            return scelta_automatica(partita, nome, "scarta", altre)
+    return scelta_automatica(partita, nome, "scarta", candidate)
+
+
+_DESTINI = {"distruggi_tutto"}
+_SPAZZATE = {"Wrath of God", "Balance", "Nevinyrral's Disk", "Shatterstorm", "Earthquake", "Hurricane"}
+
+
+def sta_per_andarsene(partita: Partita, nome: str, c: Carta) -> bool:
+    """Un suo permanente che sta per lasciare il campo: una magia o abilità avversaria in pila lo bersaglia (o
+    bersaglia l'Animate Dead che lo tiene in campo), una spazzata in pila, danni letali in pila o in combattimento."""
+    da_controllare = {f"carta:{c.id}"}
+    if getattr(c, "rianimata_da", None):
+        da_controllare.add(f"carta:{c.rianimata_da}")
+    for o in partita.pila:
+        if o.controllore != nome and da_controllare & set(o.bersagli):
+            return True
+        if (o.abilita and o.abilita.tipo in _DESTINI) or (not o.abilita and not o.innesco and o.carta.nome in _SPAZZATE
+                                                           and c.is_creatura):
+            return True
+    if c.is_creatura and _vita(c) <= sum(_danni_oggetto(o) for o in partita.pila
+                                          if o.controllore != nome and f"carta:{c.id}" in o.bersagli):
+        return True
+    comb = partita.combattimento
+    if (not partita.pila and comb and comb.bloccanti_dichiarati and not comb.danni_inflitti and c.is_creatura
+            and (c.id in comb.attaccanti or c.id in comb.bloccanti()) and _vita(c) <= _danni_in_combattimento(partita, c)):
+        return True
+    return False
+
+
+def spara_i_segnalini(partita: Partita, nome: str) -> tuple[Carta, object, list[str]] | None:
+    """Triskelion (e ogni «Remove a +1/+1 counter: deals 1 damage») che sta per andarsene (Divine Offering,
+    Disenchant, Swords, Animate Dead distrutto, morte in combattimento): spara tutti i segnalini prima. Prima su una
+    creatura avversaria che così muore (la più pericolosa), altrimenti in faccia all'avversario."""
+    avversario = partita.avversario_di(nome)
+    for c, ab in _abilita_pronte(partita, nome, "danno"):
+        if not (ab.togli_segnalino and c.segnalini > 0 and sta_per_andarsene(partita, nome, c)):
+            continue
+        uccidibili = [v for v in avversario[Zona.CAMPO] if v.is_creatura and not v.protetta_da(c)
+                      and 0 < _vita(v) - _danni_in_arrivo(partita, nome, v) <= c.segnalini * ab.danni
+                      and ab.bersaglio in ("qualsiasi", "creatura")]
+        if uccidibili:
+            vittima = max(uccidibili, key=lambda v: (politiche.valore_bersaglio(partita, v), v.id))
+            return c, ab, [f"carta:{vittima.id}"]
+        if ab.bersaglio in ("qualsiasi", "giocatore"):
+            return c, ab, [f"giocatore:{avversario.nome}"]
+    return None
+
+
+def scudo_da_alzare(partita: Partita, nome: str) -> tuple[Carta, object] | None:
+    """Rasputin Dreamweaver: toglie segnalini sogno per prevenire i danni che lo ucciderebbero (magie e abilità in pila
+    contro di lui, combattimento dopo i blocchi), solo se ne ha abbastanza per salvarlo."""
+    comb = partita.combattimento
+    for c, ab in _abilita_pronte(partita, nome, "previeni"):
+        in_pila = sum(o.abilita.quante for o in partita.pila
+                      if o.controllore == nome and o.carta is c and o.abilita and o.abilita.tipo == "previeni")
+        danni = sum(_danni_oggetto(o) for o in partita.pila if o.controllore != nome and f"carta:{c.id}" in o.bersagli)
+        if (comb and comb.bloccanti_dichiarati and not comb.danni_inflitti
+                and (c.id in comb.attaccanti or c.id in comb.bloccanti())):
+            danni += _danni_in_combattimento(partita, c)
+        servono = danni - (_vita(c) - 1) - c.scudi_danno - in_pila
+        if danni and 0 < servono <= c.sogni * ab.quante:
+            return c, ab
+    return None
+
+
+def karakas_da_usare(partita: Partita, nome: str) -> tuple[Carta, object, list[str]] | None:
+    """Karakas: salva una sua creatura leggendaria che sta per andarsene (torna in mano), oppure rimanda in mano la
+    creatura leggendaria avversaria che la sta attaccando."""
+    pronte = _abilita_pronte(partita, nome, "rimbalza")
+    if not pronte:
+        return None
+    karakas, ab = pronte[0]
+    for c in partita.giocatore(nome)[Zona.CAMPO]:
+        if (bersaglio_legale(partita, ab.bersaglio, f"carta:{c.id}", karakas) and sta_per_andarsene(partita, nome, c)
+                and not any(o.carta is karakas for o in partita.pila)):
+            return karakas, ab, [f"carta:{c.id}"]
+    comb = partita.combattimento
+    if comb and comb.attaccanti_dichiarati and not comb.danni_inflitti and partita.giocatore_attivo.nome != nome:
+        for i in comb.attaccanti:
+            if (t := partita.trova_in_campo(i)) and bersaglio_legale(partita, ab.bersaglio, f"carta:{i}", karakas):
+                return karakas, ab, [f"carta:{i}"]
+    return None

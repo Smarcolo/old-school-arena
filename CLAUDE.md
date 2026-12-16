@@ -1079,3 +1079,13 @@ contro un'avversaria AI, con un giudice che risponde sulle regole e comandi scri
   terra con dietro la lapide»): prima una lapide «R.I.P.» in SVG (`SVG_LAPIDE`, `.lapide`) dietro la fossa e una mano
   da morto (`SVG_MANO`, `.mano-morta` dentro `.terreno-mano` con overflow nascosto: esce dal terreno), poi la carta
   risale (ritardo +1 s). Animazioni con `fill: "both"`: prima del ritardo vale il primo fotogramma (invisibile).
+- Grandi magie a 4 secondi (2026.12.16-3, Marco: «allungale e raffinale con più elementi»): `app.js` `scena()` (elementi
+  nel body + animazioni con `fill: "both"`, `fine()` aspetta e pulisce), `carteSulTavolo`, `DURATA_GRANDE`.
+  Wrath of God (`luceDivina`): cielo, nubi che si aprono, raggi d'oro, colonna di luce, piume che cadono (`SVG_PIUMA`),
+  alone e scintille dorate sulle creature che salgono, lampo bianco. Shatterstorm (`tempestaDiSchegge`): cielo di
+  tempesta, pioggia, un fulmine SVG (`zigzag`) per artefatto, crepe sulla carta, schegge e scintille blu, lampi.
+  Armageddon (`esplosione`): cielo di fuoco, una meteora per terra con impatto, terre che bruciano, poi esplosione con
+  due onde d'urto, tavolo che trema, fumo e braci. Chaos Orb (`volaOrb`): vortice viola, volo più alto e lungo (2,5 s;
+  il punto più alto resta sullo schermo) con scia di scintille (requestAnimationFrame), ombra che cresce sul bersaglio,
+  impatto con lampo, anello di polvere e frammenti, la carta si ribalta. I cieli sono semitrasparenti perché le carte
+  vere animate stanno nel tavolo, sotto. Stile in fondo a `stile.css`.

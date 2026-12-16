@@ -1326,125 +1326,311 @@ function riesuma(l) {
   });
 }
 
-function scrittaGrande(testo, classe) {
+function scrittaGrande(testo, classe, durata = 1900, ritardo = 0) {
   const s = el("div", { className: `scritta-spazzata ${classe}`, textContent: testo });
   document.body.append(s);
   return s.animate([{ opacity: 0, transform: "translate(-50%,-50%) scale(.5)" },
-    { opacity: 1, transform: "translate(-50%,-50%) scale(1.05)", offset: 0.3 },
-    { opacity: 1, transform: "translate(-50%,-50%) scale(1)", offset: 0.75 },
-    { opacity: 0, transform: "translate(-50%,-50%) scale(1.2)" }], { duration: 1900, fill: "forwards" })
+    { opacity: 1, transform: "translate(-50%,-50%) scale(1.05)", offset: 0.2 },
+    { opacity: 1, transform: "translate(-50%,-50%) scale(1)", offset: 0.8 },
+    { opacity: 0, transform: "translate(-50%,-50%) scale(1.2)" }], { duration: durata, delay: ritardo, fill: "both" })
     .finished.finally(() => s.remove());
 }
 
-// Wrath of God: una colonna di luce bianca scende dal cielo, le creature si sbiancano e salgono svanendo.
-function luceDivina(ids) {
-  const carte = ids.map((id) => document.querySelector(`.carta[data-id="${id}"]`)).filter(Boolean);
-  const luce = el("div", { className: "luce-divina" });
-  document.body.append(luce);
-  const anim = [scrittaGrande("WRATH OF GOD", "scritta-wrath"),
-    luce.animate([{ opacity: 0, transform: "scaleY(0)" }, { opacity: 1, transform: "scaleY(1)", offset: 0.3 },
-      { opacity: 1, offset: 0.7 }, { opacity: 0 }], { duration: 1900, easing: "ease-out", fill: "forwards" })
-      .finished.finally(() => luce.remove())];
-  carte.forEach((c, i) => anim.push(c.animate([
-    { transform: "translateY(0)", filter: "none", opacity: 1 },
-    { transform: "translateY(0)", filter: "brightness(2.2) grayscale(1)", opacity: 1, offset: 0.35 },
-    { transform: "translateY(-120px) scale(.85)", filter: "brightness(3) grayscale(1) blur(3px)", opacity: 0 },
-  ], { duration: 1400, delay: 350 + i * 60, easing: "ease-in", fill: "forwards" }).finished));
-  return Promise.all(anim);
+// --- Animazioni delle grandi magie (2026-12-16, Marco: «allungale a 4 secondi e raffinale con più elementi») ---
+const DURATA_GRANDE = 4000;
+const caso = (a, b) => a + Math.random() * (b - a);
+
+// una scena: elementi aggiunti al body e animazioni; fine() aspetta tutto e toglie gli elementi
+function scena() {
+  const elementi = [], attese = [];
+  return {
+    metti(classe, stile = {}, props = {}) {
+      const e = el("div", { className: classe, ...props });
+      Object.assign(e.style, stile);
+      document.body.append(e); elementi.push(e);
+      return e;
+    },
+    anima(e, fotogrammi, opzioni) {
+      const a = e.animate(fotogrammi, { fill: "both", ...opzioni });
+      attese.push(a.finished.catch(() => {}));
+      return a;
+    },
+    aspetta(p) { attese.push(p); },
+    fine() { return Promise.all(attese).finally(() => elementi.forEach((e) => e.remove())); },
+  };
 }
 
-// Shatterstorm: lampi sul tavolo, gli artefatti si incrinano e vanno in pezzi (schegge che cadono).
-function tempestaDiSchegge(ids) {
-  const carte = ids.map((id) => document.querySelector(`.carta[data-id="${id}"]`)).filter(Boolean);
-  const lampo = el("div", { className: "lampo-tempesta" });
-  document.body.append(lampo);
-  const anim = [scrittaGrande("SHATTERSTORM", "scritta-shatter"),
-    lampo.animate([{ opacity: 0 }, { opacity: .8, offset: .08 }, { opacity: 0, offset: .16 }, { opacity: .6, offset: .26 },
-      { opacity: 0, offset: .34 }, { opacity: 0 }], { duration: 1500, fill: "forwards" }).finished.finally(() => lampo.remove())];
-  const schegge = [];
+function carteSulTavolo(ids) {
+  return ids.map((id) => [...document.querySelectorAll(`main .carta[data-id="${id}"]`)]
+    .find((c) => c.getBoundingClientRect().width > 0)).filter(Boolean);
+}
+
+const SVG_PIUMA = `<svg viewBox="0 0 20 60" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <path d="M10 2 Q19 18 15 40 Q12 52 10 58 Q8 52 5 40 Q1 18 10 2Z" fill="#fffdf2" opacity=".95"/>
+  <path d="M10 6 V58" stroke="#d9c98f" stroke-width="1.2"/>
+  <path d="M10 18 L4 24 M10 26 L3 33 M10 34 L5 40 M10 18 L16 24 M10 26 L17 33 M10 34 L15 40" stroke="#e8dcae" stroke-width=".8"/>
+</svg>`;
+
+// Wrath of God: il cielo si oscura, le nubi si aprono, raggi d'oro e la colonna di luce scendono, piovono piume;
+// le creature si sbiancano, brillano e salgono in cielo dissolvendosi in scintille dorate, poi un lampo bianco.
+function luceDivina(ids) {
+  const carte = carteSulTavolo(ids);
+  const s = scena();
+  const cielo = s.metti("cielo-wrath");
+  s.anima(cielo, [{ opacity: 0 }, { opacity: 1, offset: .15 }, { opacity: 1, offset: .85 }, { opacity: 0 }], { duration: DURATA_GRANDE });
+  [-1, 1].forEach((lato) => {  // le nubi si aprono
+    const nube = s.metti(`nube-wrath ${lato < 0 ? "sinistra" : "destra"}`);
+    s.anima(nube, [{ opacity: 0, transform: "translateX(0)" }, { opacity: 1, transform: "translateX(0)", offset: .12 },
+      { opacity: 1, transform: `translateX(${lato * 45}%)`, offset: .45 }, { opacity: 0, transform: `translateX(${lato * 70}%)` }],
+      { duration: DURATA_GRANDE, easing: "ease-in-out" });
+  });
+  const raggi = s.metti("raggi-divini");
+  s.anima(raggi, [{ opacity: 0, transform: "translateX(-50%) rotate(-8deg)" }, { opacity: .9, offset: .35 },
+    { opacity: .9, offset: .75 }, { opacity: 0, transform: "translateX(-50%) rotate(8deg)" }], { duration: 3300, delay: 600 });
+  const luce = s.metti("luce-divina");
+  s.anima(luce, [{ opacity: 0, transform: "scaleY(0)" }, { opacity: 1, transform: "scaleY(1)", offset: 0.3 },
+    { opacity: 1, offset: 0.75 }, { opacity: 0 }], { duration: 2600, delay: 1000, easing: "ease-out" });
+  for (let k = 0; k < 22; k++) {  // piume che scendono ondeggiando
+    const p = s.metti("piuma", { left: `${caso(5, 95)}vw`, top: "-8vh", width: `${caso(10, 18)}px`, height: `${caso(30, 50)}px` },
+      { innerHTML: SVG_PIUMA });
+    const dondola = caso(30, 70);
+    s.anima(p, [{ opacity: 0, transform: "translate(0,0) rotate(-20deg)" },
+      { opacity: 1, transform: `translate(${dondola}px, 30vh) rotate(25deg)`, offset: .35 },
+      { opacity: 1, transform: `translate(${-dondola}px, 65vh) rotate(-25deg)`, offset: .7 },
+      { opacity: 0, transform: `translate(${dondola / 2}px, 100vh) rotate(15deg)` }],
+      { duration: caso(2400, 3200), delay: caso(500, 1100), easing: "ease-in-out" });
+  }
+  s.aspetta(scrittaGrande("WRATH OF GOD", "scritta-wrath", 3200, 500));
   carte.forEach((c, i) => {
     const r = c.getBoundingClientRect();
-    anim.push(c.animate([{ transform: "translate(0,0)", opacity: 1, filter: "none" },
-      { transform: "translate(-3px,2px) rotate(-2deg)", filter: "brightness(1.8) contrast(1.4)", opacity: 1, offset: 0.4 },
-      { transform: "translate(3px,-2px) rotate(2deg)", opacity: 1, offset: 0.5 },
-      { transform: "scale(.9)", opacity: 0, offset: 0.55 }, { opacity: 0 }],
-      { duration: 1500, delay: 200 + i * 80, fill: "forwards" }).finished);
-    for (let k = 0; k < 10; k++) {  // pezzi della carta che cadono girando
-      const p = el("div", { className: "scheggia" });
-      const w = r.width * (.2 + Math.random() * .2), h = r.height * (.15 + Math.random() * .2);
-      Object.assign(p.style, { left: `${r.left + Math.random() * (r.width - w)}px`, top: `${r.top + Math.random() * (r.height - h)}px`,
-        width: `${w}px`, height: `${h}px` });
-      document.body.append(p); schegge.push(p);
-      anim.push(p.animate([{ opacity: 0, transform: "translate(0,0) rotate(0)" }, { opacity: 0, offset: .5 },
-        { opacity: 1, transform: "translate(0,0) rotate(0)", offset: .52, easing: "ease-in" },
-        { opacity: 0, transform: `translate(${(Math.random() - .5) * 160}px, ${120 + Math.random() * 160}px) rotate(${(Math.random() - .5) * 540}deg)` }],
-        { duration: 1700, delay: 200 + i * 80, fill: "forwards" }).finished);  // easing sul tratto di caduta, non su tutto
+    const alone = s.metti("alone-sacro", { left: `${r.left - r.width * .3}px`, top: `${r.top - r.height * .3}px`,
+      width: `${r.width * 1.6}px`, height: `${r.height * 1.6}px` });
+    s.anima(alone, [{ opacity: 0, transform: "scale(.4)" }, { opacity: 1, transform: "scale(1)", offset: .4 },
+      { opacity: 0, transform: "scale(1.6) translateY(-60px)" }], { duration: 1600, delay: 1300 + i * 90 });
+    s.anima(c, [
+      { transform: "translateY(0)", filter: "none", opacity: 1 },
+      { transform: "translateY(0)", filter: "brightness(2.4) grayscale(1) drop-shadow(0 0 12px #fff6c8)", opacity: 1, offset: 0.35 },
+      { transform: "translateY(-40px) scale(1.05)", filter: "brightness(3) grayscale(1) drop-shadow(0 0 20px #fff)", opacity: .9, offset: .6 },
+      { transform: "translateY(-200px) scale(.8)", filter: "brightness(3.5) grayscale(1) blur(4px)", opacity: 0 },
+    ], { duration: 2000, delay: 1300 + i * 90, easing: "ease-in" });
+    for (let k = 0; k < 10; k++) {  // scintille dorate che salgono dalla creatura
+      const sc = s.metti("scintilla-oro", { left: `${r.left + caso(0, r.width)}px`, top: `${r.top + caso(0, r.height)}px` });
+      s.anima(sc, [{ opacity: 0, transform: "translate(0,0) scale(.5)" }, { opacity: 1, offset: .2 },
+        { opacity: 0, transform: `translate(${caso(-30, 30)}px, ${caso(-180, -90)}px) scale(1.4)` }],
+        { duration: caso(900, 1500), delay: 1900 + i * 90 + caso(0, 600), easing: "ease-out" });
     }
   });
-  return Promise.all(anim).finally(() => schegge.forEach((p) => p.remove()));
+  const lampo = s.metti("lampo-bianco");
+  s.anima(lampo, [{ opacity: 0 }, { opacity: .55, offset: .15 }, { opacity: 0 }], { duration: 900, delay: 2300 });
+  return s.fine();
 }
 
-function esplosione(ids) {
-  const carte = ids.map((id) => document.querySelector(`.carta[data-id="${id}"]`)).filter(Boolean);
-  const cx = innerWidth / 2, cy = innerHeight / 2;
-  const lampo = el("div", { className: "esplosione" }), onda = el("div", { className: "onda-urto" });
-  const scritta = el("div", { className: "scritta-armageddon", textContent: "ARMAGEDDON" });
-  document.body.append(lampo, onda, scritta);
-  const animazioni = [
-    lampo.animate([{ opacity: 0, transform: "translate(-50%,-50%) scale(.1)" },
-      { opacity: 1, transform: "translate(-50%,-50%) scale(1)", offset: 0.25 },
-      { opacity: 0, transform: "translate(-50%,-50%) scale(1.8)" }], { duration: 1100, easing: "ease-out", fill: "forwards" }),
-    onda.animate([{ opacity: .9, transform: "translate(-50%,-50%) scale(.05)" },
-      { opacity: 0, transform: "translate(-50%,-50%) scale(3)" }], { duration: 1200, easing: "ease-out", fill: "forwards" }),
-    scritta.animate([{ opacity: 0, transform: "translate(-50%,-50%) scale(.4)" },
-      { opacity: 1, transform: "translate(-50%,-50%) scale(1.1)", offset: 0.3 },
-      { opacity: 1, transform: "translate(-50%,-50%) scale(1)", offset: 0.75 },
-      { opacity: 0, transform: "translate(-50%,-50%) scale(1.3)" }], { duration: 1800, fill: "forwards" }),
-    document.querySelector("main").animate([{ transform: "translate(0,0)" }, { transform: "translate(-10px,6px)" },
-      { transform: "translate(9px,-7px)" }, { transform: "translate(-6px,-4px)" }, { transform: "translate(0,0)" }],
-      { duration: 450, delay: 150 }),
-  ];
-  carte.forEach((c) => {
+function zigzag(x1, y1, x2, y2, pezzi = 9) {  // punti di un fulmine dal cielo alla carta
+  const punti = [`${x1},${y1}`];
+  for (let k = 1; k < pezzi; k++) {
+    const t = k / pezzi;
+    punti.push(`${x1 + (x2 - x1) * t + caso(-28, 28)},${y1 + (y2 - y1) * t + caso(-10, 10)}`);
+  }
+  punti.push(`${x2},${y2}`);
+  return punti.join(" ");
+}
+
+// Shatterstorm: cielo di tempesta e pioggia, un fulmine su ogni artefatto, la carta si crepa, vibra e va in
+// pezzi: schegge metalliche e scintille blu, lampi su tutto il tavolo.
+function tempestaDiSchegge(ids) {
+  const carte = carteSulTavolo(ids);
+  const s = scena();
+  const cielo = s.metti("cielo-tempesta");
+  s.anima(cielo, [{ opacity: 0 }, { opacity: 1, offset: .12 }, { opacity: 1, offset: .85 }, { opacity: 0 }], { duration: DURATA_GRANDE });
+  for (let k = 0; k < 70; k++) {  // pioggia obliqua
+    const g = s.metti("goccia", { left: `${caso(-10, 105)}vw`, top: "-10vh", height: `${caso(14, 28)}px` });
+    s.anima(g, [{ transform: "translate(0,0) rotate(15deg)", opacity: 0 }, { opacity: .8, offset: .1 },
+      { transform: "translate(-22vh, 115vh) rotate(15deg)", opacity: .6 }],
+      { duration: caso(550, 800), delay: caso(0, 700), iterations: 4 });
+  }
+  const lampo = s.metti("lampo-tempesta");
+  s.anima(lampo, [{ opacity: 0 }, { opacity: .7, offset: .1 }, { opacity: 0, offset: .14 }, { opacity: .5, offset: .3 },
+    { opacity: 0, offset: .34 }, { opacity: .8, offset: .52 }, { opacity: 0, offset: .58 }, { opacity: 0 }],
+    { duration: 3000, delay: 400 });
+  s.aspetta(scrittaGrande("SHATTERSTORM", "scritta-shatter", 3200, 300));
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("class", "fulmini");
+  svg.setAttribute("viewBox", `0 0 ${innerWidth} ${innerHeight}`);
+  document.body.append(svg);
+  s.aspetta(Promise.resolve());
+  carte.forEach((c, i) => {
     const r = c.getBoundingClientRect();
-    const dx = r.left + r.width / 2 - cx, dy = r.top + r.height / 2 - cy, d = Math.hypot(dx, dy) || 1;
-    const via = 500 + Math.random() * 300, giro = (Math.random() - .5) * 720;
-    animazioni.push(c.animate([
-      { transform: "translate(0,0) rotate(0)", filter: "none", opacity: 1 },
-      { transform: "translate(-4px,3px) rotate(-3deg)", filter: "brightness(2) sepia(1) saturate(4)", opacity: 1, offset: 0.25 },
-      { transform: `translate(${dx / d * via}px, ${dy / d * via}px) rotate(${giro}deg) scale(.4)`, filter: "brightness(.3)", opacity: 0 },
-    ], { duration: 1300, delay: 200 + Math.random() * 250, easing: "cubic-bezier(.5,0,.8,.6)", fill: "forwards" }));
+    const colpo = 1100 + i * 230;
+    const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    const fulmine = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
+    fulmine.setAttribute("points", zigzag(cx + caso(-120, 120), -20, cx, cy));
+    fulmine.setAttribute("class", "fulmine");
+    svg.append(fulmine);
+    s.anima(fulmine, [{ opacity: 0 }, { opacity: 1, offset: .1 }, { opacity: .2, offset: .3 }, { opacity: 1, offset: .45 },
+      { opacity: 0 }], { duration: 650, delay: colpo });
+    const crepe = s.metti("crepe", { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` },
+      { innerHTML: `<svg viewBox="0 0 100 140" preserveAspectRatio="none"><path d="M52 70 L30 40 L22 8 M52 70 L80 30 L90 4
+        M52 70 L20 100 L8 134 M52 70 L74 110 L70 138 M52 70 L96 84 M52 70 L4 66 M30 40 L10 46 M74 110 L94 120"/></svg>` });
+    s.anima(crepe, [{ opacity: 0, clipPath: "circle(0% at 52% 50%)" }, { opacity: 1, clipPath: "circle(80% at 52% 50%)", offset: .5 },
+      { opacity: 1, clipPath: "circle(80% at 52% 50%)", offset: .8 }, { opacity: 0 }], { duration: 900, delay: colpo + 120 });
+    s.anima(c, [{ transform: "translate(0,0)", opacity: 1, filter: "none" },
+      { transform: "translate(-4px,2px) rotate(-2deg)", filter: "brightness(2.2) contrast(1.5) hue-rotate(180deg)", opacity: 1, offset: 0.15 },
+      { transform: "translate(4px,-2px) rotate(2deg)", filter: "brightness(1.4) contrast(1.4)", opacity: 1, offset: 0.35 },
+      { transform: "translate(-3px,1px) rotate(-1deg)", opacity: 1, offset: 0.55 },
+      { transform: "scale(.92)", opacity: 0, offset: 0.62 }, { opacity: 0 }],
+      { duration: 1500, delay: colpo });
+    const rompe = colpo + 900;
+    for (let k = 0; k < 16; k++) {  // pezzi della carta che cadono girando
+      const w = r.width * caso(.15, .35), h = r.height * caso(.12, .3);
+      const p = s.metti("scheggia", { left: `${r.left + caso(0, r.width - w)}px`, top: `${r.top + caso(0, r.height - h)}px`,
+        width: `${w}px`, height: `${h}px` });
+      s.anima(p, [{ opacity: 0, transform: "translate(0,0) rotate(0)" }, { opacity: 1, transform: "translate(0,0) rotate(0)", offset: .05 },
+        { opacity: 0, transform: `translate(${caso(-110, 110)}px, ${caso(140, 300)}px) rotate(${caso(-600, 600)}deg)` }],
+        { duration: caso(1200, 1700), delay: rompe, easing: "cubic-bezier(.3,0,.8,.6)" });
+    }
+    for (let k = 0; k < 14; k++) {  // scintille blu dall'impatto
+      const sc = s.metti("scintilla-blu", { left: `${cx}px`, top: `${cy}px` });
+      const ang = caso(0, Math.PI * 2), d = caso(40, 120);
+      s.anima(sc, [{ opacity: 1, transform: "translate(0,0) scale(1)" },
+        { opacity: 0, transform: `translate(${Math.cos(ang) * d}px, ${Math.sin(ang) * d + 30}px) scale(.3)` }],
+        { duration: caso(500, 900), delay: colpo + 60, easing: "ease-out" });
+    }
   });
-  return Promise.all(animazioni.map((a) => a.finished)).finally(() => { lampo.remove(); onda.remove(); scritta.remove(); });
+  return s.fine().finally(() => svg.remove());
 }
 
+// Armageddon: il cielo diventa fuoco, piovono meteore su ogni terra (impatto, la terra brucia e trema), poi la
+// grande esplosione al centro con due onde d'urto, il tavolo trema, le terre volano via, braci e fumo.
+function esplosione(ids) {
+  const carte = carteSulTavolo(ids);
+  const s = scena();
+  const cielo = s.metti("cielo-fuoco");
+  s.anima(cielo, [{ opacity: 0 }, { opacity: 1, offset: .15 }, { opacity: 1, offset: .8 }, { opacity: 0 }], { duration: DURATA_GRANDE });
+  s.aspetta(scrittaGrande("ARMAGEDDON", "scritta-armageddon-grande", 3300, 200));
+  const boato = 1900;
+  carte.forEach((c, i) => {
+    const r = c.getBoundingClientRect();
+    const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    const arrivo = 500 + (i % 8) * 90 + caso(0, 100);  // le meteore cadono tutte prima del boato
+    const da = { x: cx + caso(200, 420), y: -80 };
+    const ang = Math.atan2(cy - da.y, cx - da.x) * 180 / Math.PI;
+    const meteora = s.metti("meteora", { left: `${da.x}px`, top: `${da.y}px` });
+    s.anima(meteora, [{ opacity: 0, transform: `translate(0,0) rotate(${ang}deg)` }, { opacity: 1, offset: .1 },
+      { opacity: 1, transform: `translate(${cx - da.x}px, ${cy - da.y}px) rotate(${ang}deg)` }],
+      { duration: 550, delay: arrivo - 550, easing: "ease-in" });
+    s.anima(meteora, [{ opacity: 1 }, { opacity: 0 }], { duration: 80, delay: arrivo, fill: "forwards" });
+    const impatto = s.metti("impatto-fuoco", { left: `${cx}px`, top: `${cy}px` });
+    s.anima(impatto, [{ opacity: 0, transform: "translate(-50%,-50%) scale(.1)" }, { opacity: 1, transform: "translate(-50%,-50%) scale(1)", offset: .3 },
+      { opacity: 0, transform: "translate(-50%,-50%) scale(1.6)" }], { duration: 700, delay: arrivo, easing: "ease-out" });
+    const dx = cx - innerWidth / 2, dy = cy - innerHeight / 2, d = Math.hypot(dx, dy) || 1;
+    const via = 520 + caso(0, 300), giro = caso(-360, 360);
+    s.anima(c, [
+      { transform: "translate(0,0) rotate(0)", filter: "none", opacity: 1 },
+      { transform: "translate(-3px,2px) rotate(-3deg)", filter: "brightness(2) sepia(1) saturate(4)", opacity: 1, offset: .12 },
+      { transform: "translate(3px,-2px) rotate(2deg)", filter: "brightness(.9) sepia(1) saturate(3) hue-rotate(-20deg)", opacity: 1, offset: .25 },
+      { transform: "translate(-2px,1px) rotate(-1deg)", filter: "brightness(.6) sepia(1) saturate(2)", opacity: 1, offset: (boato - arrivo) / (3200 - arrivo) },
+      { transform: `translate(${dx / d * via}px, ${dy / d * via}px) rotate(${giro}deg) scale(.35)`, filter: "brightness(.2)", opacity: 0 },
+    ], { duration: 3200 - arrivo, delay: arrivo, easing: "cubic-bezier(.5,0,.8,.6)" });
+  });
+  const lampo = s.metti("esplosione"), onda = s.metti("onda-urto"), onda2 = s.metti("onda-urto seconda");
+  s.anima(lampo, [{ opacity: 0, transform: "translate(-50%,-50%) scale(.1)" },
+    { opacity: 1, transform: "translate(-50%,-50%) scale(1)", offset: 0.25 },
+    { opacity: 0, transform: "translate(-50%,-50%) scale(2)" }], { duration: 1300, delay: boato, easing: "ease-out" });
+  s.anima(onda, [{ opacity: .9, transform: "translate(-50%,-50%) scale(.05)" },
+    { opacity: 0, transform: "translate(-50%,-50%) scale(3.2)" }], { duration: 1300, delay: boato, easing: "ease-out" });
+  s.anima(onda2, [{ opacity: .7, transform: "translate(-50%,-50%) scale(.05)" },
+    { opacity: 0, transform: "translate(-50%,-50%) scale(4)" }], { duration: 1500, delay: boato + 250, easing: "ease-out" });
+  s.anima(document.querySelector("main"), [{ transform: "translate(0,0)" }, { transform: "translate(-12px,7px)" },
+    { transform: "translate(10px,-8px)" }, { transform: "translate(-8px,-5px)" }, { transform: "translate(6px,4px)" },
+    { transform: "translate(-3px,2px)" }, { transform: "translate(0,0)" }], { duration: 800, delay: boato + 100, fill: "none" });
+  for (let k = 0; k < 6; k++) {  // fumo che sale e si allarga
+    const f = s.metti("fumo", { left: `${caso(25, 75)}vw`, top: `${caso(45, 70)}vh` });
+    s.anima(f, [{ opacity: 0, transform: "translate(-50%,-50%) scale(.3)" }, { opacity: .75, offset: .3 },
+      { opacity: 0, transform: `translate(-50%, -120%) scale(${caso(1.8, 2.6)})` }], { duration: 2000, delay: boato + caso(100, 400), easing: "ease-out" });
+  }
+  for (let k = 0; k < 45; k++) {  // braci che salgono
+    const b = s.metti("brace", { left: `${caso(0, 100)}vw`, top: `${caso(60, 105)}vh` });
+    s.anima(b, [{ opacity: 0, transform: "translate(0,0)" }, { opacity: 1, offset: .15 },
+      { opacity: 0, transform: `translate(${caso(-60, 60)}px, ${caso(-50, -30)}vh)` }],
+      { duration: caso(1400, 2200), delay: boato + caso(0, 900), easing: "ease-out" });
+  }
+  return s.fine();
+}
+
+// Chaos Orb: un vortice viola, l'Orb sale altissimo girando con una scia di scintille, la sua ombra cresce sul
+// bersaglio, atterra: lampo, anello di polvere, frammenti; la carta colpita sobbalza, si ribalta e sparisce.
 function volaOrb(lancio) {
-  const bersaglio = document.querySelector(`.carta[data-id="${lancio.colpito}"]`);
+  const bersaglio = carteSulTavolo([lancio.colpito])[0];
   if (!bersaglio) return Promise.resolve();
-  const partenza = document.querySelector(`.carta[data-id="${lancio.orb}"]`);
+  const s = scena();
+  const partenza = carteSulTavolo([lancio.orb])[0];
   const arrivo = bersaglio.getBoundingClientRect();
   const da = partenza ? partenza.getBoundingClientRect()
     : { left: innerWidth / 2 - arrivo.width / 2, top: innerHeight - arrivo.height - 20, width: arrivo.width, height: arrivo.height };
+  const vortice = s.metti("vortice-caos");
+  s.anima(vortice, [{ opacity: 0, transform: "rotate(0)" }, { opacity: .8, offset: .2 }, { opacity: .8, offset: .75 },
+    { opacity: 0, transform: "rotate(220deg)" }], { duration: DURATA_GRANDE });
+  const VOLO = 2500;
+  const ombra = s.metti("ombra-orb", { left: `${arrivo.left + arrivo.width / 2}px`, top: `${arrivo.top + arrivo.height / 2}px` });
+  s.anima(ombra, [{ opacity: 0, transform: "translate(-50%,-50%) scale(.2)" }, { opacity: .3, offset: .5 },
+    { opacity: .85, transform: "translate(-50%,-50%) scale(1.2)" }], { duration: VOLO, easing: "ease-in" });
   const orb = el("img", { className: "orb-in-volo", src: urlImmagine("Chaos Orb"), alt: "Chaos Orb" });
   Object.assign(orb.style, { left: `${da.left}px`, top: `${da.top}px`, width: `${da.width}px`, height: `${da.height}px` });
   document.body.append(orb);
   const dx = arrivo.left - da.left, dy = arrivo.top - da.top;
-  const alto = -Math.max(220, innerHeight * 0.35);
+  const alto = Math.max(-Math.max(260, innerHeight * 0.45), 60 - da.top);  // il punto più alto resta sullo schermo
   const volo = orb.animate([
     { transform: "translate(0, 0) rotateY(0) rotateZ(0) scale(1)" },
-    { transform: `translate(${dx * 0.3}px, ${alto}px) rotateY(540deg) rotateZ(200deg) scale(1.5)`, offset: 0.35 },
-    { transform: `translate(${dx * 0.7}px, ${alto * 0.8}px) rotateY(1080deg) rotateZ(420deg) scale(1.4)`, offset: 0.65 },
-    { transform: `translate(${dx}px, ${dy}px) rotateY(1440deg) rotateZ(720deg) scale(1)` },
-  ], { duration: 1700, easing: "cubic-bezier(.3,.1,.3,1)", fill: "forwards" });
+    { transform: `translate(${dx * 0.2}px, ${alto * .7}px) rotateY(540deg) rotateZ(240deg) scale(1.6)`, offset: 0.3 },
+    { transform: `translate(${dx * 0.5}px, ${alto}px) rotateY(1080deg) rotateZ(480deg) scale(1.9)`, offset: 0.55 },
+    { transform: `translate(${dx * 0.8}px, ${alto * 0.6}px) rotateY(1620deg) rotateZ(700deg) scale(1.5)`, offset: 0.8 },
+    { transform: `translate(${dx}px, ${dy}px) rotateY(2160deg) rotateZ(900deg) scale(1)` },
+  ], { duration: VOLO, easing: "cubic-bezier(.3,.1,.4,1)", fill: "forwards" });
+  let scia = true;  // scintille di caos dietro l'Orb, lette dalla sua posizione a ogni fotogramma
+  let ultimo = 0;
+  const lascia = (t) => {
+    if (!scia) return;
+    if (t - ultimo > 45) {
+      ultimo = t;
+      const r = orb.getBoundingClientRect();
+      const p = s.metti("scia-caos", { left: `${r.left + r.width / 2 + caso(-10, 10)}px`, top: `${r.top + r.height / 2 + caso(-10, 10)}px` });
+      s.anima(p, [{ opacity: 1, transform: "translate(-50%,-50%) scale(1)" },
+        { opacity: 0, transform: `translate(calc(-50% + ${caso(-25, 25)}px), calc(-50% + ${caso(-25, 25)}px)) scale(.2)` }],
+        { duration: 700, easing: "ease-out" });
+    }
+    requestAnimationFrame(lascia);
+  };
+  requestAnimationFrame(lascia);
   return volo.finished.then(() => {
+    scia = false;
+    const cx = arrivo.left + arrivo.width / 2, cy = arrivo.top + arrivo.height / 2;
+    s.aspetta(scrittaGrande("CHAOS ORB", "scritta-caos", 1400));
+    const lampo = s.metti("impatto-caos", { left: `${cx}px`, top: `${cy}px` });
+    s.anima(lampo, [{ opacity: 0, transform: "translate(-50%,-50%) scale(.2)" }, { opacity: 1, transform: "translate(-50%,-50%) scale(1)", offset: .2 },
+      { opacity: 0, transform: "translate(-50%,-50%) scale(1.8)" }], { duration: 700, easing: "ease-out" });
+    const anello = s.metti("anello-polvere", { left: `${cx}px`, top: `${cy}px` });
+    s.anima(anello, [{ opacity: .9, transform: "translate(-50%,-50%) scale(.2)" },
+      { opacity: 0, transform: "translate(-50%,-50%) scale(2.6)" }], { duration: 1000, easing: "ease-out" });
+    for (let k = 0; k < 14; k++) {  // frammenti della carta colpita
+      const f = s.metti("frammento-caos", { left: `${cx}px`, top: `${cy}px` });
+      const ang = caso(0, Math.PI * 2), d = caso(50, 140);
+      s.anima(f, [{ opacity: 1, transform: "translate(0,0) rotate(0)" },
+        { opacity: 0, transform: `translate(${Math.cos(ang) * d}px, ${Math.sin(ang) * d + 40}px) rotate(${caso(-540, 540)}deg)` }],
+        { duration: caso(700, 1100), easing: "cubic-bezier(.2,.6,.4,1)" });
+    }
     bersaglio.classList.add("colpita-da-orb");
-    const colpo = bersaglio.animate([
-      { transform: "translate(0,0) rotate(0)" }, { transform: "translate(-8px,4px) rotate(-6deg)" },
-      { transform: "translate(8px,-4px) rotate(5deg)" }, { transform: "translate(0,0) rotate(0) scale(.2)", opacity: 0 },
-    ], { duration: 600, easing: "ease-in", fill: "forwards" });
-    orb.animate([{ opacity: 1 }, { opacity: 0, transform: `translate(${dx}px, ${dy}px) rotateZ(720deg) scale(1.2)` }],
-      { duration: 600, fill: "forwards" });
-    return colpo.finished;
-  }).finally(() => orb.remove());
+    s.anima(bersaglio, [
+      { transform: "translate(0,0) rotate(0)" }, { transform: "translate(-9px,5px) rotate(-7deg)", offset: .15 },
+      { transform: "translate(9px,-5px) rotate(6deg)", offset: .3 },
+      { transform: "perspective(400px) rotateX(70deg) scale(.8)", opacity: .8, offset: .6 },
+      { transform: "perspective(400px) rotateX(90deg) scale(.2)", opacity: 0 },
+    ], { duration: 1100, easing: "ease-in" });
+    s.anima(orb, [{ transform: `translate(${dx}px, ${dy}px) rotateZ(900deg) scale(1)`, opacity: 1 },
+      { transform: `translate(${dx}px, ${dy - 30}px) rotateZ(960deg) scale(1.1)`, opacity: 1, offset: .35 },
+      { transform: `translate(${dx}px, ${dy}px) rotateZ(1000deg) scale(1)`, opacity: 1, offset: .6 },
+      { opacity: 0, transform: `translate(${dx}px, ${dy}px) rotateZ(1080deg) scale(1.2)` }], { duration: 1300 });
+    return s.fine();
+  }).finally(() => { scia = false; orb.remove(); });
 }
 // --- Paga il mana: scegli tu le fonti ---
 // 2026-11-28, Marco: «dal Black Lotus o dagli altri cast voglio selezionare io il mana... spesso mi tappa la Library

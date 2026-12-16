@@ -919,3 +919,66 @@ body.trascinando #anteprima { display: none !important; }  /* l'anteprima al pas
 .conto-mana.ok { color: #9be39b; }
 .link-mana { background: none; border: none; color: var(--testo); opacity: .7; text-decoration: underline;
   font-size: .85rem; align-self: center; cursor: pointer; }
+
+/* Grandi magie a 4 secondi (2026-12-16, app.js: luceDivina, tempestaDiSchegge, esplosione, volaOrb).
+   I cieli sono semitrasparenti: le carte vere animate stanno sotto, nel tavolo. */
+.cielo-wrath, .cielo-tempesta, .cielo-fuoco, .vortice-caos, .lampo-bianco { position: fixed; inset: 0; z-index: 58; pointer-events: none; }
+.cielo-wrath { background: radial-gradient(ellipse 60% 70% at 50% 0%, #fff4c055 0%, #1a1d3a88 60%, #0b0d1fb0 100%); }
+.nube-wrath { position: fixed; top: -4vh; width: 62vw; height: 34vh; z-index: 59; pointer-events: none; filter: blur(6px);
+  background: radial-gradient(ellipse 40% 50% at 30% 50%, #c9cbd8 0%, #8d90a3cc 45%, #0000 70%),
+    radial-gradient(ellipse 45% 55% at 70% 40%, #e2e3ec 0%, #9a9db0cc 45%, #0000 72%); }
+.nube-wrath.sinistra { left: -6vw; } .nube-wrath.destra { right: -6vw; }
+.raggi-divini { position: fixed; left: 50%; top: -40vh; width: 160vmax; height: 160vmax; z-index: 59; pointer-events: none;
+  transform-origin: 50% 25%; mix-blend-mode: screen; -webkit-mask: radial-gradient(circle at 50% 25%, #000 5%, #0000 38%);
+  mask: radial-gradient(circle at 50% 25%, #000 5%, #0000 38%);
+  background: repeating-conic-gradient(from 0deg at 50% 25%, #fff2b055 0deg 3deg, #0000 3deg 16deg); }
+.piuma { position: fixed; z-index: 62; pointer-events: none; filter: drop-shadow(0 0 4px #fff8); }
+.piuma svg { width: 100%; height: 100%; display: block; }
+.alone-sacro { position: fixed; z-index: 60; pointer-events: none; border-radius: 50%;
+  background: radial-gradient(circle, #fffbe0 0%, #ffe89a99 35%, #0000 70%); mix-blend-mode: screen; }
+.scintilla-oro { position: fixed; z-index: 62; width: 6px; height: 6px; border-radius: 50%; pointer-events: none;
+  background: #fff7cf; box-shadow: 0 0 8px 2px #ffd65a; }
+.lampo-bianco { z-index: 61; background: #fffdf2; mix-blend-mode: screen; }
+
+.cielo-tempesta { background: radial-gradient(ellipse 80% 60% at 50% 0%, #2b3a5a99 0%, #0d1424c0 70%, #05080fd0 100%); }
+.goccia { position: fixed; z-index: 59; width: 1.5px; pointer-events: none; background: linear-gradient(#0000, #a9c8ffcc); }
+.fulmini { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 61; pointer-events: none; overflow: visible; }
+.fulmine { fill: none; stroke: #f2f8ff; stroke-width: 3.5; stroke-linejoin: round;
+  filter: drop-shadow(0 0 6px #7fc3ff) drop-shadow(0 0 16px #2a6fd6); }
+.crepe { position: fixed; z-index: 61; pointer-events: none; }
+.crepe svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.crepe path { fill: none; stroke: #e9f3ff; stroke-width: 2.2; filter: drop-shadow(0 0 3px #7fc3ff); vector-effect: non-scaling-stroke; }
+.scheggia { background: linear-gradient(135deg, #eef2f6, #9aa3ad 55%, #5e6670); }
+.scintilla-blu { position: fixed; z-index: 62; width: 5px; height: 5px; border-radius: 50%; pointer-events: none;
+  background: #e9f6ff; box-shadow: 0 0 8px 2px #4aa3ff; }
+
+.cielo-fuoco { background: radial-gradient(ellipse 90% 70% at 50% 100%, #ff6a0040 0%, #7a120588 55%, #2a0502c0 100%); }
+.scritta-armageddon-grande { color: #fff3c4; letter-spacing: .14em;
+  text-shadow: 0 0 12px #ff7a1a, 0 0 30px #c3200d, 0 0 60px #7a1205, 0 3px 0 #5a1206; }
+.meteora { position: fixed; z-index: 61; width: 90px; height: 14px; margin: -7px 0 0 -84px; pointer-events: none;
+  transform-origin: 84px 7px; border-radius: 50%;
+  background: linear-gradient(90deg, #0000 0%, #ff6a1a66 40%, #ffd27a 85%, #fff 100%); filter: drop-shadow(0 0 8px #ff7a1a); }
+.impatto-fuoco { position: fixed; z-index: 61; width: 120px; height: 120px; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, #fff 0%, #ffe28a 20%, #ff8a1e 45%, #c3200d88 65%, #0000 72%); }
+.onda-urto.seconda { border-color: #ff9a4a; border-width: 3px; }
+.fumo { position: fixed; z-index: 60; width: 26vmin; height: 26vmin; border-radius: 50%; pointer-events: none; filter: blur(10px);
+  background: radial-gradient(circle, #3a2a24cc 0%, #1c1410aa 45%, #0000 70%); }
+.brace { position: fixed; z-index: 62; width: 4px; height: 4px; border-radius: 50%; pointer-events: none;
+  background: #ffd27a; box-shadow: 0 0 6px 2px #ff5a1a; }
+
+.vortice-caos { z-index: 58; inset: -30vmax; mix-blend-mode: screen;
+  background: radial-gradient(circle, #0000 15%, #12061fb0 65%),
+    conic-gradient(from 0deg, #7b3fd030, #0000 25%, #b26bff26 45%, #0000 65%, #6a1fd030 85%, #7b3fd030);
+  filter: blur(14px); }
+.orb-in-volo { background: #2a1d3a; }
+.ombra-orb { position: fixed; z-index: 59; width: 110px; height: 50px; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(ellipse, #000c 0%, #0006 50%, #0000 72%); }
+.scia-caos { position: fixed; z-index: 59; width: 10px; height: 10px; border-radius: 50%; pointer-events: none;
+  background: #f1dcff; box-shadow: 0 0 10px 3px #a04dff; }
+.scritta-caos { color: #f4e6ff; text-shadow: 0 0 12px #b26bff, 0 0 30px #6a1fd0, 0 3px 0 #2a0b55; }
+.impatto-caos { position: fixed; z-index: 61; width: 180px; height: 180px; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, #fff 0%, #e6ccff 25%, #a04dff88 50%, #0000 70%); }
+.anello-polvere { position: fixed; z-index: 61; width: 120px; height: 60px; border-radius: 50%; pointer-events: none;
+  border: 5px solid #cdb79acc; box-shadow: 0 0 14px #8a7556; }
+.frammento-caos { position: fixed; z-index: 62; width: 9px; height: 6px; pointer-events: none;
+  background: linear-gradient(135deg, #f3ead8, #8b7f6c); clip-path: polygon(0 20%, 80% 0, 100% 70%, 30% 100%); }

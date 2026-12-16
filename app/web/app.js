@@ -1188,6 +1188,35 @@ async function animaSpazzate(nuova) {
 
 // Animate Dead (e All Hallow's Eve, Hell's Caretaker): cala la notte, sale la nebbia verde, la terra trema e si
 // spacca sotto il posto della creatura, che risale dalla fossa grigia e spettrale tra zolle e anime, poi riprende colore.
+const SVG_LAPIDE = `<svg viewBox="0 0 100 140" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <defs><linearGradient id="pietra" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8d9590"/>
+    <stop offset=".55" stop-color="#5c6460"/><stop offset="1" stop-color="#2f3532"/></linearGradient></defs>
+  <path d="M8 140 V52 Q8 6 50 6 Q92 6 92 52 V140 Z" fill="url(#pietra)" stroke="#1d221f" stroke-width="3"/>
+  <path d="M16 136 V54 Q16 15 50 15 Q84 15 84 54 V136" fill="none" stroke="#a7afaa55" stroke-width="2"/>
+  <text x="50" y="62" text-anchor="middle" font-family="Georgia, serif" font-size="20" font-weight="bold"
+    fill="#262b28" stroke="#9aa39d" stroke-width=".6" letter-spacing="2">R.I.P.</text>
+  <path d="M30 78 H70 M38 88 H62" stroke="#2a302c" stroke-width="3" stroke-linecap="round"/>
+  <path d="M70 14 L66 28 L73 34 L68 44" fill="none" stroke="#1d221f" stroke-width="2"/>
+  <path d="M22 100 L30 108 L26 118" fill="none" stroke="#1d221f" stroke-width="1.6"/>
+  <path d="M8 140 V118 Q14 110 22 116 Q28 104 36 114 L36 140 Z M92 140 V112 Q84 106 78 114 Q72 108 68 118 L68 140 Z"
+    fill="#2f5a32" opacity=".85"/>
+</svg>`;
+
+const SVG_MANO = `<svg viewBox="0 0 60 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <defs><linearGradient id="pelle-morta" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#6f8d5e"/>
+    <stop offset=".6" stop-color="#4b6540"/><stop offset="1" stop-color="#2b3a25"/></linearGradient></defs>
+  <g fill="url(#pelle-morta)" stroke="#1f2a1d" stroke-width="2" stroke-linejoin="round">
+    <path d="M20 100 L22 62 Q14 58 12 50 L6 34 Q4 28 9 28 Q13 28 15 34 L19 44 L17 16 Q17 10 21.5 10 Q26 10 26 16
+      L27 38 L29 8 Q29 2 33.5 2 Q38 2 38 8 L37 38 L41 14 Q42 8 46 9 Q50 10 49 16 L45 42 L50 26 Q52 21 55.5 23
+      Q59 25 57 31 L50 56 Q47 64 40 66 L42 100 Z"/>
+  </g>
+  <g fill="none" stroke="#1f2a1d" stroke-width="1.4" stroke-linecap="round" opacity=".8">
+    <path d="M20 24 H24 M31 18 H36 M42 26 L46 27 M8 38 L13 37 M50 36 L54 37"/>
+    <path d="M24 72 Q30 76 37 72 M26 84 L33 82"/>
+  </g>
+  <path d="M31 50 Q34 56 30 60" fill="none" stroke="#3d1414" stroke-width="2"/>
+</svg>`;
+
 function nuoveRiesumazioni(nuova) {
   const nuove = ((nuova && nuova.riesumazioni) || []).filter((l) => !orbGiaVisti.has(l.chiave));
   nuove.forEach((l) => orbGiaVisti.add(l.chiave));
@@ -1199,7 +1228,7 @@ function riesuma(l) {
     .find((c) => c.getBoundingClientRect().width > 0);
   const carte = l.creature.map(visibile).filter(Boolean);
   if (!carte.length) return Promise.resolve();
-  const DURATA = 3200;
+  const DURATA = 4300;
   const notte = el("div", { className: "notte-dei-morti" });
   const nebbia = [el("div", { className: "nebbia-morti" }), el("div", { className: "nebbia-morti seconda" })];
   const scritta = el("div", { className: "scritta-spazzata scritta-morti", textContent: (l.fonte || "Animate Dead").toUpperCase() });
@@ -1207,17 +1236,17 @@ function riesuma(l) {
   const via = [notte, ...nebbia, scritta];
   const anim = [
     notte.animate([{ opacity: 0 }, { opacity: 1, offset: .18 }, { opacity: 1, offset: .82 }, { opacity: 0 }],
-      { duration: DURATA, fill: "forwards" }),
+      { duration: DURATA, fill: "both" }),
     ...nebbia.map((n, i) => n.animate([
       { opacity: 0, transform: `translateX(${i ? 8 : -8}%)` }, { opacity: .85, offset: .3 },
       { opacity: .7, offset: .8 }, { opacity: 0, transform: `translateX(${i ? -8 : 8}%)` }],
-      { duration: DURATA, easing: "ease-in-out", fill: "forwards" })),
+      { duration: DURATA, easing: "ease-in-out", fill: "both" })),
     scritta.animate([{ opacity: 0, transform: "translate(-50%,-50%) scale(1.25)", filter: "blur(8px)" },
       { opacity: 1, transform: "translate(-50%,-50%) scale(1)", filter: "blur(0)", offset: .25 },
       { opacity: .55, offset: .32 }, { opacity: 1, offset: .38 },  // tremolio, come una candela
       { opacity: 1, transform: "translate(-50%,-50%) scale(1)", offset: .75 },
       { opacity: 0, transform: "translate(-50%,-62%) scale(.96)", filter: "blur(6px)" }],
-      { duration: DURATA - 300, delay: 150, fill: "forwards" }),
+      { duration: DURATA - 300, delay: 150, fill: "both" }),
     document.querySelector("main").animate([{ transform: "translate(0,0)" }, { transform: "translate(-3px,2px)" },
       { transform: "translate(3px,-1px)" }, { transform: "translate(-2px,-2px)" }, { transform: "translate(2px,1px)" },
       { transform: "translate(0,0)" }], { duration: 700, delay: 500, iterations: 2 }),
@@ -1228,14 +1257,38 @@ function riesuma(l) {
     const fossa = el("div", { className: "fossa" });
     Object.assign(fossa.style, { left: `${r.left - r.width * .25}px`, top: `${r.bottom - r.height * .22}px`,
       width: `${r.width * 1.5}px`, height: `${r.height * .44}px` });
+    // la lapide dietro la fossa e la mano che esce dalla terra (ritagliata dal terreno: `.terreno-mano`)
+    const hL = Math.max(r.height * 1.3, 120), wL = hL * .72;
+    const lapide = el("div", { className: "lapide", innerHTML: SVG_LAPIDE });
+    Object.assign(lapide.style, { left: `${r.left + r.width / 2 - wL / 2}px`, top: `${r.bottom - hL * .92}px`,
+      width: `${wL}px`, height: `${hL}px` });
+    const hM = Math.max(r.height * .85, 80), wM = hM * .62;
+    const terreno = el("div", { className: "terreno-mano" });
+    Object.assign(terreno.style, { left: `${r.left + r.width / 2 - wM / 2 + r.width * .28}px`, top: `${r.bottom - hM}px`,
+      width: `${wM}px`, height: `${hM}px` });
+    const mano = el("div", { className: "mano-morta", innerHTML: SVG_MANO });
+    terreno.append(mano);
     const fantasma = c.cloneNode(true);  // la copia sta sopra la notte; la carta vera ricompare alla fine
     fantasma.classList.add("morto-che-risale");
     Object.assign(fantasma.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
-    document.body.append(fossa, fantasma);
-    via.push(fossa, fantasma);
+    document.body.append(lapide, fossa, terreno, fantasma);
+    via.push(lapide, fossa, terreno, fantasma);
     c.style.visibility = "hidden";
+    anim.push(lapide.animate([{ opacity: 0, transform: "translateY(18px) rotate(-6deg)" },
+      { opacity: 1, transform: "translateY(0) rotate(-3deg)", offset: .2 }, { opacity: 1, offset: .82 },
+      { opacity: 0, transform: "translateY(6px) rotate(-3deg)" }],
+      { duration: DURATA - ritardo + 300, delay: ritardo - 600, easing: "ease-out", fill: "both" }));
     anim.push(fossa.animate([{ opacity: 0, transform: "scaleX(.2)" }, { opacity: 1, transform: "scaleX(1)", offset: .25 },
-      { opacity: 1, offset: .75 }, { opacity: 0 }], { duration: DURATA - ritardo, delay: ritardo - 300, fill: "forwards" }));
+      { opacity: 1, offset: .75 }, { opacity: 0 }], { duration: DURATA - ritardo, delay: ritardo - 300, fill: "both" }));
+    anim.push(mano.animate([  // la mano artiglia l'aria, scuote la terra, poi si apre e resta tesa
+      { transform: "translateY(100%) rotate(0)" },
+      { transform: "translateY(35%) rotate(-8deg)", offset: .25 },
+      { transform: "translateY(40%) rotate(6deg)", offset: .35 },
+      { transform: "translateY(0) rotate(-4deg)", offset: .55 },
+      { transform: "translateY(2%) rotate(5deg)", offset: .7 },
+      { transform: "translateY(0) rotate(-2deg)", offset: .85, opacity: 1 },
+      { transform: "translateY(15%) rotate(0)", opacity: 0 }],
+      { duration: 2600, delay: ritardo, easing: "ease-out", fill: "both" }));
     anim.push(fantasma.animate([
       { transform: `translateY(${r.height * .9}px) scale(.92)`, clipPath: "inset(0 0 100% 0)", opacity: 0,
         filter: "grayscale(1) brightness(.35) sepia(1) hue-rotate(70deg) saturate(3)" },
@@ -1245,7 +1298,7 @@ function riesuma(l) {
       { transform: `translateY(${-r.height * .3}px) scale(1.5)`, clipPath: "inset(0 0 0 0)",
         filter: "grayscale(.6) brightness(.85) sepia(.6) hue-rotate(70deg) saturate(2) drop-shadow(0 0 14px #7dff9a)", offset: .7 },
       { transform: "translateY(0) scale(1)", clipPath: "inset(0 0 0 0)", opacity: 1, filter: "none" }],
-      { duration: 1900, delay: ritardo, easing: "cubic-bezier(.35,.1,.25,1)", fill: "forwards" }));
+      { duration: 1900, delay: ritardo + 1000, easing: "cubic-bezier(.35,.1,.25,1)", fill: "both" }));
     for (let k = 0; k < 9; k++) {  // zolle di terra che saltano quando la mano esce dalla fossa
       const z = el("div", { className: "zolla" });
       Object.assign(z.style, { left: `${r.left + r.width * (.15 + Math.random() * .7)}px`, top: `${r.bottom - 6}px` });
@@ -1254,7 +1307,7 @@ function riesuma(l) {
       anim.push(z.animate([{ opacity: 0, transform: "translate(0,0)" },
         { opacity: 1, transform: `translate(${dx * .5}px, ${su}px) rotate(${Math.random() * 360}deg)`, offset: .45 },
         { opacity: 0, transform: `translate(${dx}px, 30px) rotate(${Math.random() * 720}deg)` }],
-        { duration: 900, delay: ritardo + 450 + Math.random() * 300, easing: "ease-out", fill: "forwards" }));
+        { duration: 900, delay: ritardo + 150 + Math.random() * 500, easing: "ease-out", fill: "both" }));
     }
     for (let k = 0; k < 7; k++) {  // anime verdi che salgono a spirale dalla fossa
       const a = el("div", { className: "anima-verde" });
@@ -1264,7 +1317,7 @@ function riesuma(l) {
       anim.push(a.animate([{ opacity: 0, transform: "translate(0,0) scale(.6)" },
         { opacity: .9, transform: `translate(${deriva}px, ${-r.height * .5}px) scale(1)`, offset: .4 },
         { opacity: 0, transform: `translate(${-deriva}px, ${-r.height * 1.4}px) scale(1.6)` }],
-        { duration: 1800, delay: ritardo + Math.random() * 900, easing: "ease-out", fill: "forwards" }));
+        { duration: 1800, delay: ritardo + Math.random() * 900, easing: "ease-out", fill: "both" }));
     }
   });
   return Promise.all(anim.map((a) => a.finished)).finally(() => {

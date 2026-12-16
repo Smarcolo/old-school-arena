@@ -1075,4 +1075,7 @@ contro un'avversaria AI, con un giudice che risponde sulle regole e comandi scri
   `riesumazioni`; `app.js` `nuoveRiesumazioni` (prima di `disegna`) e `riesuma` (DOPO, sul tavolo nuovo: le creature ci
   sono già): notte verde-nera, nebbia, scritta col nome, il tavolo trema, fossa sotto la carta, la carta (copia
   `.morto-che-risale` sopra la notte; la vera nascosta intanto) risale grigia e verde, cresce, poi torna normale, con
-  zolle e anime verdi. Stile in `stile.css` (blocco «Animate Dead»).
+  zolle e anime verdi. Stile in `stile.css` (blocco «Animate Dead»). 2026.12.16-2 (Marco: «una mano che esce dalla
+  terra con dietro la lapide»): prima una lapide «R.I.P.» in SVG (`SVG_LAPIDE`, `.lapide`) dietro la fossa e una mano
+  da morto (`SVG_MANO`, `.mano-morta` dentro `.terreno-mano` con overflow nascosto: esce dal terreno), poi la carta
+  risale (ritardo +1 s). Animazioni con `fill: "both"`: prima del ritardo vale il primo fotogramma (invisibile).

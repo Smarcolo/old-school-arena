@@ -460,3 +460,14 @@ def test_all_hallows_eve_dopo_due_mantenimenti_riporta_tutte_le_creature():
     _al_mantenimento(p, UMANO)
     assert eve in io[Zona.CIMITERO]
     assert djinn in io[Zona.CAMPO] and orso in lei[Zona.CAMPO]  # ognuno le sue
+
+
+def test_la_vista_segnala_le_riesumazioni_per_l_animazione():
+    p, io, lei = tavolo()
+    djinn = in_cimitero(lei, MAHAMOTI)
+    animate = carta(ANIMATE)
+    io[Zona.MANO].append(animate)
+    azioni.lancia(p, UMANO, animate, [f"cimitero:{djinn.id}"])
+    risolvi(p)
+    riesumazioni = vista(p)["riesumazioni"]
+    assert [(r["fonte"], r["creature"]) for r in riesumazioni] == [("Animate Dead", [djinn.id])]

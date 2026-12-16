@@ -348,8 +348,9 @@ def _urlo(partita: Partita, oggetto: OggettoPila) -> None:
         return
     g[Zona.RIMOSSE].remove(carta)
     g[Zona.CIMITERO].append(carta)
+    riesumate = [c.id for h in partita.giocatori for c in h[Zona.CIMITERO] if "Creature" in c.tipo]
     _log(partita, chi, "risolve", f"{carta.nome}: niente più segnalini urlo, va nel cimitero e tutte le creature dei "
-                                  "cimiteri tornano in campo", carta=carta.id)
+                                  "cimiteri tornano in campo", carta=carta.id, riesumate=riesumate, fonte=carta.nome)
     for giocatore in partita.giocatori:
         for creatura in [c for c in giocatore[Zona.CIMITERO] if "Creature" in c.tipo]:
             giocatore[Zona.CIMITERO].remove(creatura)
@@ -810,7 +811,8 @@ def _risolvi_abilita(partita: Partita, oggetto: OggettoPila) -> None:
         proprietario = partita.proprietario_cimitero(carta)
         proprietario[Zona.CIMITERO].remove(carta)
         carta.proprietario = carta.proprietario or proprietario.nome
-        _log(partita, chi, "in_campo", f"{carta.nome} torna in campo dal cimitero ({fonte.nome})", carta=carta.id)
+        _log(partita, chi, "in_campo", f"{carta.nome} torna in campo dal cimitero ({fonte.nome})", carta=carta.id,
+             riesumate=[carta.id], fonte=fonte.nome)
         _entra_in_campo(partita, chi, carta)
     elif ab.tipo == "svuota_cimitero":  # Tormod's Crypt
         bersaglio = partita.risolvi_bersaglio(oggetto.bersagli[0])
@@ -889,7 +891,7 @@ def _anima_i_morti(partita: Partita, chi: str, carta: Carta, bersagli: list[str]
     creatura.proprietario = creatura.proprietario or proprietario.nome
     di = "" if proprietario.nome == chi else f" dal cimitero di {proprietario.nome}"
     _log(partita, chi, "rianima", f"{carta.nome} riporta in campo {creatura.nome}{di} sotto il controllo di {chi}",
-         carta=creatura.id)
+         carta=creatura.id, riesumate=[creatura.id], fonte=carta.nome)  # riesumate: l'animazione del tavolo
     _entra_in_campo(partita, chi, creatura)
     creatura.rianimata_da = carta.id
     carta.attaccata_a = creatura.id

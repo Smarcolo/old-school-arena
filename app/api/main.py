@@ -333,6 +333,9 @@ def vista(p: Partita) -> dict:
                       for e in p.registro.ultimi(40) if e.tipo == "chaos_orb"],
         "spazzate": [{"chiave": e.quando, "carta": e.dati.get("carta"), "colpite": e.dati.get("colpite", [])}
                      for e in p.registro.ultimi(60) if e.tipo == "spazzata"],
+        # Animate Dead, All Hallow's Eve, Hell's Caretaker: le creature riesumate (animazione dopo il disegno)
+        "riesumazioni": [{"chiave": e.quando, "fonte": e.dati.get("fonte"), "creature": e.dati["riesumate"]}
+                         for e in p.registro.ultimi(60) if e.dati.get("riesumate")],
     }
 
 

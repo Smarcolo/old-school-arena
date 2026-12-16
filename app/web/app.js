@@ -1075,6 +1075,7 @@ document.addEventListener("contextmenu", (e) => { if (trascina && trascina.dito)
 function disegna() {
   (partita.chaos_orb || []).forEach((l) => orbGiaVisti.add(l.chiave));  // già sul tavolo: niente animazione
   (partita.spazzate || []).forEach((l) => orbGiaVisti.add(l.chiave));
+  (partita.riesumazioni || []).forEach((l) => orbGiaVisti.add(l.chiave));
   const inc = partita.incontro;
   const annulla = $("annulla-mossa");
   annulla.hidden = !(inc && inc.annullabili);
@@ -1148,9 +1149,11 @@ async function invia(testo, opzioni = {}) {
     if (r.partita.richiesta !== partita.richiesta || !r.messaggio.startsWith("Mossa non valida")) azzeraScelteCombattimento();
     await animaChaosOrb(r.partita);  // sul tavolo di prima: l'Orb vola sulla carta colpita
     await animaSpazzate(r.partita);  // Armageddon: esplosione e via tutte le terre
+    const riesumate = nuoveRiesumazioni(r.partita);  // prima di disegna, che le segna come già viste
     partita = r.partita;
     avvisa(r.messaggio);
     disegna();
+    for (const l of riesumate) await riesuma(l);  // Animate Dead: sul tavolo nuovo, la creatura risale dalla fossa
   } catch (e) {
     avvisa("Errore: " + e.message);
   } finally {
@@ -1181,6 +1184,93 @@ async function animaSpazzate(nuova) {
     else if (l.carta === "Wrath of God") await luceDivina(l.colpite);
     else if (l.carta === "Shatterstorm") await tempestaDiSchegge(l.colpite);
   }
+}
+
+// Animate Dead (e All Hallow's Eve, Hell's Caretaker): cala la notte, sale la nebbia verde, la terra trema e si
+// spacca sotto il posto della creatura, che risale dalla fossa grigia e spettrale tra zolle e anime, poi riprende colore.
+function nuoveRiesumazioni(nuova) {
+  const nuove = ((nuova && nuova.riesumazioni) || []).filter((l) => !orbGiaVisti.has(l.chiave));
+  nuove.forEach((l) => orbGiaVisti.add(l.chiave));
+  return matchMedia("(prefers-reduced-motion: reduce)").matches ? [] : nuove;
+}
+
+function riesuma(l) {
+  const visibile = (id) => [...document.querySelectorAll(`main .carta[data-id="${id}"]`)]  // quella sul campo, non copie nascoste
+    .find((c) => c.getBoundingClientRect().width > 0);
+  const carte = l.creature.map(visibile).filter(Boolean);
+  if (!carte.length) return Promise.resolve();
+  const DURATA = 3200;
+  const notte = el("div", { className: "notte-dei-morti" });
+  const nebbia = [el("div", { className: "nebbia-morti" }), el("div", { className: "nebbia-morti seconda" })];
+  const scritta = el("div", { className: "scritta-spazzata scritta-morti", textContent: (l.fonte || "Animate Dead").toUpperCase() });
+  document.body.append(notte, ...nebbia, scritta);
+  const via = [notte, ...nebbia, scritta];
+  const anim = [
+    notte.animate([{ opacity: 0 }, { opacity: 1, offset: .18 }, { opacity: 1, offset: .82 }, { opacity: 0 }],
+      { duration: DURATA, fill: "forwards" }),
+    ...nebbia.map((n, i) => n.animate([
+      { opacity: 0, transform: `translateX(${i ? 8 : -8}%)` }, { opacity: .85, offset: .3 },
+      { opacity: .7, offset: .8 }, { opacity: 0, transform: `translateX(${i ? -8 : 8}%)` }],
+      { duration: DURATA, easing: "ease-in-out", fill: "forwards" })),
+    scritta.animate([{ opacity: 0, transform: "translate(-50%,-50%) scale(1.25)", filter: "blur(8px)" },
+      { opacity: 1, transform: "translate(-50%,-50%) scale(1)", filter: "blur(0)", offset: .25 },
+      { opacity: .55, offset: .32 }, { opacity: 1, offset: .38 },  // tremolio, come una candela
+      { opacity: 1, transform: "translate(-50%,-50%) scale(1)", offset: .75 },
+      { opacity: 0, transform: "translate(-50%,-62%) scale(.96)", filter: "blur(6px)" }],
+      { duration: DURATA - 300, delay: 150, fill: "forwards" }),
+    document.querySelector("main").animate([{ transform: "translate(0,0)" }, { transform: "translate(-3px,2px)" },
+      { transform: "translate(3px,-1px)" }, { transform: "translate(-2px,-2px)" }, { transform: "translate(2px,1px)" },
+      { transform: "translate(0,0)" }], { duration: 700, delay: 500, iterations: 2 }),
+  ];
+  carte.forEach((c, i) => {
+    const r = c.getBoundingClientRect();
+    const ritardo = 700 + i * 220;
+    const fossa = el("div", { className: "fossa" });
+    Object.assign(fossa.style, { left: `${r.left - r.width * .25}px`, top: `${r.bottom - r.height * .22}px`,
+      width: `${r.width * 1.5}px`, height: `${r.height * .44}px` });
+    const fantasma = c.cloneNode(true);  // la copia sta sopra la notte; la carta vera ricompare alla fine
+    fantasma.classList.add("morto-che-risale");
+    Object.assign(fantasma.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+    document.body.append(fossa, fantasma);
+    via.push(fossa, fantasma);
+    c.style.visibility = "hidden";
+    anim.push(fossa.animate([{ opacity: 0, transform: "scaleX(.2)" }, { opacity: 1, transform: "scaleX(1)", offset: .25 },
+      { opacity: 1, offset: .75 }, { opacity: 0 }], { duration: DURATA - ritardo, delay: ritardo - 300, fill: "forwards" }));
+    anim.push(fantasma.animate([
+      { transform: `translateY(${r.height * .9}px) scale(.92)`, clipPath: "inset(0 0 100% 0)", opacity: 0,
+        filter: "grayscale(1) brightness(.35) sepia(1) hue-rotate(70deg) saturate(3)" },
+      { transform: `translateY(${r.height * .55}px) rotate(-2deg) scale(.95)`, clipPath: "inset(0 0 45% 0)", opacity: 1,
+        filter: "grayscale(1) brightness(.5) sepia(1) hue-rotate(70deg) saturate(3)", offset: .3 },
+      { transform: `translateY(${r.height * .35}px) rotate(2deg)`, clipPath: "inset(0 0 25% 0)", offset: .45 },
+      { transform: `translateY(${-r.height * .3}px) scale(1.5)`, clipPath: "inset(0 0 0 0)",
+        filter: "grayscale(.6) brightness(.85) sepia(.6) hue-rotate(70deg) saturate(2) drop-shadow(0 0 14px #7dff9a)", offset: .7 },
+      { transform: "translateY(0) scale(1)", clipPath: "inset(0 0 0 0)", opacity: 1, filter: "none" }],
+      { duration: 1900, delay: ritardo, easing: "cubic-bezier(.35,.1,.25,1)", fill: "forwards" }));
+    for (let k = 0; k < 9; k++) {  // zolle di terra che saltano quando la mano esce dalla fossa
+      const z = el("div", { className: "zolla" });
+      Object.assign(z.style, { left: `${r.left + r.width * (.15 + Math.random() * .7)}px`, top: `${r.bottom - 6}px` });
+      document.body.append(z); via.push(z);
+      const dx = (Math.random() - .5) * r.width * 1.6, su = -(30 + Math.random() * 70);
+      anim.push(z.animate([{ opacity: 0, transform: "translate(0,0)" },
+        { opacity: 1, transform: `translate(${dx * .5}px, ${su}px) rotate(${Math.random() * 360}deg)`, offset: .45 },
+        { opacity: 0, transform: `translate(${dx}px, 30px) rotate(${Math.random() * 720}deg)` }],
+        { duration: 900, delay: ritardo + 450 + Math.random() * 300, easing: "ease-out", fill: "forwards" }));
+    }
+    for (let k = 0; k < 7; k++) {  // anime verdi che salgono a spirale dalla fossa
+      const a = el("div", { className: "anima-verde" });
+      Object.assign(a.style, { left: `${r.left + r.width * Math.random()}px`, top: `${r.bottom - 10}px` });
+      document.body.append(a); via.push(a);
+      const deriva = (Math.random() - .5) * 60;
+      anim.push(a.animate([{ opacity: 0, transform: "translate(0,0) scale(.6)" },
+        { opacity: .9, transform: `translate(${deriva}px, ${-r.height * .5}px) scale(1)`, offset: .4 },
+        { opacity: 0, transform: `translate(${-deriva}px, ${-r.height * 1.4}px) scale(1.6)` }],
+        { duration: 1800, delay: ritardo + Math.random() * 900, easing: "ease-out", fill: "forwards" }));
+    }
+  });
+  return Promise.all(anim.map((a) => a.finished)).finally(() => {
+    via.forEach((e) => e.remove());
+    carte.forEach((c) => { c.style.visibility = ""; });
+  });
 }
 
 function scrittaGrande(testo, classe) {

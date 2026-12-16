@@ -1070,3 +1070,9 @@ contro un'avversaria AI, con un giudice che risponde sulle regole e comandi scri
   3 segnalini, anche con Disenchant»: un permanente che `sta_per_andarsene` — bersagliato, o il suo Animate Dead
   bersagliato, spazzata o morte in combattimento — spara tutti i segnalini: prima su una creatura che così muore,
   altrimenti in faccia). `politiche.vigilia` per All Hallow's Eve. Test: `tests/test_reanimator.py`.
+- Animazione della riesumazione (2026-12-16, Marco: «un po' dark, che faccia capire che riesumiamo i morti»): gli eventi
+  con `dati["riesumate"]` (Animate Dead, All Hallow's Eve, Hell's Caretaker; `fonte` = nome) vanno nella vista come
+  `riesumazioni`; `app.js` `nuoveRiesumazioni` (prima di `disegna`) e `riesuma` (DOPO, sul tavolo nuovo: le creature ci
+  sono già): notte verde-nera, nebbia, scritta col nome, il tavolo trema, fossa sotto la carta, la carta (copia
+  `.morto-che-risale` sopra la notte; la vera nascosta intanto) risale grigia e verde, cresce, poi torna normale, con
+  zolle e anime verdi. Stile in `stile.css` (blocco «Animate Dead»).

@@ -401,6 +401,24 @@ main.editor, main.torneo { display: grid; align-items: start; gap: 1rem; padding
 .luce-divina { position: fixed; inset: 0; z-index: 59; pointer-events: none; transform-origin: top;
   background: radial-gradient(ellipse 45% 100% at 50% 0%, #fffef4ee 0%, #fff3c0aa 35%, #fff0 75%),
     linear-gradient(#fff8 0%, #fff0 70%); }
+/* Animate Dead: la notte, la nebbia, la fossa, la creatura che risale (app.js riesuma) */
+.notte-dei-morti { position: fixed; inset: 0; z-index: 59; pointer-events: none;
+  background: radial-gradient(ellipse 120% 90% at 50% 100%, #0f2a1866 0%, #07100bcc 45%, #020403f2 100%); }
+.nebbia-morti { position: fixed; left: -10%; right: -10%; bottom: -5%; height: 55%; z-index: 60; pointer-events: none;
+  background: radial-gradient(ellipse 30% 45% at 20% 80%, #9fd8b055, #0000 70%),
+    radial-gradient(ellipse 35% 50% at 60% 90%, #b6e6c444, #0000 70%),
+    radial-gradient(ellipse 25% 40% at 88% 75%, #8fcfa244, #0000 70%); filter: blur(8px); }
+.nebbia-morti.seconda { bottom: 20%; height: 40%; opacity: .6; transform: scaleX(-1); }
+.scritta-morti { top: 32%; z-index: 63; font-style: italic; color: #d7ffe0; letter-spacing: .16em;
+  text-shadow: 0 0 10px #3dff7a, 0 0 28px #138a3a, 0 0 60px #0b4d22, 0 4px 0 #000; }
+.fossa { position: fixed; z-index: 61; pointer-events: none; border-radius: 50%; transform-origin: center;
+  background: radial-gradient(ellipse at 50% 40%, #000 0%, #0b1a0f 35%, #2a1d10cc 55%, #6cff9a33 70%, #0000 78%);
+  box-shadow: 0 0 30px 6px #3dff7a44; }
+.morto-che-risale { position: fixed !important; margin: 0 !important; z-index: 62; pointer-events: none; }
+.zolla { position: fixed; z-index: 63; width: 7px; height: 6px; pointer-events: none; border-radius: 40% 60% 50% 30%;
+  background: #3b2815; box-shadow: inset -1px -1px 0 #1c1208; }
+.anima-verde { position: fixed; z-index: 63; width: 14px; height: 22px; pointer-events: none; border-radius: 50% 50% 40% 40%;
+  background: radial-gradient(circle at 50% 35%, #eaffef, #6dff98aa 40%, #0000 70%); filter: blur(2px); }
 .lampo-tempesta { position: fixed; inset: 0; z-index: 59; pointer-events: none; background: #cfe6ff; mix-blend-mode: screen; }
 .scheggia { position: fixed; z-index: 60; pointer-events: none; background: linear-gradient(135deg, #d9dde2, #8b939c);
   border: 1px solid #f4f7fa; clip-path: polygon(0 10%, 70% 0, 100% 60%, 30% 100%); box-shadow: 0 2px 4px #0006; }

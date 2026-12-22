@@ -1118,3 +1118,11 @@ contro un'avversaria AI, con un giudice che risponde sulle regole e comandi scri
   la versione accesa è più vecchia di quella su disco (`e_vecchia`) non apre il browser, chiede di chiudere l'altra
   finestra e quando è chiusa parte la nuova (`aspetta_che_si_chiuda`; non chiude processi da sola), in rete se lo era
   la vecchia. Stessa versione = si riusa come prima. Test: `tests/test_avvio_versione.py`.
+- «Steal Artifact non mi permette di prendere il Sol Ring» (2026.12.22-4): nella partita vera Marco aveva 3 mana su 4 (due
+  Diamond Valley, che non danno mana), ma il tavolo illuminava il Sol Ring e rifiutava solo dopo il tocco. Ora la vista
+  manda `motivo` per le carte in mano (`puo_lanciare`) e `suMano` lo dice PRIMA di far scegliere il bersaglio; il
+  messaggio conta il mana: «servono 4 mana e ne hai 3 (Diamond Valley non dà mana)» (`validazione._quanto_manca`, anche
+  per le abilità). Test: in fondo a `tests/test_messaggi_mana.py`.
+- «Ashnod più di uno non va su una creatura»: è la carta («target nonartifact creature»: dopo il primo è un artefatto).
+  Il tavolo ora lo dice (`attivabili[].senza_bersagli` + `motivo`; `giaArtefatto` in app.js toccando la creatura) e
+  Transmogrant non sceglie più da solo l'unico bersaglio possibile (poteva essere la creatura dell'avversaria).

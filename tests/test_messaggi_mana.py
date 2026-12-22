@@ -100,3 +100,40 @@ def test_il_bianco_gia_in_riserva_conta():
     io[Zona.MANO].append(cara)
     motivo = puo_lanciare(p, UMANO, cara)
     assert motivo.startswith("non hai abbastanza mana") and "nessuna fonte" not in motivo
+
+
+# 2026-12-22: Steal Artifact sul Sol Ring avversario con 3 mana su 4 (due Diamond Valley non danno mana)
+STEAL = ("Steal Artifact", "Enchantment — Aura", "{2}{U}{U}", None, None, "Enchant artifact\nYou control enchanted artifact.")
+VALLEY = ("Diamond Valley", "Land", "", None, None,
+          "{T}, Sacrifice a creature: You gain life equal to the sacrificed creature's toughness.")
+SOL = ("Sol Ring", "Artifact", "{1}", None, None, "{T}: Add {C}{C}.")
+
+
+def tavolo_steal(isole):
+    sol = carta(SOL)
+    p, io, _ = tavolo([sol])
+    io[Zona.CAMPO][:] = [carta(MOX), carta(VALLEY), carta(VALLEY)] + [terra("Island", "Basic Land — Island") for _ in range(isole)]
+    steal = carta(STEAL)
+    io[Zona.MANO][:] = [steal]
+    return p, io, steal, sol
+
+
+def test_steal_artifact_senza_mana_lo_dice_prima_del_bersaglio():
+    from app.api.main import vista
+    p, _, steal, _ = tavolo_steal(2)
+    motivo = puo_lanciare(p, UMANO, steal)
+    assert "servono 4 mana e ne hai 3 (Diamond Valley non dà mana)" in motivo
+    mano = next(g for g in vista(p)["giocatori"] if g["nome"] == UMANO)["mano"]
+    assert mano[0]["motivo"] == motivo
+
+
+def test_steal_artifact_con_quattro_mana_prende_il_sol_ring():
+    from app.api.main import vista
+    from app.engine import azioni
+    p, io, steal, sol = tavolo_steal(3)
+    mano = next(g for g in vista(p)["giocatori"] if g["nome"] == UMANO)["mano"]
+    assert mano[0]["motivo"] is None and f"carta:{sol.id}" in mano[0]["bersagli"]
+    esegui(p, UMANO, analizza(f"gioca Steal Artifact su {sol.id}"))
+    azioni.passa_priorita(p, UMANO)
+    azioni.passa_priorita(p, AI)
+    assert sol in io[Zona.CAMPO]

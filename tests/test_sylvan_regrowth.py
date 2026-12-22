@@ -266,12 +266,13 @@ def test_pompa_della_factory_bersaglia_solo_assembly_worker():
     io[Zona.CAMPO].extend([fac, orso, Carta("Forest", "Basic Land — Forest")])
     anima, pompa = analizza_abilita(fac)
     g = io
-    assert _ora_e_bersagli(p, g, Zona.CAMPO, fac, pompa) == {"ora": False, "bersagli": [], "in_combattimento": False, "motivo": None}  # non ancora creatura
+    prima = _ora_e_bersagli(p, g, Zona.CAMPO, fac, pompa)  # non ancora creatura: nessun bersaglio, e lo dice
+    assert not prima["ora"] and prima["bersagli"] == [] and prima["senza_bersagli"] and "Assembly-Worker" in prima["motivo"]
     azioni.attiva(p, UMANO, fac, anima)
     while p.pila:
         azioni.passa_priorita(p, p.giocatore_con_priorita.nome)
     assert fac.is_creatura
-    assert _ora_e_bersagli(p, g, Zona.CAMPO, fac, pompa) == {"ora": True, "bersagli": [f"carta:{fac.id}"], "in_combattimento": False, "motivo": None}
+    assert _ora_e_bersagli(p, g, Zona.CAMPO, fac, pompa) == {"ora": True, "bersagli": [f"carta:{fac.id}"], "in_combattimento": False, "motivo": None, "senza_bersagli": False}
 
 
 def test_avviso_sylvan_senza_paga_non_pago():

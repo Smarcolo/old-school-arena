@@ -21,7 +21,7 @@ from app.engine.eventi import Evento
 from app.engine.abilita import analizza_abilita
 from app.engine.azioni import descrivi_bersaglio
 from app.engine.stato import NOMI_COLORI, PAREGGIO, PAROLE_CHIAVE, PROTEZIONI_INGLESE, Fase, Partita
-from app.engine.effetti import bersaglio_legale
+from app.engine.effetti import bersaglio_legale, nome_tipo
 from app.engine.validazione import puo_attivare, puo_giocare_terra, puo_lanciare, puo_tappare, tipo_bersaglio
 from app.engine.zone import Zona
 from app.judge.giudice import Giudice
@@ -205,10 +205,15 @@ def _bersagli_legali(p: Partita, tipo: str | None, fonte) -> list[str]:
 def _ora_e_bersagli(p: Partita, g, z, c, a) -> dict:
     ora = g.nome == UMANO and z == Zona.CAMPO and puo_attivare(p, UMANO, c, a) is None
     bersagli = _bersagli_legali(p, a.bersaglio, c) if ora and a.bersaglio and a.bersaglio != "avversario" else []
-    if ora and a.bersaglio and a.bersaglio != "avversario" and not bersagli:
+    senza_bersagli = bool(ora and a.bersaglio and a.bersaglio != "avversario" and not bersagli)
+    if senza_bersagli:
         ora = False  # niente bersagli legali: l'abilità non si può attivare
     motivo = puo_attivare(p, UMANO, c, a) if g.nome == UMANO and z == Zona.CAMPO else None
-    return {"ora": ora, "bersagli": bersagli, "motivo": motivo,
+    if senza_bersagli:
+        motivo = f"non c'è un bersaglio possibile, serve {nome_tipo(a.bersaglio)}"
+        if a.tipo == "trasmuta":  # Ashnod's Transmogrant: «target nonartifact creature»
+            motivo += " (dopo un Transmogrant la creatura è un artefatto: un secondo non la può bersagliare)"
+    return {"ora": ora, "bersagli": bersagli, "motivo": motivo, "senza_bersagli": senza_bersagli,
             "in_combattimento": not ora and _anima_in_combattimento(p, g, z, c, a)}
 
 
@@ -289,6 +294,9 @@ def vista(p: Partita) -> dict:
                  # solo i bersagli legali adesso: il tavolo evidenzia questi e non accetta altro
                  "bersagli": _bersagli_legali(p, tipo_bersaglio(c), c)
                  if g.nome == UMANO and z == Zona.MANO and tipo_bersaglio(c) else [],
+                 # perché adesso non si può lanciare (mana, momento): il tavolo lo dice prima di far scegliere il bersaglio
+                 "motivo": puo_lanciare(p, UMANO, c)
+                 if g.nome == UMANO and z == Zona.MANO and not c.is_terra and not p.vincitore else None,
                  "puo_attaccare": g.nome == UMANO and z == Zona.CAMPO and _puo_attaccare_ora(p, c),
                  **_mana_della_carta(p, g, c, z),
                  "x": "X" in c.costo, "pedina": c.pedina,

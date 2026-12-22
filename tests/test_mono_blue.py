@@ -339,3 +339,20 @@ def test_ai_pompa_col_transmogrant_dopo_i_blocchi():
     p.priorita = 1
     scelta = avversaria.transmogrant_da_usare(p, AI)
     assert scelta and scelta[2] == [f"carta:{suo.id}"]
+
+
+def test_secondo_transmogrant_sulla_stessa_creatura_dice_perche_no():
+    """Marco, 2026-12-22: «più di uno non va su una creatura, perché?». La carta dice «target nonartifact creature»."""
+    p = nuova_partita({UMANO: [Carta("Island", "Basic Land — Island") for _ in range(20)],
+                       AI: [Carta("Island", "Basic Land — Island") for _ in range(20)]}, seed=3)
+    p.mulligan = {}
+    p.turno, p.fase, p.attivo, p.priorita = 3, Fase.PRINCIPALE_1, 0, 0
+    orso, uno, due = Carta(*ORSO), Carta(*TRANSMOGRANT), Carta(*TRANSMOGRANT)
+    p.giocatore(UMANO)[Zona.CAMPO].extend([orso, uno, due])
+    esegui(p, UMANO, analizza(f"attiva {uno.id} 1 su {orso.id}"))
+    azioni.passa_priorita(p, UMANO)
+    azioni.passa_priorita(p, AI)
+    assert orso.segnalini == 1 and orso.anche_artefatto
+    campo = next(g for g in vista(p)["giocatori"] if g["nome"] == UMANO)["campo"]
+    (ab,) = next(c for c in campo if c["id"] == due.id)["attivabili"]
+    assert not ab["ora"] and ab["senza_bersagli"] and "un secondo non la può bersagliare" in ab["motivo"]

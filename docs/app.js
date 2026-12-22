@@ -64,8 +64,17 @@ function chiediBersaglio(cmd, bersagli, nome, automatico = false) {
   disegna();
 }
 
+// Ashnod's Transmogrant su una creatura che è già un artefatto (anche per un Transmogrant di prima): dice perché no
+function giaArtefatto(rif) {
+  const campo = partita.giocatori.flatMap((g) => g.campo);
+  const fonte = campo.find((c) => magiaInAttesa && magiaInAttesa.startsWith(`attiva ${c.id} `));
+  const scelta = campo.find((c) => c.id === rif);
+  if (!fonte || !scelta || scelta.forza == null || !(fonte.attivabili || []).some((a) => a.tipo === "trasmuta")) return "";
+  return `${scelta.nome} è già un artefatto: ${fonte.nome} può bersagliare solo una creatura che non lo è.`;
+}
+
 function scegliBersaglio(rif) {
-  if (!eBersaglioValido(rif)) return avvisa("Non è un bersaglio possibile: scegli tra quelli evidenziati, oppure «Annulla».");
+  if (!eBersaglioValido(rif)) return avvisa(giaArtefatto(rif) || "Non è un bersaglio possibile: scegli tra quelli evidenziati, oppure «Annulla».");
   const magia = magiaInAttesa;
   magiaInAttesa = null;
   bersagliValidi = null;
@@ -210,6 +219,8 @@ function suCampo(c, mio) {
     () => invia(`tappa ${c.id} per ${col.toLowerCase()}`)]) : [];
   if (/\bLand\b/.test(c.tipo)) opzioni.unshift(...voci_mana); else opzioni.push(...voci_mana);
   if (!opzioni.length) {
+    const senza = (c.attivabili || []).find((a) => a.senza_bersagli);
+    if (senza && !c.tappata) return avvisa(`${c.nome}: ${senza.motivo}.`);
     return avvisa(c.tappata ? `${c.nome} è già tappata.` : `${c.nome} ora non può attaccare, usare abilità o dare mana.`);
   }
   if (opzioni.length === 1) return opzioni[0][1]();
@@ -275,7 +286,8 @@ function attivaAbilita(c, a, i) {
     cimiteroAperto = "tu";
     return disegna();
   }
-  if (a.bersaglio) return chiediBersaglio(cmd, a.bersagli, `l'abilità di ${c.nome}`, true);
+  if (a.bersaglio) return chiediBersaglio(cmd, a.bersagli, `l'abilità di ${c.nome}`,
+    a.tipo !== "trasmuta");  // Transmogrant mai da solo: l'unica creatura possibile può essere quella dell'avversaria
   invia(cmd);
 }
 
@@ -567,6 +579,9 @@ function suMano(c) {
     inFondoScelte.has(c.id) ? inFondoScelte.delete(c.id) : inFondoScelte.add(c.id);
     return disegna();
   }
+  // Con un bersaglio da scegliere il motivo si dice subito: prima si illuminava il Sol Ring avversario, lo si toccava
+  // e solo dopo arrivava «non hai abbastanza mana» (sembrava che Steal Artifact non funzionasse)
+  if (c.bersaglio && c.motivo) return avvisa(`${c.nome} adesso non si può lanciare: ${c.motivo}.`);
   const x = chiediX(c);
   if (x === null) return;
   if (c.bersaglio && BERSAGLIO_OVVIO[c.nome]) return invia(`gioca ${c.nome}${x} su ${BERSAGLIO_OVVIO[c.nome]}`);

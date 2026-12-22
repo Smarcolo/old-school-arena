@@ -135,6 +135,22 @@ def _colori_mancanti(riserva: dict[str, int], fonti: list, costo: dict[str, int]
     return f": nessuna fonte che puoi usare adesso produce mana {' né '.join(mancanti)}"
 
 
+def _quanto_manca(partita: Partita, nome_giocatore: str, fonti: list, costo: dict[str, int], artefatto: bool = False) -> str:
+    """Per i messaggi: «: servono 4 mana e ne hai 3 (Diamond Valley non dà mana)». Vuoto se il mana basterebbe come
+    numero (allora il problema è il colore)."""
+    g = partita.giocatore(nome_giocatore)
+    servono = sum(n for k, n in costo.items() if k != "X")
+    hai = (sum(n for k, n in g.riserva.items() if artefatto or k != "A")
+           + sum(f.quantita for f in fonti if artefatto or not f.solo_artefatti))
+    if hai >= servono:
+        return ""
+    terre_avversarie = partita.avversario_di(nome_giocatore)[Zona.CAMPO]
+    senza = sorted({c.nome for c in g[Zona.CAMPO]
+                    if c.is_terra and not c.tappata and mana.fonte_in_partita(c, terre_avversarie) is None})
+    nota = f" ({' e '.join(senza)} non {'dà' if len(senza) == 1 else 'danno'} mana)" if senza else ""
+    return f": {'serve' if servono == 1 else 'servono'} {servono} mana e ne hai {hai}{nota}"
+
+
 def _motivo_bersaglio(partita: Partita, rif: str, fonte: Carta, altrimenti: str) -> str:
     from app.engine.stato import NOMI_COLORI
     oggetto = partita.risolvi_bersaglio(rif)
@@ -202,7 +218,8 @@ def puo_lanciare(partita: Partita, nome_giocatore: str, carta: Carta, bersagli: 
         con = f" con X={x}" if "X" in carta.costo else ""
         extra = f" per {len(bersagli)} bersagli" if bersagli and len(bersagli) > 1 else ""
         return (f"non hai abbastanza mana per {carta.nome} ({carta.costo}{con}{extra})"
-                + _colori_mancanti(g.riserva, fonti, costo))
+                + (_colori_mancanti(g.riserva, fonti, costo)
+                   or _quanto_manca(partita, nome_giocatore, fonti, costo, "Artifact" in carta.tipo)))
     return None
 
 
@@ -279,7 +296,7 @@ def puo_attivare(partita: Partita, nome_giocatore: str, carta: Carta, abilita, b
     riserva, costo = partita.giocatore(nome_giocatore).riserva, costo_abilita(partita, carta, abilita)
     if mana.piano_pagamento(riserva, fonti, costo) is None:
         return (f"non hai abbastanza mana per l'abilità di {carta.nome} ({abilita.costo_mana})"
-                + _colori_mancanti(riserva, fonti, costo))
+                + (_colori_mancanti(riserva, fonti, costo) or _quanto_manca(partita, nome_giocatore, fonti, costo)))
     if bersagli is not None:
         if abilita.bersaglio and len(bersagli) != 1:
             return f"l'abilità di {carta.nome} ha bisogno di un bersaglio ({NOMI_BERSAGLI[abilita.bersaglio]})"

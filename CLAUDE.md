@@ -1113,3 +1113,8 @@ contro un'avversaria AI, con un giudice che risponde sulle regole e comandi scri
 - Amnesia: `carte_implementate.amnesia` (mostra la mano nel registro, scarta tutto tranne le terre); AI
   `politiche.amnesia` (3+ carte in mano). Test: `tests/test_old_man_amnesia.py`; scenario «vecchio».
 - L'analisi del mazzo avvisa solo per il mazzo principale, non per la sideboard.
+- L'icona non riusa più un gioco vecchio rimasto acceso (2026.12.22-3, Marco: «Steal Artifact e Ashnod's Transmogrant non
+  vanno»: la finestra nera della 2026.12.16-3 era aperta dal mattino e `avvio` riapriva sempre quella). `avvio.main`: se
+  la versione accesa è più vecchia di quella su disco (`e_vecchia`) non apre il browser, chiede di chiudere l'altra
+  finestra e quando è chiusa parte la nuova (`aspetta_che_si_chiuda`; non chiude processi da sola), in rete se lo era
+  la vecchia. Stessa versione = si riusa come prima. Test: `tests/test_avvio_versione.py`.

@@ -6,6 +6,7 @@ import os
 import secrets
 import socket
 import sys
+import time
 import webbrowser
 
 from app.config import DATI
@@ -45,10 +46,48 @@ def gia_aperta() -> dict | None:
         return None
 
 
+def versione_accesa() -> str:
+    """La versione del gioco già acceso ("" se non lo dice)."""
+    import json
+    import urllib.request
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{PORTA}/api/versione", timeout=2) as r:
+            return str(json.loads(r.read().decode("utf-8")).get("versione", ""))
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
+def e_vecchia(accesa: str) -> bool:
+    """Il gioco acceso è di una versione precedente a quella su disco: le carte nuove lì dentro non ci sono."""
+    from app.aggiorna import numeri
+    from app.versione import VERSIONE
+    return bool(accesa) and numeri(accesa) < numeri(VERSIONE)
+
+
+def aspetta_che_si_chiuda(accesa: str) -> None:
+    """Il gioco vecchio non si chiude da qui: lo chiude chi gioca, e appena è chiuso parte quello nuovo."""
+    from app.versione import VERSIONE
+    print("=" * 64)
+    print(f"  È ANCORA ACCESO IL GIOCO VECCHIO ({accesa}).")
+    print("  Chiudi l'ALTRA finestra nera di Old School Arena: appena la chiudi")
+    print(f"  parte da sola la versione nuova ({VERSIONE}).")
+    print("  Le partite sono salvate: le ritrovi in «Riprendi».")
+    print("=" * 64, flush=True)
+    mancate = 0
+    while mancate < 2:  # due di fila: una risposta lenta non vuol dire che è chiuso
+        time.sleep(1)
+        mancate = mancate + 1 if gia_aperta() is None else 0
+
+
 def main() -> None:
     import uvicorn
     rete = "--rete" in sys.argv
-    if (acceso := gia_aperta()) is not None:
+    acceso = gia_aperta()
+    if acceso is not None and e_vecchia(accesa := versione_accesa()):
+        aspetta_che_si_chiuda(accesa)
+        rete = rete or bool(acceso.get("rete"))  # se c'era l'iPad collegato, resta collegato
+        acceso = gia_aperta()
+    if acceso is not None:
         if rete and not acceso.get("rete"):
             print("Old School Arena è già aperta, ma SOLO per questo PC (avviata con «Old School Arena»).")
             print("Chiudi quella finestra nera e riapri «Old School Arena (iPhone e iPad)»: così PC e iPad")

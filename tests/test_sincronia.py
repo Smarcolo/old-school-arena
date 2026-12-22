@@ -46,6 +46,7 @@ def test_avvio_non_parte_due_volte(monkeypatch):
     from app import avvio
     aperti = []
     monkeypatch.setattr(avvio, "gia_aperta", lambda: {"ok": True, "rete": False})
+    monkeypatch.setattr(avvio, "versione_accesa", lambda: "")  # non quella del gioco vero acceso sul PC
     monkeypatch.setattr(avvio.webbrowser, "open", aperti.append)
     import uvicorn
     monkeypatch.setattr(uvicorn, "run", lambda *a, **k: (_ for _ in ()).throw(AssertionError("secondo server")))

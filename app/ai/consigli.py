@@ -55,6 +55,7 @@ FORZA = {
     "Sedge Troll": 4.5, "Sol'kanar the Swamp King": 4.5, "Scavenger Folk": 2.5, "Twiddle": 3, "Recall": 3.5,
     "Mana Short": 3, "Transmute Artifact": 3, "Serpent Generator": 3.5, "Knowledge Vault": 2,
     "Hell's Caretaker": 3.5, "Desert Twister": 3, "Giant Growth": 3, "Gray Ogre": 2, "Field of Dreams": 1.5,
+    "Steal Artifact": 3.5, "Ashnod's Transmogrant": 2, "Diamond Valley": 2.5,
     "Strip Mine": 6, "Maze of Ith": 5, "Mishra's Factory": 5,
 }
 
@@ -65,7 +66,7 @@ PESO_ARTEFATTO = {"Black Lotus": 0, "Chaos Orb": 0.3, "Tormod's Crypt": 0.3, "So
                   "Nevinyrral's Disk": 2.5, "Ivory Tower": 2, "Triskelion": 3.5, "Juggernaut": 3, "Su-Chi": 2.5,
                   "Serpent Generator": 3, "Meekstone": 2, "Knowledge Vault": 2, "City in a Bottle": 2.5,
                   "Disrupting Scepter": 2.5}
-PESO_INCANTESIMO = {"Moat": 4, "The Abyss": 4, "Control Magic": 4, "Sylvan Library": 2.5, "Underworld Dreams": 2,
+PESO_INCANTESIMO = {"Moat": 4, "The Abyss": 4, "Control Magic": 4, "Steal Artifact": 3, "Sylvan Library": 2.5, "Underworld Dreams": 2,
                     "Paralyze": 2.5, "Spirit Link": 1.5, "Field of Dreams": 1, "Gloom": 3, "Lifeforce": 2,
                     "Animate Dead": 3, "Howling Mine": 2}
 ODIO_PER_NOME = {"Gloom": {"W"}, "Tsunami": {"U"}, "Karma": {"B"}, "Flashfires": {"W"}, "Red Elemental Blast": {"U"},

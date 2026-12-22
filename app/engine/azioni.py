@@ -712,7 +712,9 @@ def attiva(partita: Partita, giocatore: str, carta: Carta, abilita, bersagli: li
         g.riserva = mana.paga(g.riserva, costo)
     if abilita.tappa:
         diventa_tappata(partita, carta)
+    vita = 0
     if sacrificio is not None:
+        vita = max(0, sacrificio.costituzione_attuale)  # com'era in campo, segnalini e aure compresi (Diamond Valley)
         distruggi(partita, sacrificio, f"(sacrificata per {carta.nome})", rigenerabile=False, sacrificio=True)
     if abilita.sacrifica_se:
         distruggi(partita, carta, "(sacrificata)", rigenerabile=False, sacrificio=True)
@@ -721,7 +723,7 @@ def attiva(partita: Partita, giocatore: str, carta: Carta, abilita, bersagli: li
         azioni_di_stato(partita)
     if getattr(abilita, "togli_sogno", False):  # Rasputin
         carta.sogni -= 1
-    partita.pila.append(OggettoPila(carta, giocatore, bersagli, abilita=abilita))
+    partita.pila.append(OggettoPila(carta, giocatore, bersagli, abilita=abilita, vita=vita))
     _inneschi_sopra(partita, prima)
     partita.passaggi = 0
     su = f" su {descrivi_bersaglio(partita, bersagli[0])}" if bersagli else ""
@@ -745,7 +747,7 @@ def creatura_pompata(partita: Partita, fonte: Carta, ab) -> Carta | None:
 
 def _risolvi_abilita(partita: Partita, oggetto: OggettoPila) -> None:
     ab, fonte, chi = oggetto.abilita, oggetto.carta, oggetto.controllore
-    if ab.bersaglio and not bersaglio_legale(partita, ab.bersaglio, oggetto.bersagli[0], fonte):
+    if ab.bersaglio and not bersaglio_legale(partita, ab.bersaglio, oggetto.bersagli[0], fonte, chi):
         _log(partita, chi, "neutralizzata", f"L'abilità di {fonte.nome} non ha più un bersaglio valido")
         return
     if ab.tipo == "pompa":
@@ -804,6 +806,14 @@ def _risolvi_abilita(partita: Partita, oggetto: OggettoPila) -> None:
                 scarta(partita, chi, carta, f"({fonte.nome}: non è una terra)")
     elif ab.tipo == "vita":  # Dark Heart of the Wood
         modifica_vita(partita, chi, ab.quante, f"({fonte.nome})")
+    elif ab.tipo == "vita_costituzione":  # Diamond Valley
+        modifica_vita(partita, chi, oggetto.vita, f"({fonte.nome})")
+    elif ab.tipo == "trasmuta":  # Ashnod's Transmogrant: resta un artefatto finché è in campo
+        creatura = partita.risolvi_bersaglio(oggetto.bersagli[0])
+        creatura.segnalini += 1
+        creatura.anche_artefatto = True
+        _log(partita, chi, "segnalino", f"{fonte.nome}: {creatura.nome} prende un segnalino +1/+1 e diventa anche un "
+                                        "artefatto", carta=creatura.id)
     elif ab.tipo == "neutralizza":  # Lifeforce
         neutralizza(partita, partita.risolvi_bersaglio(oggetto.bersagli[0]), fonte.nome)
     elif ab.tipo == "rianima":  # Hell's Caretaker
@@ -1537,19 +1547,28 @@ def rispondi_cerca(partita: Partita, giocatore: str, id_carta: str) -> None:
 
 
 def _controllo_delle_aure(partita: Partita) -> bool:
-    """Control Magic: la creatura incantata passa a chi controlla l'aura; finita l'aura torna al proprietario."""
+    """Control Magic, Steal Artifact: il permanente incantato passa a chi controlla l'aura; finita l'aura torna al
+    proprietario. Con più aure sullo stesso permanente vale l'ultima entrata (una creatura trasmutata può averle
+    tutte e due, una per giocatore)."""
     cambiato = False
+    ultime: dict[str, tuple] = {}  # id del permanente -> (chi controlla l'aura, aura)
     for g in partita.giocatori:
-        for aura in list(g[Zona.CAMPO]):
-            if not (aura.attaccata_a and speciali.ha_riga(aura, speciali.CONTROLLO)):
-                continue
-            trovato = partita.trova_in_campo(aura.attaccata_a)
-            if trovato and trovato[0] is not g:
-                _passa_di_mano(partita, trovato[1], trovato[0], g, aura.id)
-                cambiato = True
+        for aura in g[Zona.CAMPO]:
+            if aura.attaccata_a and speciali.da_il_controllo(aura):
+                prima = ultime.get(aura.attaccata_a)
+                if prima is None or (aura.entrata_nel_turno or 0) >= (prima[1].entrata_nel_turno or 0):
+                    ultime[aura.attaccata_a] = (g, aura)
+    for id_carta, (g, aura) in ultime.items():
+        if not (trovato := partita.trova_in_campo(id_carta)):
+            continue
+        if trovato[0] is not g:
+            _passa_di_mano(partita, trovato[1], trovato[0], g, aura.id)
+            cambiato = True
+        elif trovato[1].rubata_da:  # stesso controllore, ma l'aura che conta può essere un'altra
+            trovato[1].rubata_da = aura.id
     for g in partita.giocatori:
         for c in list(g[Zona.CAMPO]):
-            if c.rubata_da and not any(a.id == c.rubata_da and a.attaccata_a == c.id for a in g[Zona.CAMPO]):
+            if c.rubata_da and c.id not in ultime:
                 _passa_di_mano(partita, c, g, partita.giocatore(c.proprietario or g.nome), None)
                 cambiato = True
     return cambiato
@@ -1610,10 +1629,13 @@ def _un_giro_di_controlli(partita: Partita) -> bool:
                 if partita.scelta and partita.scelta.dati.get("azione") == f"kudzu:{c.id}":
                     continue  # Kudzu: si sta scegliendo la terra su cui spostarlo
                 trovato = partita.trova_in_campo(c.attaccata_a) if c.attaccata_a else None
-                terra = statici.is_aura_terra(c)
-                if (trovato is None or not (trovato[1].is_terra if terra else trovato[1].is_creatura)
-                        or trovato[1].protetta_da(c)):
-                    cosa = "una terra" if terra else "una creatura"
+                if statici.is_aura_terra(c):
+                    cosa, valida = "una terra", trovato is not None and trovato[1].is_terra
+                elif statici.is_aura_artefatto(c):
+                    cosa, valida = "un artefatto", trovato is not None and "Artifact" in trovato[1].tipo_attuale
+                else:
+                    cosa, valida = "una creatura", trovato is not None and trovato[1].is_creatura
+                if not valida or trovato[1].protetta_da(c):
                     distruggi(partita, c, f"(non incanta più {cosa} valida)", rigenerabile=False, sacrificio=True)
                     cambiato = True
     statici.aggiorna(partita)

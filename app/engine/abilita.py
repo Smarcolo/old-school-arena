@@ -25,6 +25,9 @@
 - «Return target legendary creature to its owner's hand.» (Karakas)                      -> rimbalza
 - «Prevent the next N damage that would be dealt to NAME this turn.» (Rasputin, costo «Remove a dream counter from
   NAME»)                                                                                  -> previeni
+- «You gain life equal to the sacrificed creature's toughness.» (Diamond Valley)        -> vita_costituzione
+- «Put a +1/+1 counter on target nonartifact creature. That creature becomes an artifact in addition to its other
+  types.» (Ashnod's Transmogrant)                                                          -> trasmuta
 - Chaos Orb: lancio fisico sul tavolo, reso come «distruggi un permanente a scelta, poi Chaos Orb» -> chaos_orb
 
 Le abilità di mana («...: Add ...») stanno in mana.py e non usano la pila.
@@ -42,6 +45,9 @@ _DANNO = re.compile(r"^(?P<nome>.+) deals (?P<n>\d+) damage to (?P<bersaglio>any
 _RIGENERA = re.compile(r"^Regenerate (?P<nome>.+)\.$")
 _DISTRUGGI = re.compile(r"^Destroy target (?P<cosa>land|artifact|creature|tapped creature|artifact or enchantment)\.$")
 _VITA = re.compile(r"^You gain (?P<n>\d+) life\.$")
+_VITA_COSTITUZIONE = "You gain life equal to the sacrificed creature's toughness."
+_TRASMUTA = ("Put a +1/+1 counter on target nonartifact creature. That creature becomes an artifact in addition to its "
+             "other types.")
 _PESCA = re.compile(r"^Draw a card\.(?P<sette> Activate only if you have exactly seven cards in your hand\.)?$")
 _SINDBAD = "Draw a card and reveal it. If it isn't a land card, discard it."
 _CIRCOLO = re.compile(r"^The next time an? (?P<colore>white|blue|black|red|green|artifact) source of your choice would "
@@ -156,6 +162,10 @@ def _analizza_abilita(carta: Carta) -> list[AbilitaAttivata]:
             trovate.append(AbilitaAttivata(**base, tipo="distruggi", bersaglio=_DISTRUGGIBILI[d["cosa"]]))
         elif vi := _VITA.match(effetto):
             trovate.append(AbilitaAttivata(**base, tipo="vita", quante=int(vi["n"])))
+        elif effetto == _VITA_COSTITUZIONE and sacrifica_tipo == "creatura":
+            trovate.append(AbilitaAttivata(**base, tipo="vita_costituzione"))
+        elif effetto == _TRASMUTA:
+            trovate.append(AbilitaAttivata(**base, tipo="trasmuta", bersaglio="creatura_non_artefatto"))
         elif pe := _PESCA.match(effetto):
             trovate.append(AbilitaAttivata(**base, tipo="pesca", solo_con_sette=bool(pe["sette"])))
         elif ci := _CIRCOLO.match(effetto):  # il colore («A» = artefatto) in tipo_animato

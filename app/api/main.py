@@ -293,6 +293,8 @@ def vista(p: Partita) -> dict:
                  **_mana_della_carta(p, g, c, z),
                  "x": "X" in c.costo, "pedina": c.pedina,
                  "sogni": getattr(c, "sogni", 0), "scudi_danno": getattr(c, "scudi_danno", 0),  # Rasputin
+                 "anche_artefatto": c.anche_artefatto,  # Ashnod's Transmogrant
+                 "rubata": c.rubata_da is not None,  # Control Magic, Steal Artifact
                  "urla": getattr(c, "urla", 0),  # All Hallow's Eve rimossa dal gioco
                  "copia_di": (getattr(c, "copia_da", None) or {}).get("nome"),  # Copy Artifact che copia questa carta
                  "appena_entrata": p.ha_debolezza_da_evocazione(c),

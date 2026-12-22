@@ -145,13 +145,15 @@ def _motivo_bersaglio(partita: Partita, rif: str, fonte: Carta, altrimenti: str)
 
 
 def tipo_bersaglio(carta: Carta) -> str | None:
-    from app.engine.statici import is_aura_creatura, is_aura_terra
+    from app.engine.statici import is_aura_artefatto, is_aura_creatura, is_aura_terra
     if speciali.is_animate_dead(carta):  # Animate Dead: una carta creatura in un cimitero qualsiasi
         return "creatura_in_un_cimitero"
     if is_aura_creatura(carta):
         return "creatura"
     if is_aura_terra(carta):
         return "terra"
+    if is_aura_artefatto(carta):  # Steal Artifact
+        return "artefatto_da_incantare"
     if carta.copia_artefatto:  # l'artefatto da copiare si sceglie al lancio, come il bersaglio di un'aura
         return "artefatto"
     effetto = EFFETTI.get(carta.nome)
@@ -281,7 +283,8 @@ def puo_attivare(partita: Partita, nome_giocatore: str, carta: Carta, abilita, b
     if bersagli is not None:
         if abilita.bersaglio and len(bersagli) != 1:
             return f"l'abilità di {carta.nome} ha bisogno di un bersaglio ({NOMI_BERSAGLI[abilita.bersaglio]})"
-        if abilita.bersaglio and not bersaglio_legale(partita, abilita.bersaglio, bersagli[0], carta):
+        if abilita.bersaglio and not bersaglio_legale(partita, abilita.bersaglio, bersagli[0], carta,
+                                                          nome_giocatore):
             return _motivo_bersaglio(partita, bersagli[0], carta, f"bersaglio non valido: serve {NOMI_BERSAGLI[abilita.bersaglio]}")
     return None
 

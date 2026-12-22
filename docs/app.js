@@ -158,6 +158,7 @@ function cartaEl(c, azione) {
   const note = [c.copia_di && `${c.copia_di} (copia)`, c.incanta && `incanta ${c.incanta}`,
     c.scudi && (c.scudi > 1 ? `scudo ×${c.scudi}` : "scudo"),
     c.sogni && `💤 ${c.sogni} sogni`, c.scudi_danno && `previene ${c.scudi_danno}`,  // Rasputin Dreamweaver
+    c.anche_artefatto && "⚙ artefatto", c.rubata && "rubata",  // Ashnod's Transmogrant; Control Magic, Steal Artifact
     nota_combattimento].filter(Boolean);
   if (note.length) e.append(el("span", { className: "nota", textContent: note.join(" · ") }));
   if (blocco) {
@@ -251,7 +252,7 @@ function attivaAbilita(c, a, i) {
     if (!adatte.length) return avvisa(`Non hai ${a.sacrifica === "artefatto" ? "artefatti" : "creature"} da sacrificare.`);
     avvisa(`Scegli ${a.sacrifica === "artefatto" ? "l'artefatto" : "la creatura"} da sacrificare per ${c.nome}.`);
     return apriMenu(c, adatte.map((x) =>
-      [`Sacrifica ${x.nome}${x.tappata ? " (tappato)" : ""}`, () => invia(`${cmd} su ${x.id}`)]));
+      [`Sacrifica ${x.nome}${a.tipo === "vita_costituzione" ? ` (+${Math.max(0, x.costituzione)} vita)` : ""}${x.tappata ? " (tappato)" : ""}`, () => invia(`${cmd} su ${x.id}`)]));
   }
   if (a.bersaglio === "avversario" || (a.bersaglio && BERSAGLIO_OVVIO[c.nome])) return invia(`${cmd} su avversaria`);
   // Chaos Orb: un menu con i permanenti dell'avversaria (o tocca una carta sul tavolo), poi l'Orb vola e la distrugge

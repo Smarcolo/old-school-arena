@@ -105,6 +105,12 @@ CONSIGLI_CARTE = {
                            "e Ancestral.",
     "City of Brass": "Ogni volta che la tappi prendi 1 danno: usala per ultima quando hai altre fonti.",
     "Control Magic": "Prendi la sua creatura migliore: è una rimozione che ti dà anche una minaccia.",
+    "Steal Artifact": "Prendi il suo artefatto migliore. Con Ashnod's Transmogrant anche una sua creatura diventa un "
+                      "artefatto, e la puoi rubare.",
+    "Ashnod's Transmogrant": "Su una sua creatura prepara Steal Artifact; su una tua è un +1/+1 a sorpresa dopo i "
+                             "blocchi, ma da artefatto teme Shatter e Disenchant.",
+    "Diamond Valley": "Sacrifica la creatura che sta già per morire, o quella rubata che sta per tornare a casa: "
+                      "guadagni la sua costituzione.",
     "Su-Chi": "4/4 per 4: quando muore ti dà 4 mana incolori, da usare subito.",
     "Scavenger Folk": "Distrugge un artefatto quando serve: tienila pronta per il suo Sol Ring o il suo Disk.",
     "Drain Life": "Danni pagati con mana nero, e guadagni la stessa vita: buona per rimuovere e recuperare insieme.",
@@ -258,6 +264,7 @@ MINACCE = {
     "Time Vault": "con un Twiddle o una carta che la stappa sono turni in più, uno dopo l'altro",
     "Ivory Tower": "le ridà vita ogni turno: contro un mazzo aggressivo vale come un muro",
     "Control Magic": "ti ha preso la creatura migliore: un Disenchant sull'aura te la riporta",
+    "Steal Artifact": "ti ha preso un artefatto: un Disenchant sull'aura te lo riporta",
     "Serpent Generator": "per {4} fa un serpente che avvelena: a dieci segnalini veleno la partita è persa",
     "Kudzu": "si mangia una terra ogni volta che la tappi",
 }

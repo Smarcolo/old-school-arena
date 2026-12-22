@@ -1089,3 +1089,19 @@ contro un'avversaria AI, con un giudice che risponde sulle regole e comandi scri
   il punto più alto resta sullo schermo) con scia di scintille (requestAnimationFrame), ombra che cresce sul bersaglio,
   impatto con lampo, anello di polvere e frammenti, la carta si ribalta. I cieli sono semitrasparenti perché le carte
   vere animate stanno nel tavolo, sotto. Stile in fondo a `stile.css`.
+
+## Mazzo Mono Blue (2026-12-22)
+- Tre carte segnalate dall'analisi del mazzo, ora attive (anche in `carte_base.json`). Steal Artifact:
+  `statici.is_aura_artefatto` (solo lei: le altre aure «Enchant artifact» restano «non ancora gestite»), bersaglio
+  «artefatto_da_incantare» (non gli artefatti protetti da Guardian Beast stappato), controllo in
+  `azioni._controllo_delle_aure` insieme a Control Magic: con più aure sullo stesso permanente vale l'ultima entrata.
+  Ashnod's Transmogrant: abilità «trasmuta», segnalino +1/+1 e `Carta.anche_artefatto` (in `tipo_attuale`, finché è in
+  campo): poi Steal Artifact può rubare quella creatura. Diamond Valley: abilità «vita_costituzione», la costituzione
+  al momento del sacrificio sta in `OggettoPila.vita`.
+- `effetti._chi_controlla`: «avversario» e «tuo cimitero» guardano chi controlla la carta, non il proprietario (Mirror
+  Universe rubato); alla risoluzione si passa `controllore`, perché la fonte può essere già sacrificata.
+- Tavolo: note «⚙ artefatto» e «rubata» sulle carte; il menu di Diamond Valley dice quanta vita dà ogni creatura.
+- AI (fondo di `avversaria.py`): `furto_da_fare` / `artefatto_da_rubare`, `transmogrant_da_usare` (salva una sua
+  creatura, vince uno scontro, o prepara il furto), `valle_da_usare` (creatura persa comunque, o per non morire).
+- Nella sideboard di quel mazzo Old Man of the Sea e Amnesia non hanno ancora regole (l'analisi avvisa solo per il
+  mazzo principale). Test: `tests/test_mono_blue.py`; prova nel browser: scenario «mono_blue».

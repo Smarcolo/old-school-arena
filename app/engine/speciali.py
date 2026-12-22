@@ -135,8 +135,8 @@ GUARDIANO = ("As long as NAME is untapped, noncreature artifacts you control can
 
 def indistruttibile(partita: Partita, controllore, carta: Carta) -> str | None:
     """Guardian Beast stappato: gli artefatti non creatura di chi lo controlla sono indistruttibili (si possono
-    ancora sacrificare). Ritorna il nome della carta che li protegge. (Nel motore le aure incantano solo creature e
-    non ci sono effetti che rubano il controllo: le altre due parti valgono da sole.)"""
+    ancora sacrificare). Ritorna il nome della carta che li protegge. Gli stessi artefatti non si possono incantare né
+    rubare: Steal Artifact non li può bersagliare (tipo «artefatto_da_incantare» in effetti.py)."""
     if "Artifact" not in carta.tipo_attuale or carta.is_creatura:
         return None
     return next((c.nome for c in controllore[Zona.CAMPO]
@@ -151,6 +151,7 @@ PARALISI = ("When this Aura enters the battlefield, tap enchanted creature.",
             "At the beginning of the upkeep of enchanted creature's controller, that player may pay {4}. If the player "
             "does, untap the creature.")  # Paralyze
 CONTROLLO = "You control enchanted creature."  # Control Magic
+CONTROLLO_ARTEFATTO = "You control enchanted artifact."  # Steal Artifact
 KUDZU = ("When enchanted land becomes tapped, destroy it. That land's controller may attach this Aura to a land of "
          "their choice.")
 BLIGHT = "When enchanted land becomes tapped, destroy it."
@@ -189,6 +190,11 @@ def ha_riga(carta: Carta, modello: str) -> bool:
 def in_campo_con(partita: Partita, modello: str) -> list[Carta]:
     """I permanenti in campo (di chiunque) con quella riga (NAME = il loro nome)."""
     return [c for g in partita.giocatori for c in g[Zona.CAMPO] if ha_riga(c, modello)]
+
+
+def da_il_controllo(aura: Carta) -> bool:
+    """Control Magic e Steal Artifact: chi controlla l'aura controlla il permanente incantato."""
+    return ha_riga(aura, CONTROLLO) or ha_riga(aura, CONTROLLO_ARTEFATTO)
 
 
 def aure_su(partita: Partita, creatura: Carta, modello: str) -> list[tuple[str, Carta]]:
@@ -249,7 +255,7 @@ def riga_capita(carta: Carta, riga: str) -> bool:
                         _riga_con_nome(carta, "NAME can't be blocked by Walls."),
                         _riga_con_nome(carta, "NAME enters the battlefield tapped."),
                         _riga_con_nome(carta, NON_SI_STAPPA), _riga_con_nome(carta, SALTA_IL_TURNO),
-                        _riga_con_nome(carta, GUARDIANO), LEGAME, *PARALISI, CONTROLLO, KUDZU, MEEKSTONE,
+                        _riga_con_nome(carta, GUARDIANO), LEGAME, *PARALISI, CONTROLLO, CONTROLLO_ARTEFATTO, KUDZU, MEEKSTONE,
                         *(_riga_con_nome(carta, r) for r in PIXIES), _riga_con_nome(carta, ABOMINIO), *GLOOM,
                         *BOTTIGLIA, PURGA, BLIGHT, EVIL_PRESENCE, NETHER_VOID, *(_riga_con_nome(carta, r) for r in VERMI),
                         _riga_con_nome(carta, WINTER_ORB),

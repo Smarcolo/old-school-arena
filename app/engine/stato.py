@@ -92,6 +92,7 @@ class Carta:
     stappata_a_inizio_turno: bool = False  # Rasputin: «if NAME started the turn untapped» (segnata nello stap)
     rianimata_da: str | None = None  # Animate Dead: id dell'aura che l'ha riportata in campo (finita lei, si sacrifica)
     urla: int = 0  # segnalini urlo di All Hallow's Eve tra le carte rimosse dal gioco
+    anche_artefatto: bool = False  # Ashnod's Transmogrant: «becomes an artifact in addition to its other types»
 
     @property
     def _base(self) -> tuple[int, int]:
@@ -168,6 +169,7 @@ class Carta:
         self.palude = False
         self.sogni = 0
         self.rianimata_da = None
+        self.anche_artefatto = False
         if originale := getattr(self, "copia_da", None):  # Copy Artifact torna sé stesso (getattr: salvataggi vecchi)
             for campo, valore in originale.items():
                 setattr(self, campo, valore)
@@ -205,6 +207,11 @@ class Carta:
 
     @property
     def tipo_attuale(self) -> str:
+        tipo = self._tipo_senza_aggiunte
+        return f"Artifact {tipo}" if self.anche_artefatto and "Artifact" not in tipo else tipo
+
+    @property
+    def _tipo_senza_aggiunte(self) -> str:
         if self.canzone:
             return f"{self.tipo} Creature"  # «becomes an artifact creature»
         if getattr(self, "palude", False):  # Evil Presence (getattr: carte dei salvataggi di prima)
@@ -242,6 +249,7 @@ class OggettoPila:
     abilita: object | None = None  # AbilitaAttivata se in pila c'è un'abilità e non la carta stessa
     innesco: object | None = None  # Innesco se in pila c'è un'abilità innescata
     giocatore_del_turno: str = ""  # per gli inneschi: «that player» = chi era di turno quando è scattato
+    vita: int = 0  # Diamond Valley: costituzione della creatura sacrificata per pagare l'abilità
     copia: bool = False  # copia di una magia (Chain Lightning): non è una carta, dopo la risoluzione sparisce
 
     @property

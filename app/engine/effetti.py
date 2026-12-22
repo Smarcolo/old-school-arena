@@ -44,11 +44,14 @@ def _di_colore(colore: str):
     return controlla
 
 
-def _controllore(partita, fonte) -> str | None:
-    """Chi controlla la carta che bersaglia: il proprietario, o chi la tiene in mano o l'ha messa in pila."""
+def _chi_controlla(partita, fonte) -> str | None:
+    """Chi controlla la carta che bersaglia: chi l'ha in campo (anche rubata con Steal Artifact), altrimenti il
+    proprietario, o chi la tiene in mano o l'ha messa in pila."""
     from app.engine.zone import Zona
     if fonte is None:
         return None
+    if trovato := partita.trova_in_campo(fonte.id):
+        return trovato[0].nome
     if fonte.proprietario:
         return fonte.proprietario
     for g in partita.giocatori:
@@ -64,8 +67,13 @@ def _magia_di_colore(colore: str):
     return legale
 
 
-def _tipi():
+def _tipi(controllore: str | None = None):
+    """`controllore`: chi controlla l'abilità, quando si sa (la sua fonte può essere già stata sacrificata)."""
+    from app.engine import speciali
     from app.engine.stato import Carta, Giocatore, OggettoPila
+
+    def _controllore(p, f) -> str | None:
+        return controllore or _chi_controlla(p, f)
 
     def in_campo(partita, o) -> bool:
         return isinstance(o, Carta) and partita.trova_in_campo(o.id) is not None
@@ -81,6 +89,11 @@ def _tipi():
         "creatura_non_nera_non_artefatto": ("una creatura non nera e non artefatto", lambda p, o, f: in_campo(p, o)
                                             and o.is_creatura and "B" not in o.colori and "Artifact" not in o.tipo_attuale),
         "artefatto": ("un artefatto", lambda p, o, f: in_campo(p, o) and "Artifact" in o.tipo_attuale),
+        # Steal Artifact: non gli artefatti protetti da Guardian Beast («can't be enchanted»)
+        "artefatto_da_incantare": ("un artefatto", lambda p, o, f: in_campo(p, o) and "Artifact" in o.tipo_attuale
+                                   and not speciali.indistruttibile(p, p.trova_in_campo(o.id)[0], o)),
+        "creatura_non_artefatto": ("una creatura non artefatto", lambda p, o, f: in_campo(p, o) and o.is_creatura
+                                   and "Artifact" not in o.tipo_attuale),
         "artefatto_o_incantesimo": ("un artefatto o un incantesimo", lambda p, o, f: in_campo(p, o)
                                     and ("Artifact" in o.tipo_attuale or "Enchantment" in o.tipo)),
         "terra": ("una terra", lambda p, o, f: in_campo(p, o) and o.is_terra),
@@ -111,7 +124,7 @@ def nome_tipo(tipo: str) -> str:
     return _tipi()[tipo][0]
 
 
-def bersaglio_legale(partita, tipo: str | None, rif: str, fonte=None) -> bool:
+def bersaglio_legale(partita, tipo: str | None, rif: str, fonte=None, controllore: str | None = None) -> bool:
     """fonte: la carta che bersaglia; una creatura con protezione dal suo colore non è un bersaglio legale."""
     from app.engine.stato import Carta
     oggetto = partita.risolvi_bersaglio(rif)
@@ -119,4 +132,4 @@ def bersaglio_legale(partita, tipo: str | None, rif: str, fonte=None) -> bool:
         return False
     if isinstance(oggetto, Carta) and partita.trova_in_campo(oggetto.id) and oggetto.protetta_da(fonte):
         return False
-    return bool(_tipi()[tipo][1](partita, oggetto, fonte))
+    return bool(_tipi(controllore)[tipo][1](partita, oggetto, fonte))

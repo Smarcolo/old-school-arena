@@ -215,4 +215,11 @@ scenari["lotus"] = salva(incontro(
     "lotus", UMANO, [c("Plains"), c("Plains"), c("Black Lotus")], [c("Swamp")],
     mia_mano=["Prodigal Sorcerer", "Ancestral Recall"]))
 
+# 25. Mono Blue (2026-12-22): Ashnod's Transmogrant sulla sua Serra Angel, poi Steal Artifact per rubarla, poi Diamond
+# Valley per sacrificarla (5 vite).
+scenari["mono_blue"] = salva(incontro(
+    "mono_blue", UMANO,
+    [c("Island"), c("Island"), c("Island"), c("Island"), c("Diamond Valley"), c("Ashnod's Transmogrant"), c("Grizzly Bears")],
+    [c("Swamp"), c("Serra Angel"), c("Mox Jet")], mia_mano=["Steal Artifact"]))
+
 print(json.dumps(scenari))

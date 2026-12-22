@@ -46,6 +46,13 @@ def is_aura_terra(carta: Carta) -> bool:
     return "Aura" in carta.tipo and any(r.strip().lower() == "enchant land" for r in carta.testo.splitlines())
 
 
+def is_aura_artefatto(carta: Carta) -> bool:
+    """«Enchant artifact», solo Steal Artifact: le altre aure per artefatti il motore non le sa ancora usare."""
+    from app.engine import speciali
+    return ("Aura" in carta.tipo and speciali.ha_riga(carta, "Enchant artifact")
+            and speciali.ha_riga(carta, speciali.CONTROLLO_ARTEFATTO))
+
+
 def _animate_dead(carta: Carta) -> bool:
     from app.engine.speciali import is_animate_dead
     return is_animate_dead(carta)
@@ -70,6 +77,8 @@ def riga_capita(carta: Carta, riga: str) -> bool:
     from app.engine import speciali
     riga = riga.strip()
     if riga.lower() in ("enchant creature", "enchant land", "enchant creature card in a graveyard") and "Aura" in carta.tipo:
+        return True
+    if riga.lower() == "enchant artifact" and is_aura_artefatto(carta):  # Steal Artifact
         return True
     if CANZONE.match(riga):  # Titania's Song: vedi _canzone
         return True

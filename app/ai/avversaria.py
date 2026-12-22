@@ -63,7 +63,7 @@ def _lancia(partita: Partita, nome: str, carta: Carta, bersagli: list[str] | Non
 
 
 def _attiva(partita: Partita, nome: str, fonte: Carta, ab, bersagli: list[str] | None = None, margine: int = 0,
-            pensaci: bool = False) -> bool:
+            pensaci: bool = False, sacrificio: Carta | None = None) -> bool:
     """Attiva, tranne se pagare la porterebbe a `margine` punti vita o meno (City of Brass) o se, con `pensaci`, la
     ricerca dice che è meglio aspettare: allora False."""
     from app.engine.validazione import costo_abilita
@@ -73,10 +73,11 @@ def _attiva(partita: Partita, nome: str, fonte: Carta, ab, bersagli: list[str] |
 
     def fai(p):
         copia = p.trova_in_campo(fonte.id)[1]
-        azioni.attiva(p, nome, copia, analizza_abilita(copia)[ab.indice], bersagli)
+        azioni.attiva(p, nome, copia, analizza_abilita(copia)[ab.indice], bersagli,
+                      p.trova_in_campo(sacrificio.id)[1] if sacrificio else None)
     if pensaci and _meglio_aspettare(partita, nome, fai):
         return False
-    azioni.attiva(partita, nome, fonte, ab, bersagli)
+    azioni.attiva(partita, nome, fonte, ab, bersagli, sacrificio)
     return True
 
 
@@ -362,6 +363,8 @@ def bersaglio_aura(partita: Partita, nome: str, aura: Carta) -> Carta | None:
         if speciali.ha_riga(aura, speciali.EVIL_PRESENCE):
             return presenza_su(partita, nome, terre)
         return terra_per_kudzu(partita, nome, terre)
+    if statici.is_aura_artefatto(aura):  # Steal Artifact
+        return artefatto_da_rubare(partita, nome, aura)
     if speciali.ha_riga(aura, speciali.CONTROLLO) or speciali.ha_riga(aura, speciali.PARALISI[1]):
         paralisi = speciali.ha_riga(aura, speciali.PARALISI[1])
         sue = [c for c in partita.avversario_di(nome)[Zona.CAMPO] if c.is_creatura and not c.protetta_da(aura)
@@ -375,6 +378,23 @@ def bersaglio_aura(partita: Partita, nome: str, aura: Carta) -> Carta | None:
 NON_DA_COPIARE = {"Winter Orb", "Ankh of Mishra", "Dingus Egg", "Howling Mine", "Meekstone", "Tormod's Crypt",
                   "Armageddon Clock", "Copy Artifact", "Black Lotus"}  # il Lotus: {1}{U} per tre mana una volta
 SOGLIA_COPIA = 3  # sotto questo valore (Mox = 3, Sol Ring = 4) Copy Artifact resta in mano
+
+
+# Artefatti che valgono per tutti e due: rubarli cambia poco.
+NON_DA_RUBARE = NON_DA_COPIARE - {"Black Lotus", "Tormod's Crypt"}
+
+
+def artefatto_da_rubare(partita: Partita, nome: str, aura: Carta) -> Carta | None:
+    """Steal Artifact: l'artefatto avversario che vale di più (`valore_per_orb`), anche una creatura diventata artefatto
+    con Ashnod's Transmogrant; un semplice Mox solo con poche carte in mano (meglio aspettare qualcosa di più)."""
+    suoi = [c for c in partita.avversario_di(nome)[Zona.CAMPO]
+            if c.nome not in NON_DA_RUBARE and bersaglio_legale(partita, "artefatto_da_incantare", f"carta:{c.id}", aura)
+            and not (c.animata and "Artifact" not in c.tipo)]  # Mishra's Factory: a fine turno non è più un artefatto
+    if not suoi:
+        return None
+    migliore = max(suoi, key=lambda c: (politiche.valore_per_orb(c), c.id))
+    soglia = SOGLIA_COPIA if len(partita.giocatore(nome)[Zona.MANO]) <= 3 else SOGLIA_COPIA + 1
+    return migliore if politiche.valore_per_orb(migliore) >= soglia else None
 
 
 def artefatto_da_copiare(partita: Partita, nome: str, copia: Carta) -> Carta | None:
@@ -1142,6 +1162,10 @@ def agisci(partita: Partita, nome: str) -> None:
         return
     if (colpo := spara_i_segnalini(partita, nome)) and _attiva(partita, nome, *colpo):
         return
+    if (valle := valle_da_usare(partita, nome)) and _attiva(partita, nome, valle[0], valle[1], sacrificio=valle[2]):
+        return
+    if (trasmuta := transmogrant_da_usare(partita, nome)) and _attiva(partita, nome, *trasmuta):
+        return
     if (rimbalzo := karakas_da_usare(partita, nome)) and _attiva(partita, nome, *rimbalzo):
         return
 
@@ -1192,6 +1216,8 @@ def agisci(partita: Partita, nome: str) -> None:
         if acceleratori and _lancia(partita, nome, acceleratori[0]):
             return
         if (rituale := rituale_utile(partita, nome)) and _lancia(partita, nome, rituale):
+            return
+        if (furto := furto_da_fare(partita, nome)) and _lancia(partita, nome, furto[0], [f"carta:{furto[1].id}"]):
             return
         if (rianima := rianimazione(partita, nome)) and _lancia(partita, nome, rianima[0], [rianima[1]]):
             return
@@ -1485,4 +1511,107 @@ def karakas_da_usare(partita: Partita, nome: str) -> tuple[Carta, object, list[s
         for i in comb.attaccanti:
             if (t := partita.trova_in_campo(i)) and bersaglio_legale(partita, ab.bersaglio, f"carta:{i}", karakas):
                 return karakas, ab, [f"carta:{i}"]
+    return None
+
+
+# --- Mazzo Mono Blue (2026-12-22): Steal Artifact, Ashnod's Transmogrant, Diamond Valley ----------------------------
+
+SOGLIA_FURTO = 6  # da qui in su (`valore_per_orb`: una creatura con forza 3) rubarlo viene prima delle creature
+_UCCIDONO = {"Swords to Plowshares", "Terror", "Control Magic", "Steal Artifact", "Disenchant", "Shatter",
+             "Divine Offering", "Crumble", "Desert Twister"}  # il suo bersaglio non sarà più suo
+
+
+def _steal_pronto(partita: Partita, nome: str) -> Carta | None:
+    return next((c for c in partita.giocatore(nome)[Zona.MANO]
+                 if statici.is_aura_artefatto(c) and puo_lanciare(partita, nome, c) is None), None)
+
+
+def furto_da_fare(partita: Partita, nome: str) -> tuple[Carta, Carta] | None:
+    """Steal Artifact subito, prima delle creature, se c'è un artefatto che vale (o una creatura appena trasmutata)."""
+    aura = _steal_pronto(partita, nome)
+    preda = artefatto_da_rubare(partita, nome, aura) if aura else None
+    return (aura, preda) if preda and politiche.valore_per_orb(preda) >= SOGLIA_FURTO else None
+
+
+def _avversari_nello_scontro(partita: Partita, c: Carta) -> list[Carta]:
+    """Dopo i blocchi e prima dei danni: chi blocca `c` o chi è bloccato da lei."""
+    comb = partita.combattimento
+    if not comb or not comb.bloccanti_dichiarati or comb.danni_inflitti:
+        return []
+    ids = comb.blocchi.get(c.id, []) if c.id in comb.attaccanti else [a for a, bl in comb.blocchi.items() if c.id in bl]
+    return [t[1] for i in ids if (t := partita.trova_in_campo(i))]
+
+
+def transmogrant_da_usare(partita: Partita, nome: str) -> tuple[Carta, object, list[str]] | None:
+    """Ashnod's Transmogrant: +1/+1 su una sua creatura quando la salva da un danno in pila o le fa vincere lo scontro
+    (dopo i blocchi); oppure, con Steal Artifact pronto in mano, sulla creatura avversaria migliore, per rubarla."""
+    pronte = _abilita_pronte(partita, nome, "trasmuta")
+    if not pronte or any(o.controllore == nome and o.abilita and o.abilita.tipo == "trasmuta" for o in partita.pila):
+        return None
+    fonte, ab = pronte[0]
+    for c in partita.giocatore(nome)[Zona.CAMPO]:
+        if not bersaglio_legale(partita, ab.bersaglio, f"carta:{c.id}", fonte):
+            continue
+        if partita.pila:
+            cima = partita.pila[-1]
+            if (cima.controllore != nome and f"carta:{c.id}" in cima.bersagli
+                    and _vita(c) <= _danni_oggetto(cima) < _vita(c) + 1):
+                return fonte, ab, [f"carta:{c.id}"]
+        elif avversari := _avversari_nello_scontro(partita, c):
+            senza, con = _esito_scontro(c, avversari, 0), _esito_scontro(c, avversari, 1)
+            if (con[0] and not senza[0]) or (con[1] and not senza[1]):
+                return fonte, ab, [f"carta:{c.id}"]
+    if partita.pila or partita.giocatore_attivo.nome != nome or partita.fase not in FASI_PRINCIPALI:
+        return None
+    aura = _steal_pronto(partita, nome)
+    if aura is None or furto_da_fare(partita, nome):  # c'è già un artefatto che vale il furto
+        return None
+    prede = [c for c in partita.avversario_di(nome)[Zona.CAMPO] if "Creature" in c.tipo and not c.protetta_da(aura)
+             and bersaglio_legale(partita, ab.bersaglio, f"carta:{c.id}", fonte)
+             and politiche.valore_per_orb(c) >= SOGLIA_FURTO]
+    if not prede:
+        return None
+    return fonte, ab, [f"carta:{max(prede, key=lambda c: (politiche.valore_per_orb(c), c.id)).id}"]
+
+
+def _persa_comunque(partita: Partita, nome: str, c: Carta) -> bool:
+    """Una sua creatura che sta per morire, essere rubata o tornare al proprietario, senza uccidere chi ha davanti:
+    sacrificarla non costa niente."""
+    if c.scudi_rigenerazione:
+        return False
+    legati = {f"carta:{i}" for i in (c.id, c.rubata_da, c.rianimata_da) if i}
+    for o in partita.pila:
+        if o.abilita and o.abilita.tipo == "distruggi_tutto":
+            return True
+        if not o.abilita and not o.innesco and (
+                o.carta.nome == "Wrath of God"
+                or (o.carta.nome == "Shatterstorm" and "Artifact" in c.tipo_attuale)
+                or (o.carta.nome == "Earthquake" and not c.ha("flying") and o.x >= _vita(c))):
+            return True
+        if o.controllore != nome and legati & set(o.bersagli):
+            if (o.abilita.tipo in ("distruggi", "chaos_orb") if o.abilita else o.carta.nome in _UCCIDONO):
+                return True
+            if f"carta:{c.id}" in o.bersagli and 0 < _vita(c) <= _danni_oggetto(o):
+                return True
+    avversari = [] if partita.pila else _avversari_nello_scontro(partita, c)
+    return bool(avversari) and not c.senza_danni_da_combattimento and _esito_scontro(c, avversari, 0) == (False, False)
+
+
+def valle_da_usare(partita: Partita, nome: str) -> tuple[Carta, object, Carta] | None:
+    """Diamond Valley: (valle, abilità, creatura) — la creatura persa comunque con più costituzione, oppure quella che
+    basta a non farla morire per i danni in arrivo."""
+    pronte = _abilita_pronte(partita, nome, "vita_costituzione")
+    if not pronte:
+        return None
+    valle, ab = pronte[0]
+    creature = sorted((c for c in partita.giocatore(nome)[Zona.CAMPO] if c.is_creatura and c.costituzione_attuale > 0),
+                      key=lambda c: (c.costituzione_attuale, c.id), reverse=True)
+    if persa := next((c for c in creature if _persa_comunque(partita, nome, c)), None):
+        return valle, ab, persa
+    in_arrivo = sum(o.vita for o in partita.pila if o.controllore == nome)
+    margine = partita.giocatore(nome).vita + in_arrivo - danni_minacciati(partita, nome)
+    if margine <= 0:
+        salvano = [c for c in creature if margine + c.costituzione_attuale > 0]
+        if salvano:  # quella che vale meno tra quelle che bastano
+            return valle, ab, min(salvano, key=lambda c: (politiche.valore_per_orb(c), c.id))
     return None

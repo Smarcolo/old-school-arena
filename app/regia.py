@@ -22,11 +22,20 @@ def _ha_un_bersaglio(partita: Partita, carta, ab) -> bool:
     return any(bersaglio_legale(partita, ab.bersaglio, r, carta) for r in rif)
 
 
+def _utile_adesso(partita: Partita, umano: str, carta, ab) -> bool:
+    """Old Man of the Sea può sempre bersagliare anche sé stesso: ci si ferma solo se c'è una creatura avversaria."""
+    if ab.tipo != "prendi":
+        return True
+    return any(bersaglio_legale(partita, ab.bersaglio, f"carta:{c.id}", carta)
+               for c in partita.avversario_di(umano)[Zona.CAMPO])
+
+
 def ha_istantanei(partita: Partita, umano: str) -> bool:
     """Ha un istantaneo lanciabile o un'abilità attivabile adesso (con almeno un bersaglio legale)?"""
     g = partita.giocatore(umano)
     return (any(c.is_istantaneo and puo_lanciare(partita, umano, c) is None for c in g[Zona.MANO])
             or any(puo_attivare(partita, umano, c, ab) is None and _ha_un_bersaglio(partita, c, ab)
+                   and _utile_adesso(partita, umano, c, ab)
                    for c in g[Zona.CAMPO] for ab in analizza_abilita(c)))
 
 

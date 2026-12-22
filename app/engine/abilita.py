@@ -28,6 +28,8 @@
 - «You gain life equal to the sacrificed creature's toughness.» (Diamond Valley)        -> vita_costituzione
 - «Put a +1/+1 counter on target nonartifact creature. That creature becomes an artifact in addition to its other
   types.» (Ashnod's Transmogrant)                                                          -> trasmuta
+- «Gain control of target creature with power less than or equal to NAME's power for as long as NAME remains tapped
+  and that creature's power remains less than or equal to NAME's power.» (Old Man of the Sea)  -> prendi
 - Chaos Orb: lancio fisico sul tavolo, reso come «distruggi un permanente a scelta, poi Chaos Orb» -> chaos_orb
 
 Le abilità di mana («...: Add ...») stanno in mana.py e non usano la pila.
@@ -48,6 +50,8 @@ _VITA = re.compile(r"^You gain (?P<n>\d+) life\.$")
 _VITA_COSTITUZIONE = "You gain life equal to the sacrificed creature's toughness."
 _TRASMUTA = ("Put a +1/+1 counter on target nonartifact creature. That creature becomes an artifact in addition to its "
              "other types.")
+_PRENDI = ("Gain control of target creature with power less than or equal to NAME's power for as long as NAME remains "
+           "tapped and that creature's power remains less than or equal to NAME's power.")
 _PESCA = re.compile(r"^Draw a card\.(?P<sette> Activate only if you have exactly seven cards in your hand\.)?$")
 _SINDBAD = "Draw a card and reveal it. If it isn't a land card, discard it."
 _CIRCOLO = re.compile(r"^The next time an? (?P<colore>white|blue|black|red|green|artifact) source of your choice would "
@@ -166,6 +170,8 @@ def _analizza_abilita(carta: Carta) -> list[AbilitaAttivata]:
             trovate.append(AbilitaAttivata(**base, tipo="vita_costituzione"))
         elif effetto == _TRASMUTA:
             trovate.append(AbilitaAttivata(**base, tipo="trasmuta", bersaglio="creatura_non_artefatto"))
+        elif effetto == _PRENDI.replace("NAME", carta.nome):
+            trovate.append(AbilitaAttivata(**base, tipo="prendi", bersaglio="creatura_non_piu_forte"))
         elif pe := _PESCA.match(effetto):
             trovate.append(AbilitaAttivata(**base, tipo="pesca", solo_con_sette=bool(pe["sette"])))
         elif ci := _CIRCOLO.match(effetto):  # il colore («A» = artefatto) in tipo_animato

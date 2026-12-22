@@ -93,6 +93,8 @@ class Carta:
     rianimata_da: str | None = None  # Animate Dead: id dell'aura che l'ha riportata in campo (finita lei, si sacrifica)
     urla: int = 0  # segnalini urlo di All Hallow's Eve tra le carte rimosse dal gioco
     anche_artefatto: bool = False  # Ashnod's Transmogrant: «becomes an artifact in addition to its other types»
+    trattiene: tuple | None = None  # Old Man of the Sea: (id della creatura presa, chi l'ha presa), finché resta tappato
+    controllo_dal: int = 0  # ordine degli effetti di controllo (Control Magic, Steal Artifact, Old Man): vale l'ultimo
 
     @property
     def _base(self) -> tuple[int, int]:
@@ -170,6 +172,8 @@ class Carta:
         self.sogni = 0
         self.rianimata_da = None
         self.anche_artefatto = False
+        self.trattiene = None
+        self.controllo_dal = 0
         if originale := getattr(self, "copia_da", None):  # Copy Artifact torna sé stesso (getattr: salvataggi vecchi)
             for campo, valore in originale.items():
                 setattr(self, campo, valore)

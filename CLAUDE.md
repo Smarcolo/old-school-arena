@@ -1103,5 +1103,13 @@ contro un'avversaria AI, con un giudice che risponde sulle regole e comandi scri
 - Tavolo: note «⚙ artefatto» e «rubata» sulle carte; il menu di Diamond Valley dice quanta vita dà ogni creatura.
 - AI (fondo di `avversaria.py`): `furto_da_fare` / `artefatto_da_rubare`, `transmogrant_da_usare` (salva una sua
   creatura, vince uno scontro, o prepara il furto), `valle_da_usare` (creatura persa comunque, o per non morire).
-- Nella sideboard di quel mazzo Old Man of the Sea e Amnesia non hanno ancora regole (l'analisi avvisa solo per il
-  mazzo principale). Test: `tests/test_mono_blue.py`; prova nel browser: scenario «mono_blue».
+- Test: `tests/test_mono_blue.py`; prova nel browser: scenario «mono_blue».
+- Old Man of the Sea (2026.12.22-2): abilità «prendi», bersaglio «creatura_non_piu_forte»; `Carta.trattiene` = (creatura,
+  chi l'ha presa), controllato in `azioni._controllo_delle_aure` (finisce, e non riprende, se lui si stappa o lascia il
+  campo o lei diventa più forte o non è più una creatura). Tra Control Magic, Steal Artifact e lui vale l'ultimo effetto
+  iniziato (`Carta.controllo_dal`). Nello stap (`_stap`, `_chiedi_se_stappare`, `fine_stap`) l'umano sceglie con due
+  pulsanti se lasciarlo tappato; l'AI con `avversaria.tiene_la_creatura_presa`. Una creatura che cambia controllore
+  esce dal combattimento anche se bloccava. AI: `vecchio_da_usare`. La regia si ferma solo se c'è una preda avversaria.
+- Amnesia: `carte_implementate.amnesia` (mostra la mano nel registro, scarta tutto tranne le terre); AI
+  `politiche.amnesia` (3+ carte in mano). Test: `tests/test_old_man_amnesia.py`; scenario «vecchio».
+- L'analisi del mazzo avvisa solo per il mazzo principale, non per la sideboard.

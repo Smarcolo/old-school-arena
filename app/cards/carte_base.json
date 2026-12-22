@@ -129,5 +129,7 @@
   {"nome": "All Hallow's Eve", "tipo": "Sorcery", "costo": "{2}{B}{B}", "testo": "Exile All Hallow's Eve with two scream counters on it.\nAt the beginning of your upkeep, if All Hallow's Eve is exiled with a scream counter on it, remove a scream counter from it. If there are no more scream counters on it, put it into your graveyard and each player returns all creature cards from their graveyard to the battlefield."},
   {"nome": "Steal Artifact", "tipo": "Enchantment — Aura", "costo": "{2}{U}{U}", "testo": "Enchant artifact\nYou control enchanted artifact."},
   {"nome": "Ashnod's Transmogrant", "tipo": "Artifact", "costo": "{1}", "testo": "{T}, Sacrifice Ashnod's Transmogrant: Put a +1/+1 counter on target nonartifact creature. That creature becomes an artifact in addition to its other types."},
-  {"nome": "Diamond Valley", "tipo": "Land", "costo": "", "testo": "{T}, Sacrifice a creature: You gain life equal to the sacrificed creature's toughness."}
+  {"nome": "Diamond Valley", "tipo": "Land", "costo": "", "testo": "{T}, Sacrifice a creature: You gain life equal to the sacrificed creature's toughness."},
+  {"nome": "Old Man of the Sea", "tipo": "Creature — Djinn", "costo": "{1}{U}{U}", "forza": 2, "costituzione": 3, "testo": "You may choose not to untap Old Man of the Sea during your untap step.\n{T}: Gain control of target creature with power less than or equal to Old Man of the Sea's power for as long as Old Man of the Sea remains tapped and that creature's power remains less than or equal to Old Man of the Sea's power."},
+  {"nome": "Amnesia", "tipo": "Sorcery", "costo": "{3}{U}{U}{U}", "testo": "Target player reveals their hand and discards all nonland cards."}
 ]

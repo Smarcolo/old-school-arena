@@ -15,7 +15,7 @@ TERRE_BASE = {"Plains", "Island", "Swamp", "Mountain", "Forest"}
 # di vantaggio carte (Sylvan Library, Library of Alexandria) e i blocchi del gioco (Moat, The Abyss) vanno tolti presto.
 VALORE_PER_ORB = {
     "Moat": 8, "The Abyss": 8, "Sylvan Library": 7, "Library of Alexandria": 7, "Hypnotic Specter": 7,
-    "Royal Assassin": 7, "Black Vise": 6, "Mirror Universe": 6, "Millstone": 6, "Disrupting Scepter": 6,
+    "Royal Assassin": 7, "Old Man of the Sea": 7, "Black Vise": 6, "Mirror Universe": 6, "Millstone": 6, "Disrupting Scepter": 6,
     "Jayemdae Tome": 6, "Icy Manipulator": 6, "Nevinyrral's Disk": 6, "Underworld Dreams": 7, "Chaos Orb": 5,
     # dai report dei tornei (2026-11-23): con questi l'avversario vince, pesca o blocca il gioco
     "Winter Orb": 6, "Time Vault": 7, "Ivory Tower": 5, "Land Tax": 4,
@@ -504,6 +504,12 @@ def mind_twist(p: Partita, nome: str, carta: Carta):
     return None
 
 
+def amnesia(p: Partita, nome: str, carta: Carta):
+    """Con almeno tre carte nella mano avversaria (in media una su tre è una terra e resta)."""
+    avv = p.avversario_di(nome)
+    return ([f"giocatore:{avv.nome}"], 0) if _mia_principale(p, nome) and len(avv[Zona.MANO]) >= 3 else None
+
+
 def danni_x(p: Partita, nome: str, carta: Carta):
     """Fireball / Disintegrate / Psionic Blast: alla faccia se è letale, altrimenti sulla creatura migliore che muore."""
     avv = p.avversario_di(nome)
@@ -757,7 +763,7 @@ POLITICHE = {
     "Ancestral Recall": pescate, "Braingeyser": pescate, "Timetwister": pescate, "Wheel of Fortune": pescate,
     "Time Walk": tutor_e_turni, "Demonic Tutor": tutor_e_turni, "Regrowth": tutor_e_turni,
     "Reverse Damage": inversione,
-    "Recall": recall, "Mind Twist": mind_twist, "Fireball": danni_x, "Disintegrate": danni_x, "Drain Life": danni_x, "Psionic Blast": danni_x,
+    "Recall": recall, "Mind Twist": mind_twist, "Amnesia": amnesia, "Fireball": danni_x, "Disintegrate": danni_x, "Drain Life": danni_x, "Psionic Blast": danni_x,
     "Wrath of God": spazza, "Armageddon": spazza, "Balance": balance, "Earthquake": terremoto, "Hurricane": terremoto,
 }
 

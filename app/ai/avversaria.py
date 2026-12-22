@@ -1166,6 +1166,8 @@ def agisci(partita: Partita, nome: str) -> None:
         return
     if (trasmuta := transmogrant_da_usare(partita, nome)) and _attiva(partita, nome, *trasmuta):
         return
+    if (presa := vecchio_da_usare(partita, nome)) and _attiva(partita, nome, *presa, pensaci=True):
+        return
     if (rimbalzo := karakas_da_usare(partita, nome)) and _attiva(partita, nome, *rimbalzo):
         return
 
@@ -1615,3 +1617,33 @@ def valle_da_usare(partita: Partita, nome: str) -> tuple[Carta, object, Carta] |
         if salvano:  # quella che vale meno tra quelle che bastano
             return valle, ab, min(salvano, key=lambda c: (politiche.valore_per_orb(c), c.id))
     return None
+
+
+def vecchio_da_usare(partita: Partita, nome: str) -> tuple[Carta, object, list[str]] | None:
+    """Old Man of the Sea: prende la creatura avversaria migliore tra quelle non più forti di lui, nella sua fase
+    principale oppure quando la sta attaccando (l'attaccante esce dal combattimento)."""
+    pronte = _abilita_pronte(partita, nome, "prendi")
+    if not pronte or partita.pila:
+        return None
+    vecchio, ab = pronte[0]
+    comb = partita.combattimento
+    mio_turno = partita.giocatore_attivo.nome == nome
+    attaccata = not mio_turno and comb and comb.attaccanti_dichiarati and not comb.danni_inflitti
+    if not attaccata and not (mio_turno and partita.fase in FASI_PRINCIPALI):
+        return None
+    prede = [c for c in partita.avversario_di(nome)[Zona.CAMPO]
+             if bersaglio_legale(partita, ab.bersaglio, f"carta:{c.id}", vecchio) and politiche.valore_per_orb(c) >= 2
+             and (c.id in comb.attaccanti if attaccata else "Creature" in c.tipo)]  # una Factory tornerebbe terra
+    if not prede:
+        return None
+    return vecchio, ab, [f"carta:{max(prede, key=lambda c: (politiche.valore_per_orb(c), c.id)).id}"]
+
+
+def tiene_la_creatura_presa(partita: Partita, nome: str, vecchio: Carta) -> bool:
+    """Old Man of the Sea nello stap: resta tappato, tranne se dall'altra parte c'è una preda che vale molto di più."""
+    trovato = partita.trova_in_campo(vecchio.trattiene[0]) if vecchio.trattiene else None
+    if not trovato:
+        return False
+    altre = [politiche.valore_per_orb(c) for c in partita.avversario_di(nome)[Zona.CAMPO]
+             if "Creature" in c.tipo and bersaglio_legale(partita, "creatura_non_piu_forte", f"carta:{c.id}", vecchio)]
+    return max(altre, default=0) < politiche.valore_per_orb(trovato[1]) + 3

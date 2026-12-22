@@ -806,6 +806,12 @@ def _risolvi_abilita(partita: Partita, oggetto: OggettoPila) -> None:
                 scarta(partita, chi, carta, f"({fonte.nome}: non è una terra)")
     elif ab.tipo == "vita":  # Dark Heart of the Wood
         modifica_vita(partita, chi, ab.quante, f"({fonte.nome})")
+    elif ab.tipo == "prendi":  # Old Man of the Sea: solo se è ancora in campo e tappato (altrimenti è già finita)
+        if partita.trova_in_campo(fonte.id) and fonte.tappata:
+            creatura = partita.risolvi_bersaglio(oggetto.bersagli[0])
+            fonte.trattiene, fonte.controllo_dal = (creatura.id, chi), 0
+        else:
+            _log(partita, chi, "nulla", f"{fonte.nome} non è più tappato in campo: nessun effetto")
     elif ab.tipo == "vita_costituzione":  # Diamond Valley
         modifica_vita(partita, chi, oggetto.vita, f"({fonte.nome})")
     elif ab.tipo == "trasmuta":  # Ashnod's Transmogrant: resta un artefatto finché è in campo
@@ -1367,6 +1373,12 @@ def _applica_scelta(partita: Partita, giocatore: str, azione: str, carta: Carta,
         distruggi(partita, carta, f"({giocatore} ha subito {VITA_VERMI} danni)")
     elif azione == "vermi_terre":
         vermi_sacrifica(partita, giocatore, carta.id, 2)
+    elif azione == "resta_tappato":  # Old Man of the Sea
+        _log(partita, giocatore, "resta_tappato", f"{giocatore} lascia tappato {carta.nome}", carta=carta.id)
+    elif azione == "stappa_vecchio":
+        carta.tappata = False
+        _log(partita, giocatore, "stappa", f"{giocatore} stappa {carta.nome}", carta=carta.id)
+        azioni_di_stato(partita)  # la creatura presa torna subito
     elif azione == "stappa_terra":  # Winter Orb
         carta.tappata = False
         _log(partita, giocatore, "stap", f"{giocatore} stappa {carta.nome} ({fonte})", carta=carta.id)
@@ -1548,16 +1560,27 @@ def rispondi_cerca(partita: Partita, giocatore: str, id_carta: str) -> None:
 
 def _controllo_delle_aure(partita: Partita) -> bool:
     """Control Magic, Steal Artifact: il permanente incantato passa a chi controlla l'aura; finita l'aura torna al
-    proprietario. Con più aure sullo stesso permanente vale l'ultima entrata (una creatura trasmutata può averle
-    tutte e due, una per giocatore)."""
+    proprietario. Old Man of the Sea: la creatura presa resta di chi l'ha presa finché lui è tappato e lei non è più
+    forte di lui. Con più effetti sullo stesso permanente vale l'ultimo iniziato (`Carta.controllo_dal`: numerati qui
+    appena compaiono)."""
     cambiato = False
-    ultime: dict[str, tuple] = {}  # id del permanente -> (chi controlla l'aura, aura)
+    effetti = []  # (chi prende il controllo, fonte, id del permanente)
     for g in partita.giocatori:
-        for aura in g[Zona.CAMPO]:
-            if aura.attaccata_a and speciali.da_il_controllo(aura):
-                prima = ultime.get(aura.attaccata_a)
-                if prima is None or (aura.entrata_nel_turno or 0) >= (prima[1].entrata_nel_turno or 0):
-                    ultime[aura.attaccata_a] = (g, aura)
+        for c in g[Zona.CAMPO]:
+            if c.attaccata_a and speciali.da_il_controllo(c):
+                effetti.append((g, c, c.attaccata_a))
+            elif c.trattiene:
+                presa = partita.trova_in_campo(c.trattiene[0])
+                if c.tappata and presa and presa[1].is_creatura and presa[1].forza_attuale <= c.forza_attuale:
+                    effetti.append((partita.giocatore(c.trattiene[1]), c, c.trattiene[0]))
+                else:
+                    c.trattiene, c.controllo_dal = None, 0  # finita: non riprende se la condizione torna vera
+    ultimo = max((c.controllo_dal for _, c, _ in effetti), default=0)
+    for _, c, _ in sorted((e for e in effetti if not e[1].controllo_dal), key=lambda e: e[1].entrata_nel_turno or 0):
+        ultimo += 1
+        c.controllo_dal = ultimo
+    # id del permanente -> (chi lo controlla, fonte)
+    ultime = {i: (g, c) for g, c, i in sorted(effetti, key=lambda e: e[1].controllo_dal)}
     for id_carta, (g, aura) in ultime.items():
         if not (trovato := partita.trova_in_campo(id_carta)):
             continue
@@ -1585,6 +1608,8 @@ def _passa_di_mano(partita: Partita, carta: Carta, da, a, id_aura: str | None) -
     carta.entrata_nel_turno = partita.turno  # per il nuovo controllore ha la debolezza da evocazione
     if partita.combattimento:  # esce dal combattimento
         partita.combattimento.attaccanti = [i for i in partita.combattimento.attaccanti if i != carta.id]
+        for bloccanti in partita.combattimento.blocchi.values():  # chi aveva bloccato resta bloccato
+            bloccanti[:] = [i for i in bloccanti if i != carta.id]
     _log(partita, a.nome, "controllo", f"{a.nome} prende il controllo di {carta.nome}", carta=carta.id)
 
 
@@ -1874,7 +1899,7 @@ def _stap(partita: Partita) -> None:
     avversaria.terra_da_stappare)."""
     g = partita.giocatore_attivo
     orbi = speciali.orbi_stappati(partita)  # conta com'era prima dello stap
-    terre = []
+    terre, vecchi = [], []
     for c in g[Zona.CAMPO]:  # Rasputin: «if NAME started the turn untapped»
         c.stappata_a_inizio_turno = not c.tappata
     for c in g[Zona.CAMPO]:
@@ -1883,9 +1908,20 @@ def _stap(partita: Partita) -> None:
         if orbi and c.is_terra and c.tappata:
             terre.append(c)
             continue
+        if c.tappata and c.trattiene and speciali.ha_riga(c, speciali.PUO_RESTARE_TAPPATO):
+            vecchi.append(c)  # Old Man of the Sea: si può lasciare tappato per tenere la creatura
+            continue
         c.tappata = False
     _log(partita, g.nome, "stap", f"{g.nome} stappa i suoi permanenti")
+    if vecchi and g.nome not in partita.scelte_manuali:
+        from app.ai.avversaria import tiene_la_creatura_presa
+        for c in vecchi:
+            _applica_scelta(partita, g.nome, "resta_tappato" if tiene_la_creatura_presa(partita, g.nome, c)
+                            else "stappa_vecchio", c, c.nome)
+        vecchi = []
+    da_chiedere = tuple(c.id for c in vecchi)
     if not terre:
+        _chiedi_se_stappare(partita, da_chiedere)
         return
     fonte = orbi[0].nome
     if len(terre) == 1:
@@ -1893,10 +1929,34 @@ def _stap(partita: Partita) -> None:
     elif g.nome in partita.scelte_manuali and len({c.nome for c in terre}) > 1:
         partita.scelta = Scelta(g.nome, testo=f"{fonte}: puoi stappare una sola terra. Quale?", tipo="scegli",
                                 dati={"carte": {c.id: c.nome for c in terre}, "fonte": fonte, "azione": "stappa_terra",
-                                      "seguito": ("fine_stap",)})
+                                      "seguito": ("fine_stap", da_chiedere)})
+        return
     else:
         from app.ai.avversaria import terra_da_stappare
         _applica_scelta(partita, g.nome, "stappa_terra", terra_da_stappare(partita, g.nome, terre), fonte)
+    _chiedi_se_stappare(partita, da_chiedere)
+
+
+def _chiedi_se_stappare(partita: Partita, vecchi: tuple[str, ...]) -> bool:
+    """Old Man of the Sea dell'umano, uno alla volta: «you may choose not to untap». True se c'è da scegliere."""
+    for n, id_carta in enumerate(vecchi):
+        trovato = partita.trova_in_campo(id_carta)
+        presa = partita.trova_in_campo(trovato[1].trattiene[0]) if trovato and trovato[1].trattiene else None
+        if not presa:
+            continue
+        nome, creatura = trovato[1].nome, presa[1].nome
+        partita.scelta = Scelta(trovato[0].nome, testo=f"{nome} tiene {creatura}, scegli se stapparlo", tipo="scegli", dati={
+            "carte": {f"resta_tappato:{id_carta}": f"Resta tappato: tieni {creatura}",
+                      f"stappa_vecchio:{id_carta}": f"Stappa: lasci andare {creatura}"},
+            "fonte": nome, "azione": "resta_tappato", "seguito": ("fine_stap", vecchi[n + 1:])})
+        return True
+    return False
+
+
+def fine_stap(partita: Partita, vecchi: tuple[str, ...] = ()) -> None:
+    """Dopo una scelta dello stap (Winter Orb, Old Man of the Sea): la prossima, oppure si va al mantenimento."""
+    if not _chiedi_se_stappare(partita, vecchi):
+        passa_fase(partita)
 
 
 def _inneschi_aure_terra(partita: Partita) -> None:

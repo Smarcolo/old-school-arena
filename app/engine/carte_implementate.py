@@ -431,6 +431,17 @@ def mind_twist(partita, oggetto):
                         causato_da=oggetto.controllore)
 
 
+@effetto("Amnesia", bersaglio="giocatore")
+def amnesia(partita, oggetto):
+    """Target player reveals their hand and discards all nonland cards."""
+    g = _bersaglio(partita, oggetto)
+    mano = list(g[Zona.MANO])
+    _az()._log(partita, g.nome, "rivela", f"{g.nome} mostra la mano: {', '.join(c.nome for c in mano) or 'è vuota'}")
+    for carta in mano:
+        if not carta.is_terra:
+            _az().scarta(partita, g.nome, carta, "(Amnesia)", causato_da=oggetto.controllore)
+
+
 @effetto("Demonic Tutor")
 def demonic_tutor(partita, oggetto):
     _az().cerca_nel_grimorio(partita, oggetto.controllore, oggetto.carta, scegli_migliore)
@@ -545,7 +556,7 @@ def continua_sylvan(partita, chi: str, fatte: int, gestite: tuple) -> None:
 SEGUITI = {"balance": continua_balance, "recall": continua_recall, "sylvan": continua_sylvan,
            "transmute": continua_transmute, "power_sink": continua_power_sink,
            "fine_turno": lambda partita: _az().passa_fase(partita),  # scarto a 7 carte: riprende il cambio di turno
-           "fine_stap": lambda partita: _az().passa_fase(partita),  # Winter Orb: scelta la terra, si va al mantenimento
+           "fine_stap": lambda partita, *a: _az().fine_stap(partita, *a),  # Winter Orb, Old Man of the Sea
            "nether_void": lambda partita, *a: _az().continua_nether_void(partita, *a),
            "vermi": lambda partita, *a: _az().continua_vermi(partita, *a),
            "vermi_sacrifica": lambda partita, *a: _az().vermi_sacrifica(partita, *a),

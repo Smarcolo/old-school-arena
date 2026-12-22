@@ -159,6 +159,7 @@ function cartaEl(c, azione) {
     c.scudi && (c.scudi > 1 ? `scudo ×${c.scudi}` : "scudo"),
     c.sogni && `💤 ${c.sogni} sogni`, c.scudi_danno && `previene ${c.scudi_danno}`,  // Rasputin Dreamweaver
     c.anche_artefatto && "⚙ artefatto", c.rubata && "rubata",  // Ashnod's Transmogrant; Control Magic, Steal Artifact
+    c.trattiene && `tiene ${c.trattiene}`,  // Old Man of the Sea
     nota_combattimento].filter(Boolean);
   if (note.length) e.append(el("span", { className: "nota", textContent: note.join(" · ") }));
   if (blocco) {
@@ -490,6 +491,10 @@ function disegnaBarraCombattimento() {
          bottone("Mulligan", () => invia("mulligan"))]));
   } else if (partita.richiesta === "scelta" && partita.scelta.tipo === "cerca" && partita.scelta.dal_cimitero) {
     barra.replaceChildren(el("span", { textContent: `${partita.scelta.fonte}: scegli la carta nel riquadro in primo piano.` }));
+  } else if (partita.richiesta === "scelta" && partita.scelta.tipo === "cerca"
+             && partita.scelta.carte.every((c) => /^(resta_tappato|stappa_vecchio):/.test(c.id))) {  // Old Man of the Sea
+    barra.replaceChildren(el("span", { textContent: partita.scelta.testo }),
+      ...partita.scelta.carte.map((c) => bottone(c.nome, () => invia(`scelgo ${c.id}`))));
   } else if (partita.richiesta === "scelta" && partita.scelta.tipo === "cerca") {
     const sc = partita.scelta;
     const scelta = el("select", {}, ...sc.carte.map((c) => el("option", { value: c.id, textContent: c.nome })));
@@ -545,7 +550,7 @@ const NOMI_MANA = { W: "bianco", U: "blu", B: "nero", R: "rosso", G: "verde", C:
 
 // Bersagli ovvi: non serve cliccarli (Mind Twist si gioca sempre sull'avversaria). Millstone NO: si può macinare
 // anche il proprio grimorio (Field of Dreams, Sylvan Library), quindi si sceglie il giocatore.
-const BERSAGLIO_OVVIO = { "Mind Twist": "avversaria", "Mirror Universe": "avversaria" };
+const BERSAGLIO_OVVIO = { "Mind Twist": "avversaria", "Amnesia": "avversaria", "Mirror Universe": "avversaria" };
 
 function chiediX(c) {
   if (!c.x) return "";

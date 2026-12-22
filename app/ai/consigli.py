@@ -55,7 +55,7 @@ FORZA = {
     "Sedge Troll": 4.5, "Sol'kanar the Swamp King": 4.5, "Scavenger Folk": 2.5, "Twiddle": 3, "Recall": 3.5,
     "Mana Short": 3, "Transmute Artifact": 3, "Serpent Generator": 3.5, "Knowledge Vault": 2,
     "Hell's Caretaker": 3.5, "Desert Twister": 3, "Giant Growth": 3, "Gray Ogre": 2, "Field of Dreams": 1.5,
-    "Steal Artifact": 3.5, "Ashnod's Transmogrant": 2, "Diamond Valley": 2.5,
+    "Steal Artifact": 3.5, "Old Man of the Sea": 4.5, "Amnesia": 4, "Ashnod's Transmogrant": 2, "Diamond Valley": 2.5,
     "Strip Mine": 6, "Maze of Ith": 5, "Mishra's Factory": 5,
 }
 

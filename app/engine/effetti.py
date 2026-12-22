@@ -92,6 +92,8 @@ def _tipi(controllore: str | None = None):
         # Steal Artifact: non gli artefatti protetti da Guardian Beast («can't be enchanted»)
         "artefatto_da_incantare": ("un artefatto", lambda p, o, f: in_campo(p, o) and "Artifact" in o.tipo_attuale
                                    and not speciali.indistruttibile(p, p.trova_in_campo(o.id)[0], o)),
+        "creatura_non_piu_forte": ("una creatura con forza non superiore alla sua", lambda p, o, f: in_campo(p, o)
+                                   and o.is_creatura and f is not None and o.forza_attuale <= f.forza_attuale),
         "creatura_non_artefatto": ("una creatura non artefatto", lambda p, o, f: in_campo(p, o) and o.is_creatura
                                    and "Artifact" not in o.tipo_attuale),
         "artefatto_o_incantesimo": ("un artefatto o un incantesimo", lambda p, o, f: in_campo(p, o)

@@ -105,6 +105,10 @@ CONSIGLI_CARTE = {
                            "e Ancestral.",
     "City of Brass": "Ogni volta che la tappi prendi 1 danno: usala per ultima quando hai altre fonti.",
     "Control Magic": "Prendi la sua creatura migliore: è una rimozione che ti dà anche una minaccia.",
+    "Old Man of the Sea": "Tappalo per prendere una sua creatura con forza 2 o meno, e lascialo tappato nel tuo stap per "
+                          "tenerla. Va bene anche su chi ti sta attaccando: esce dal combattimento.",
+    "Amnesia": "Lei scarta tutto tranne le terre e ti mostra la mano: giocala quando ha tante carte e non può "
+               "neutralizzarla.",
     "Steal Artifact": "Prendi il suo artefatto migliore. Con Ashnod's Transmogrant anche una sua creatura diventa un "
                       "artefatto, e la puoi rubare.",
     "Ashnod's Transmogrant": "Su una sua creatura prepara Steal Artifact; su una tua è un +1/+1 a sorpresa dopo i "
@@ -264,6 +268,7 @@ MINACCE = {
     "Time Vault": "con un Twiddle o una carta che la stappa sono turni in più, uno dopo l'altro",
     "Ivory Tower": "le ridà vita ogni turno: contro un mazzo aggressivo vale come un muro",
     "Control Magic": "ti ha preso la creatura migliore: un Disenchant sull'aura te la riporta",
+    "Old Man of the Sea": "tappandosi ti ruba le creature con forza 2 o meno: se lo uccidi o lo stappi tornano a te",
     "Steal Artifact": "ti ha preso un artefatto: un Disenchant sull'aura te lo riporta",
     "Serpent Generator": "per {4} fa un serpente che avvelena: a dieci segnalini veleno la partita è persa",
     "Kudzu": "si mangia una terra ogni volta che la tappi",

@@ -152,6 +152,7 @@ PARALISI = ("When this Aura enters the battlefield, tap enchanted creature.",
             "does, untap the creature.")  # Paralyze
 CONTROLLO = "You control enchanted creature."  # Control Magic
 CONTROLLO_ARTEFATTO = "You control enchanted artifact."  # Steal Artifact
+PUO_RESTARE_TAPPATO = "You may choose not to untap NAME during your untap step."  # Old Man of the Sea
 KUDZU = ("When enchanted land becomes tapped, destroy it. That land's controller may attach this Aura to a land of "
          "their choice.")
 BLIGHT = "When enchanted land becomes tapped, destroy it."
@@ -258,7 +259,7 @@ def riga_capita(carta: Carta, riga: str) -> bool:
                         _riga_con_nome(carta, GUARDIANO), LEGAME, *PARALISI, CONTROLLO, CONTROLLO_ARTEFATTO, KUDZU, MEEKSTONE,
                         *(_riga_con_nome(carta, r) for r in PIXIES), _riga_con_nome(carta, ABOMINIO), *GLOOM,
                         *BOTTIGLIA, PURGA, BLIGHT, EVIL_PRESENCE, NETHER_VOID, *(_riga_con_nome(carta, r) for r in VERMI),
-                        _riga_con_nome(carta, WINTER_ORB),
+                        _riga_con_nome(carta, WINTER_ORB), _riga_con_nome(carta, PUO_RESTARE_TAPPATO),
                         _riga_con_nome(carta, "Whenever a creature dealt damage by NAME this turn dies, put a +1/+1 counter on NAME."))
             or bool(CURSED_LAND.match(riga)) or bool(VELENO.match(riga))
             or bool(re.match(_CONDIZIONALE.format(nome=_nome(carta)), riga))

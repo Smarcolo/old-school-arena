@@ -222,4 +222,11 @@ scenari["mono_blue"] = salva(incontro(
     [c("Island"), c("Island"), c("Island"), c("Island"), c("Diamond Valley"), c("Ashnod's Transmogrant"), c("Grizzly Bears")],
     [c("Swamp"), c("Serra Angel"), c("Mox Jet")], mia_mano=["Steal Artifact"]))
 
+# 26. Old Man of the Sea e Amnesia (2026-12-22): prendi Hypnotic Specter, lancia Amnesia, poi «Fine turno»: al tuo
+# prossimo stap due pulsanti, resta tappato o stappa.
+scenari["vecchio"] = salva(incontro(
+    "vecchio", UMANO, [c("Island") for _ in range(6)] + [c("Old Man of the Sea")],
+    [c("Swamp"), c("Hypnotic Specter"), c("Serra Angel", tappata=True)], mia_mano=["Amnesia"],
+    sua_mano=["Swamp", "Juzám Djinn", "Terror"]))
+
 print(json.dumps(scenari))

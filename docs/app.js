@@ -180,6 +180,12 @@ function faccia(c) {
   return contenitore;
 }
 
+// Le magie e abilità in pila che bersagliano questa carta: con più copie uguali in campo si vede quale (Marco,
+// 2026-12-24: «quando bersagliano un Serendib e ne ho in campo 3, devo capire quale»).
+function sottoTiro(id) {
+  return partita.pila.filter((o) => (o.bersagli || []).includes(`carta:${id}`));
+}
+
 function cartaEl(c, azione) {
   const comb = partita.combattimento;
   const inBanda = comb && comb.bande && comb.bande.some((b) => b.includes(c.id));
@@ -203,6 +209,11 @@ function cartaEl(c, azione) {
     c.trattiene && `tiene ${c.trattiene}`,  // Old Man of the Sea
     nota_combattimento].filter(Boolean);
   if (note.length) e.append(el("span", { className: "nota", textContent: note.join(" · ") }));
+  const mire = sottoTiro(c.id);
+  if (mire.length) {
+    e.classList.add("sotto-tiro", mire.some((o) => o.controllore !== "Tu") ? "tiro-suo" : "tiro-mio");
+    e.append(el("span", { className: "segno-tiro", textContent: "🎯" }));
+  }
   if (blocco) {
     e.style.setProperty("--colore-blocco", blocco.colore);
     e.classList.add("in-blocco");
@@ -2377,6 +2388,27 @@ document.querySelectorAll("[data-chiudi]").forEach((b) => (b.onclick = () => { $
 // «Rispondi» (si chiude il riquadro e si gioca un istantaneo, illuminato in verde).
 let rispostaPer = null;  // id dell'oggetto in pila a cui si sta rispondendo (riquadro chiuso)
 
+// Nel riquadro della giocata: la carta bersagliata e, se ce ne sono altre uguali, tutte in fila come sul tavolo con quella
+// giusta segnata e il suo posto a parole.
+function bersagliDellaGiocata(cima) {
+  return (cima.bersagli || []).filter((r) => r.startsWith("carta:")).flatMap((r) => {
+    const id = r.slice(6), i = partita.giocatori.findIndex((g) => g.campo.some((c) => c.id === id));
+    if (i < 0) return [];
+    const campo = partita.giocatori[i].campo, colpita = campo.find((c) => c.id === id);
+    const terra = (c) => /\bLand\b/.test(c.tipo) && c.forza == null;
+    const fila = campo.filter((c) => terra(c) === terra(colpita));
+    const uguali = (i === 0 ? nellOrdine(fila, terra(colpita) ? "terre" : "permanenti") : fila).filter((c) => c.nome === colpita.nome);
+    const dove = uguali.length > 1 ? `: il ${uguali.indexOf(colpita) + 1}° da sinistra dei ${i === 0 ? "tuoi" : "suoi"} ${uguali.length}` : "";
+    return [el("div", { className: "bersagli-giocata" },
+      el("div", { className: "etichetta", textContent: `🎯 Bersaglio: ${i === 0 ? "" : "la sua carta "}${colpita.nome}${dove}` }),
+      el("div", { className: "fila" }, ...uguali.map((c) => {
+        const e = cartaEl(c, () => {});
+        if (c !== colpita) e.classList.add("non-colpita");
+        return e;
+      })))];
+  });
+}
+
 function disegnaGiocataAvversaria() {
   const box = $("giocata-avversaria");
   const cima = partita.pila[partita.pila.length - 1];
@@ -2401,20 +2433,22 @@ function disegnaGiocataAvversaria() {
     el("div", { className: "fila" }, ...risposte.map(([c, usa]) => cartaEl(c, () => { rispostaPer = cima.id; usa(); disegna(); })))) : null;
   const carta = el("div", { className: "carta grande" }, faccia({ nome: cima.carta, tipo: "", costo: "", testo: cima.testo }));
   carta.dataset.carta = cima.carta;
-  box.replaceChildren(el("div", { className: "riquadro" },
+  const colpite = bersagliDellaGiocata(cima);
+  box.replaceChildren(el("div", { className: "riquadro" + (colpite.length ? " con-bersagli" : "") },
     el("div", { className: "titolo-giocata", textContent: titolo }),
     carta,
     el("div", { className: "dettaglio-giocata", textContent: cima.nome
       + (cima.x ? ` (X=${cima.x})` : "") + (cima.bersaglio ? ` → ${cima.bersaglio}` : "") }),
+    ...colpite,
     ...(sceltaRisposta ? [sceltaRisposta] : []),
     el("div", { className: "azioni-giocata" },
       bottone("Lascia risolvere", () => invia("passa")),
       ...(partita.incontro && partita.incontro.annullabili ? [bottone("↶ Annulla la mia ultima mossa", annullaMossa)] : []),
       // anche se nessuna carta è proposta qui: dalla mano si può sempre lanciare quello che è lanciabile (prima, senza
       // risposte proposte, il riquadro copriva la mano e contro Balance non si poteva rispondere)
-      ...(risposte.length || io.mano.some((c) => c.giocabile && !/\bLand\b/.test(c.tipo))
+      ...(colpite.length || risposte.length || io.mano.some((c) => c.giocabile && !/\bLand\b/.test(c.tipo))
         ? [bottone("Guarda il tavolo", () => { rispostaPer = cima.id; disegna();
-          avvisa("Clicca la carta con cui rispondi (illuminata in verde), oppure «Lascia risolvere» in alto."); })] : []))));
+          avvisa((colpite.length ? "🎯 segna la carta bersagliata. " : "") + "Clicca la carta con cui rispondi (illuminata in verde), oppure «Lascia risolvere» in alto."); })] : []))));
 }
 
 $("vista-cimitero").addEventListener("click", (e) => {

@@ -331,7 +331,8 @@ def vista(p: Partita) -> dict:
                   "tipo": "abilita" if o.abilita else "innesco" if o.innesco else "magia",
                   "colori": "".join(sorted(o.carta.colori)),
                   "testo": o.innesco.testo if o.innesco else o.abilita.testo if o.abilita else o.carta.testo,
-                  "bersaglio": descrivi_bersaglio(p, o.bersagli[0]) if o.bersagli else None} for o in p.pila],
+                  "bersaglio": ", ".join(descrivi_bersaglio(p, b) for b in o.bersagli) if o.bersagli else None,
+                  "bersagli": o.bersagli} for o in p.pila],  # il tavolo segna QUALE carta (tre Serendib uguali)
         "vincitore": p.vincitore, "giocatori": giocatori,
         "combattimento": _vista_combattimento(p),
         "scelta": _vista_scelta(p),

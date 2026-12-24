@@ -202,3 +202,12 @@ def test_le_carte_del_grimorio_da_scegliere_hanno_i_dati_per_il_pop_up():
     azioni.cerca_nel_grimorio(p, UMANO, Carta("Demonic Tutor", "Sorcery"), None)
     [carta] = vista(p)["scelta"]["carte"]
     assert carta["nome"] == "Island" and carta["tipo"] == "Basic Land — Island"
+
+
+def test_la_pila_dice_quale_copia_e_bersagliata():
+    p = partita(AI)
+    tre = [metti(p, UMANO, ORSO) for _ in range(3)]
+    barriera = metti(p, AI, ("Prova", "Artifact", "", None, None, "{T}: Prova deals 2 damage to any target."))
+    from app.engine.abilita import analizza_abilita
+    azioni.attiva(p, AI, barriera, analizza_abilita(barriera)[0], [f"carta:{tre[1].id}"])
+    assert vista(p)["pila"][0]["bersagli"] == [f"carta:{tre[1].id}"]

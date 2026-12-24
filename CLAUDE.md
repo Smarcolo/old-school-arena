@@ -1151,3 +1151,7 @@ contro un'avversaria AI, con un giudice che risponde sulle regole e comandi scri
   con `dati["schiuso"]` → vista `rukh_nati` → `app.js` `schiudiUovo` DOPO `disegna` (5,6 s): uovo che trema e si crepa, guscio
   che salta, draghetto, fiamme, drago adulto (`SVG_DRAGO`, stesso disegno del token) che vola sulla carta. Marco aveva detto
   «tipo Charmander che diventa Charizard»: sono personaggi di altri, i due draghi sono disegni nostri.
+- Quale copia è bersagliata (2026.12.24-3, Marco: «quando bersagliano un Serendib e ne ho in campo 3, devo capire quale»):
+  la vista della pila manda `bersagli` (tutti i riferimenti); `cartaEl` segna con 🎯 e bordo pulsante (rosso = colpo suo,
+  blu = tuo) ogni carta `sottoTiro`; il riquadro della giocata mostra le copie in fila come sul tavolo, con quella giusta
+  segnata e «il 2° da sinistra dei tuoi 3» (`bersagliDellaGiocata`). Scenario «tiro» in `prepara.py`.

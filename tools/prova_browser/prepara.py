@@ -9,7 +9,7 @@ sys.path.insert(0, os.getcwd())  # la cartella dell'app
 
 from app.cards import database  # noqa: E402
 from app.config import DATI  # noqa: E402
-from app.engine import combattimento  # noqa: E402
+from app.engine import azioni, combattimento  # noqa: E402
 from app.engine.stato import Fase  # noqa: E402
 from app.engine.zone import Zona  # noqa: E402
 from app.incontro import Incontro, Lista  # noqa: E402
@@ -238,5 +238,12 @@ scenari["bersagli"] = salva(incontro(
 scenari["scelte"] = salva(incontro(
     "scelte", UMANO, [c("Plains"), c("Plains"), c("Plains"), c("Swamp"), c("Swamp"), c("Swamp"), c("Serra Angel"), c("Grizzly Bears")],
     [c("Plains"), c("Hill Giant")], mia_mano=["Balance", "Demonic Tutor", "Terror"]))
+
+# 28. L'avversaria bersaglia uno dei tuoi tre Serendib Efreet: si deve capire quale (2026-12-24).
+tiro = incontro("tiro", AI, [c("Island"), c("Serendib Efreet"), c("Serendib Efreet"), c("Serendib Efreet"), c("Mox Pearl")],
+                [c("Island"), c("Island"), c("Island")], mia_mano=["Counterspell"], sua_mano=["Psionic Blast"])
+_p = tiro.partita
+azioni.lancia(_p, AI, _p.giocatore(AI)[Zona.MANO][0], [f"carta:{_p.giocatore(UMANO)[Zona.CAMPO][2].id}"])
+scenari["tiro"] = salva(tiro, avanza_ora=True)
 
 print(json.dumps(scenari))

@@ -82,7 +82,7 @@ def _pagine(destinazione: Path) -> None:
             if "ponte.js" not in html:
                 raise SystemExit(f"{p.name}: non trovo dove inserire ponte.js")
             (destinazione / p.name).write_text(html, encoding="utf-8")
-        elif p.suffix in {".js", ".css"}:
+        elif p.suffix in {".js", ".css", ".svg"}:  # svg: le pedine disegnate
             shutil.copy(p, destinazione / p.name)
     shutil.copy(RADICE / "ipad" / "ponte.js", destinazione / "ponte.js")
     (destinazione / "manifest.json").write_text(json.dumps(

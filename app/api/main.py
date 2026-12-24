@@ -319,6 +319,7 @@ def vista(p: Partita) -> dict:
                 "campo": zona(g, Zona.CAMPO), "cimitero": zona(g, Zona.CIMITERO),
                 "vigilie": [{"nome": c.nome, "urla": c.urla} for c in g[Zona.RIMOSSE]
                             if getattr(c, "urla", 0)],  # All Hallow's Eve in attesa
+                "rukh_in_arrivo": sum(1 for chi, _ in p.uova_schiuse if chi == g.nome),  # Rukh Egg rotti
                 "mano": zona(g, Zona.MANO) if g.nome == UMANO else len(g[Zona.MANO]),
                 "cima": g[Zona.GRIMORIO][-1].nome if rivelate and g[Zona.GRIMORIO] else None}  # Field of Dreams
         giocatori.append(dati)
@@ -345,6 +346,9 @@ def vista(p: Partita) -> dict:
                       for e in p.registro.ultimi(40) if e.tipo == "chaos_orb"],
         "spazzate": [{"chiave": e.quando, "carta": e.dati.get("carta"), "colpite": e.dati.get("colpite", [])}
                      for e in p.registro.ultimi(60) if e.tipo == "spazzata"],
+        # Rukh Egg schiuso: animazione del drago (tanti eventi: con «Fine turno» segue tutto il turno dell'avversaria)
+        "rukh_nati": [{"chiave": e.quando, "carta": e.dati["carta"]}
+                      for e in p.registro.ultimi(200) if e.dati.get("schiuso")],
         # Animate Dead, All Hallow's Eve, Hell's Caretaker: le creature riesumate (animazione dopo il disegno)
         "riesumazioni": [{"chiave": e.quando, "fonte": e.dati.get("fonte"), "creature": e.dati["riesumate"]}
                          for e in p.registro.ultimi(60) if e.dati.get("riesumate")],

@@ -296,13 +296,14 @@ def _risolvi_innesco(partita: Partita, oggetto: OggettoPila) -> None:
                      carta=carta.id)
         case "uovo_di_rukh":  # innesco ritardato: il Bird arriva «at the beginning of the next end step»
             partita.uova_schiuse = (*partita.uova_schiuse, (chi, carta))
-            _log(partita, chi, "uovo", f"{carta.nome}: all'inizio della prossima fase finale {chi} avrà un Bird 4/4 "
+            _log(partita, chi, "uovo", f"{carta.nome}: all'inizio della prossima fase finale {chi} avrà un Rukh 4/4 "
                                        f"volante", carta=carta.id)
         case "nasce_il_rukh":
-            uccello = Carta("Bird", "Creature — Bird", "", 4, 4, "Flying", proprietario=chi, pedina=True,
+            # il testo di oggi dice «Bird»; sulla carta del 1993 la pedina si chiama Rukh, e così la mostra il tavolo
+            uccello = Carta("Rukh", "Creature — Bird", "", 4, 4, "Flying", proprietario=chi, pedina=True,
                             colori_pedina="R")
-            _log(partita, chi, "pedina", f"{carta.nome} crea una pedina Bird rossa 4/4 volante per {chi}",
-                 carta=uccello.id)
+            _log(partita, chi, "pedina", f"{carta.nome} crea una pedina Rukh rossa 4/4 volante per {chi}",
+                 carta=uccello.id, schiuso=True)
             _entra_in_campo(partita, chi, uccello)
         case "urlo":
             _urlo(partita, oggetto)

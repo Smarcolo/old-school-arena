@@ -1144,3 +1144,10 @@ contro un'avversaria AI, con un giudice che risponde sulle regole e comandi scri
   Manipulator) ti ferma nel mantenimento dell'avversaria se ha qualcosa di stappato da tappare; Relic Barrier non ferma il
   turno se può tappare solo sé stessa. AI: `politiche.artefatto_da_tappare`.
 - Test: `tests/test_rukh_egg_relic_barrier.py`; prova nel browser: scenari «bersagli» e «scelte».
+- Il drago (2026.12.24-2, Marco: «se con Diamond Valley rompo Rukh Egg deve entrare una pedina con un drago 4/4 volare»):
+  la pedina si chiama «Rukh» (tipo Bird) e ha il disegno `app/web/pedina_rukh.svg` (`IMMAGINI_PEDINE` / `immagineDi` in
+  comune.js, anche nell'anteprima); finché non entra, la scheda del giocatore dice «🐉 Rukh a fine turno» (`rukh_in_arrivo`).
+- Animazione della nascita (stessa versione, Marco: «un drago che esce dall'uovo», cresce da piccolo a grande): evento «pedina»
+  con `dati["schiuso"]` → vista `rukh_nati` → `app.js` `schiudiUovo` DOPO `disegna` (5,6 s): uovo che trema e si crepa, guscio
+  che salta, draghetto, fiamme, drago adulto (`SVG_DRAGO`, stesso disegno del token) che vola sulla carta. Marco aveva detto
+  «tipo Charmander che diventa Charizard»: sono personaggi di altri, i due draghi sono disegni nostri.

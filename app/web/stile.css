@@ -427,6 +427,26 @@ main.editor, main.torneo { display: grid; align-items: start; gap: 1rem; padding
   background: #3b2815; box-shadow: inset -1px -1px 0 #1c1208; }
 .anima-verde { position: fixed; z-index: 64; width: 14px; height: 22px; pointer-events: none; border-radius: 50% 50% 40% 40%;
   background: radial-gradient(circle at 50% 35%, #eaffef, #6dff98aa 40%, #0000 70%); filter: blur(2px); }
+/* Rukh Egg: il drago che esce dall'uovo (app.js schiudiUovo) */
+.notte-del-drago { position: fixed; inset: 0; z-index: 59; pointer-events: none;
+  background: radial-gradient(ellipse 80% 80% at 50% 58%, #4a1408dd 0%, #1a0706ee 55%, #070303f5 100%); }
+.bagliore-drago { position: fixed; z-index: 60; pointer-events: none; border-radius: 50%;
+  background: radial-gradient(circle, #fff2b0cc 0%, #ff9a3c88 28%, #d8412a44 50%, #0000 70%); }
+.pezzo-drago { position: fixed; z-index: 62; pointer-events: none; transform-origin: 50% 92%; }
+.pezzo-drago svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.pezzo-drago:has(.ala) { z-index: 61; transform-origin: 50% 50%; filter: drop-shadow(0 0 16px #ff7a2c); }
+.pezzo-drago .ala, .pezzo-drago .alina { transform-box: fill-box; transform-origin: 100% 85%; }
+.pezzo-drago .occhi { transform-box: fill-box; transform-origin: 50% 60%; }
+.pezzo-drago .crepa, .pezzo-drago .crepa-luce { fill: none; stroke: #2c1008; stroke-width: 5; stroke-linejoin: round; stroke-dasharray: 1; }
+.pezzo-drago .crepa-luce { stroke: #ffc23c; stroke-width: 15; filter: blur(3px); }
+.lampo-drago { position: fixed; inset: 0; z-index: 65; pointer-events: none; background: #fff0c0; }
+.scheggia-guscio { position: fixed; z-index: 63; pointer-events: none; background: linear-gradient(135deg, #f7ecd2, #a07a5c);
+  clip-path: polygon(10% 0, 100% 25%, 70% 100%, 0 70%); }
+.fiamma-drago { position: fixed; z-index: 63; pointer-events: none; filter: drop-shadow(0 0 8px #ff7a2c); }
+.fiamma-drago svg { width: 100%; height: 100%; display: block; }
+.scritta-drago { z-index: 64; color: #ffe9b0; text-shadow: 0 0 12px #ff8a2c, 0 0 36px #d8301a, 0 4px 0 #2c0806; }
+.arrivo-drago { position: fixed; z-index: 64; pointer-events: none; border-radius: 50%;
+  background: radial-gradient(circle, #fff2b0 0%, #ff9a3c99 40%, #0000 70%); }
 .lampo-tempesta { position: fixed; inset: 0; z-index: 59; pointer-events: none; background: #cfe6ff; mix-blend-mode: screen; }
 .scheggia { position: fixed; z-index: 60; pointer-events: none; background: linear-gradient(135deg, #d9dde2, #8b939c);
   border: 1px solid #f4f7fa; clip-path: polygon(0 10%, 70% 0, 100% 60%, 30% 100%); box-shadow: 0 2px 4px #0006; }

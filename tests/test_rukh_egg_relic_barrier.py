@@ -60,7 +60,7 @@ def fino_a(p, fase):
 
 
 def uccelli(p, chi):
-    return [c for c in p.giocatore(chi)[Zona.CAMPO] if c.nome == "Bird"]
+    return [c for c in p.giocatore(chi)[Zona.CAMPO] if c.nome == "Rukh"]
 
 
 @pytest.mark.parametrize("dati", [EGG, BARRIER])
@@ -125,6 +125,20 @@ def test_due_uova_due_rukh():
     fino_a(p, Fase.FINALE)
     risolvi(p)
     assert len(uccelli(p, UMANO)) == 2
+
+
+def test_rukh_egg_sacrificato_a_diamond_valley():
+    p = partita()
+    valle = metti(p, UMANO, ("Diamond Valley", "Land", "", None, None,
+                             "{T}, Sacrifice a creature: You gain life equal to the sacrificed creature's toughness."))
+    uovo = metti(p, UMANO, EGG)
+    esegui(p, UMANO, analizza(f"attiva {valle.id} 1 su {uovo.id}"))
+    risolvi(p)
+    assert p.giocatore(UMANO).vita == 23 and vista(p)["giocatori"][0]["rukh_in_arrivo"] == 1
+    fino_a(p, Fase.FINALE)
+    risolvi(p)
+    [rukh] = uccelli(p, UMANO)
+    assert rukh.forza_attuale == 4 and rukh.ha("flying") and vista(p)["giocatori"][0]["rukh_in_arrivo"] == 0
 
 
 def test_relic_barrier_tappa_solo_artefatti():

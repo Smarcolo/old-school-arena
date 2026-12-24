@@ -9,9 +9,15 @@ function urlImmagine(nome) {
   return `/api/immagini/${encodeURIComponent(nome)}?v=1993`;
 }
 
+// Pedine disegnate per il gioco: il drago di Rukh Egg.
+const IMMAGINI_PEDINE = { "Rukh": "pedina_rukh.svg" };
+function immagineDi(nome) {
+  return IMMAGINI_PEDINE[nome] || urlImmagine(nome);
+}
+
 function mostraAnteprima(nome, evento) {
   if (!nome || immaginiMancanti.has(nome) || matchMedia("(hover: none)").matches) return;
-  const src = urlImmagine(nome);
+  const src = immagineDi(nome);
   if (anteprima.getAttribute("src") !== src) anteprima.src = src;
   anteprima.onerror = () => { immaginiMancanti.add(nome); anteprima.classList.remove("visibile"); };
   anteprima.onload = () => anteprima.classList.add("visibile");
@@ -55,7 +61,7 @@ document.addEventListener("touchstart", (e) => {
   pressioneLunga = setTimeout(() => {
     const nome = t.dataset.carta;
     if (immaginiMancanti.has(nome)) return;
-    anteprima.src = urlImmagine(nome);
+    anteprima.src = immagineDi(nome);
     anteprima.onload = () => anteprima.classList.add("visibile");
     if (anteprima.complete && anteprima.naturalWidth) anteprima.classList.add("visibile");
     const larghezza = Math.min(320, innerWidth - 40);

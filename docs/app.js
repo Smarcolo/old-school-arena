@@ -170,8 +170,9 @@ function facciaTestuale(c) {
 function faccia(c) {
   // sotto c'è sempre la carta disegnata: si vede mentre l'immagine arriva o se non arriva affatto
   const contenitore = el("div", { className: "faccia" }, facciaTestuale(c));
-  if (c.pedina || immaginiNonDisponibili.has(c.nome)) return contenitore;  // le pedine non hanno un'immagine
-  const img = el("img", { src: urlImmagine(c.nome), alt: c.nome, draggable: false });
+  // le pedine non hanno un'immagine su Scryfall con la cornice vecchia: solo quelle disegnate da noi (Rukh)
+  if ((c.pedina && !IMMAGINI_PEDINE[c.nome]) || immaginiNonDisponibili.has(c.nome)) return contenitore;
+  const img = el("img", { src: immagineDi(c.nome), alt: c.nome, draggable: false });
   img.onload = () => img.classList.add("caricata");
   img.onerror = () => { immaginiNonDisponibili.add(c.nome); img.remove(); };
   if (img.complete && img.naturalWidth) img.classList.add("caricata");
@@ -783,6 +784,9 @@ function disegnaGiocatore(sezione, g, umano) {
     ...(g.vigilie || []).map((v) => el("span", { className: "dato",  // All Hallow's Eve rimossa con segnalini urlo
       title: `${v.nome}: a ogni mantenimento perde un segnalino; a zero tutte le creature dei cimiteri tornano in campo`,
       textContent: `🎃 ${v.nome} ${v.urla}` })),
+    ...(g.rukh_in_arrivo ? [el("span", { className: "dato",
+      title: "Rukh Egg rotto: la pedina 4/4 volante entra all'inizio della prossima fase finale",
+      textContent: `🐉 Rukh${g.rukh_in_arrivo > 1 ? ` ×${g.rukh_in_arrivo}` : ""} a fine turno` })] : []),
     ...(umano ? [] : [el("span", { className: "dato", textContent: `mano ${g.mano}` }),
       el("span", { className: "dorsi" }, ...Array.from({ length: Math.min(g.mano, 12) }, () => el("span", { className: "dorso" })))]),
     ...(g.riserva && g.riserva !== "vuota" ? [el("span", { className: "dato riserva", title: "Mana in riserva" },
@@ -1144,6 +1148,7 @@ function disegna() {
   (partita.chaos_orb || []).forEach((l) => orbGiaVisti.add(l.chiave));  // già sul tavolo: niente animazione
   (partita.spazzate || []).forEach((l) => orbGiaVisti.add(l.chiave));
   (partita.riesumazioni || []).forEach((l) => orbGiaVisti.add(l.chiave));
+  (partita.rukh_nati || []).forEach((l) => orbGiaVisti.add(l.chiave));
   const inc = partita.incontro;
   const annulla = $("annulla-mossa");
   annulla.hidden = !(inc && inc.annullabili);
@@ -1220,9 +1225,11 @@ async function invia(testo, opzioni = {}) {
     await animaChaosOrb(r.partita);  // sul tavolo di prima: l'Orb vola sulla carta colpita
     await animaSpazzate(r.partita);  // Armageddon: esplosione e via tutte le terre
     const riesumate = nuoveRiesumazioni(r.partita);  // prima di disegna, che le segna come già viste
+    const rukh = nuoviRukh(r.partita);
     partita = r.partita;
     avvisa(r.messaggio);
     disegna();
+    for (const l of rukh) await schiudiUovo(l);  // Rukh Egg: il drago esce dall'uovo e vola sulla sua carta
     for (const l of riesumate) await riesuma(l);  // Animate Dead: sul tavolo nuovo, la creatura risale dalla fossa
   } catch (e) {
     avvisa("Errore: " + e.message);
@@ -1433,6 +1440,175 @@ function scena() {
 function carteSulTavolo(ids) {
   return ids.map((id) => [...document.querySelectorAll(`main .carta[data-id="${id}"]`)]
     .find((c) => c.getBoundingClientRect().width > 0)).filter(Boolean);
+}
+
+// Rukh Egg (2026-12-24, Marco: «fai un'animazione di un drago che esce dall'uovo»): l'uovo trema e si crepa, il guscio
+// salta, spunta un draghetto, che tra le fiamme cresce fino al drago della pedina (stesso disegno di pedina_rukh.svg) e
+// vola sulla sua carta. Personaggi nostri, non quelli di altri giochi.
+const SVG_COLORI_DRAGO = `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <linearGradient id="dr-ala" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d8412a"/><stop offset="1" stop-color="#5e130e"/></linearGradient>
+  <linearGradient id="dr-corpo" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#7c1a12"/><stop offset=".5" stop-color="#e2502f"/><stop offset="1" stop-color="#7c1a12"/></linearGradient>
+  <radialGradient id="dr-guscio" cx=".38" cy=".3" r=".85"><stop offset="0" stop-color="#f7ecd2"/><stop offset=".55" stop-color="#c9a987"/><stop offset="1" stop-color="#5d4034"/></radialGradient>
+</defs></svg>`;
+const CREPA = "20 206 62 178 92 212 128 170 160 208 196 172 230 210 268 176 300 204";
+const MACCHIE = `<g fill="#8b3a28" opacity=".55"><ellipse cx="110" cy="130" rx="20" ry="14"/><ellipse cx="205" cy="96" rx="15" ry="19"/>
+  <ellipse cx="236" cy="160" rx="12" ry="9"/><ellipse cx="84" cy="262" rx="18" ry="13"/><ellipse cx="176" cy="292" rx="24" ry="15"/>
+  <ellipse cx="248" cy="252" rx="14" ry="19"/><ellipse cx="150" cy="60" rx="11" ry="8"/></g>`;
+const mezzoGuscio = (id, sopra) => `<svg viewBox="0 0 320 380" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <defs><clipPath id="${id}"><polygon points="${sopra ? "0,0 0,206" : "0,380 0,206"} ${CREPA} ${sopra ? "320,204 320,0" : "320,204 320,380"}"/></clipPath></defs>
+  ${sopra ? "" : `<ellipse cx="160" cy="200" rx="128" ry="26" fill="#2a120d"/>`}
+  <g clip-path="url(#${id})"><path d="M160 14 C238 14 296 132 296 222 C296 312 236 366 160 366 C84 366 24 312 24 222 C24 132 82 14 160 14 Z"
+    fill="url(#dr-guscio)" stroke="#2c1710" stroke-width="6"/>${MACCHIE}</g>
+  ${sopra ? `<polyline class="crepa-luce" points="${CREPA}" pathLength="1"/><polyline class="crepa" points="${CREPA}" pathLength="1"/>
+    <path class="crepa" d="M128 170 L118 128 L138 98 M196 172 L212 134 L198 112" pathLength="1"/>` : ""}</svg>`;
+const SVG_DRAGHETTO = `<svg viewBox="0 0 240 260" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <g stroke="#2c0806" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+    <g class="alina"><path d="M78 168 C56 146 36 140 16 146 C26 156 26 166 22 178 C36 174 44 180 48 192 C58 186 70 188 80 196 Z" fill="url(#dr-ala)"/></g>
+    <g transform="translate(240 0) scale(-1 1)"><g class="alina"><path d="M78 168 C56 146 36 140 16 146 C26 156 26 166 22 178 C36 174 44 180 48 192 C58 186 70 188 80 196 Z" fill="url(#dr-ala)"/></g></g>
+    <path d="M120 142 C84 144 70 180 74 214 C78 244 98 254 120 254 C142 254 162 244 166 214 C170 180 156 144 120 142 Z" fill="url(#dr-corpo)"/>
+    <path d="M120 164 C102 166 95 186 97 212 C99 232 109 240 120 240 C131 240 141 232 143 212 C145 186 138 166 120 164 Z" fill="#ffd9a0" stroke-width="3"/>
+    <path d="M86 190 C74 194 70 204 76 212 M154 190 C166 194 170 204 164 212" fill="none" stroke="#9c2417" stroke-width="13"/>
+    <path d="M76 42 C66 30 64 20 68 8 C78 16 88 24 94 34 Z M164 42 C174 30 176 20 172 8 C162 16 152 24 146 34 Z" fill="#f4e3b8"/>
+    <path d="M120 26 C74 26 48 58 50 94 C52 130 84 152 120 152 C156 152 188 130 190 94 C192 58 166 26 120 26 Z" fill="#cf4029"/>
+    <path d="M112 28 L120 12 L128 28 Z" fill="#7c1a12"/>
+    <ellipse cx="120" cy="126" rx="38" ry="22" fill="#e87449" stroke-width="3"/>
+  </g>
+  <g class="occhi"><ellipse cx="86" cy="88" rx="17" ry="21" fill="#2c0806"/><ellipse cx="154" cy="88" rx="17" ry="21" fill="#2c0806"/>
+    <ellipse cx="86" cy="93" rx="12" ry="13" fill="#e8b020"/><ellipse cx="154" cy="93" rx="12" ry="13" fill="#e8b020"/>
+    <ellipse cx="86" cy="91" rx="4.5" ry="12" fill="#2c0806"/><ellipse cx="154" cy="91" rx="4.5" ry="12" fill="#2c0806"/>
+    <circle cx="92" cy="79" r="6" fill="#fff"/><circle cx="160" cy="79" r="6" fill="#fff"/></g>
+  <path d="M108 118 l3 3 M132 118 l-3 3 M100 132 Q120 146 140 132" fill="none" stroke="#2c0806" stroke-width="4.5" stroke-linecap="round"/>
+  <path d="M108 136 l4 9 l5 -7 Z M132 136 l-4 9 l-5 -7 Z" fill="#fff" stroke="#2c0806" stroke-width="1.5"/>
+</svg>`;
+const SVG_DRAGO = `<svg viewBox="44 66 400 340" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <path d="M250 300 C262 336 300 340 312 366 C318 380 306 392 292 384 C300 372 288 366 270 360 C246 350 232 330 230 302 Z" fill="url(#dr-corpo)" stroke="#2c0806" stroke-width="4" stroke-linejoin="round"/>
+    <path d="M292 384 L272 396 L280 374 Z" fill="#f28a4b" stroke="#2c0806" stroke-width="3" stroke-linejoin="round"/>
+    <g class="ala">
+      <path d="M232 214 C206 176 172 134 120 106 C100 112 78 126 58 150 C70 160 74 176 70 200 C88 194 102 202 108 226 C124 214 142 222 150 248 C164 236 182 242 192 266 C204 258 220 256 234 264 Z" fill="url(#dr-ala)" stroke="#2c0806" stroke-width="4" stroke-linejoin="round"/>
+      <path d="M120 106 C108 134 88 170 70 200 M120 106 C122 146 118 188 108 226 M120 106 C140 152 150 202 150 248 M120 106 C160 156 184 210 192 266" fill="none" stroke="#2c0806" stroke-width="3" opacity=".7"/>
+      <path d="M232 214 C206 176 172 134 120 106" fill="none" stroke="#f28a4b" stroke-width="7" stroke-linecap="round"/>
+      <path d="M120 106 L108 84 L130 100 Z" fill="#f4e3b8" stroke="#2c0806" stroke-width="2.5"/>
+    </g>
+    <g transform="translate(488 0) scale(-1 1)"><g class="ala">
+      <path d="M232 214 C206 176 172 134 120 106 C100 112 78 126 58 150 C70 160 74 176 70 200 C88 194 102 202 108 226 C124 214 142 222 150 248 C164 236 182 242 192 266 C204 258 220 256 234 264 Z" fill="url(#dr-ala)" stroke="#2c0806" stroke-width="4" stroke-linejoin="round"/>
+      <path d="M120 106 C108 134 88 170 70 200 M120 106 C122 146 118 188 108 226 M120 106 C140 152 150 202 150 248 M120 106 C160 156 184 210 192 266" fill="none" stroke="#2c0806" stroke-width="3" opacity=".7"/>
+      <path d="M232 214 C206 176 172 134 120 106" fill="none" stroke="#f28a4b" stroke-width="7" stroke-linecap="round"/>
+      <path d="M120 106 L108 84 L130 100 Z" fill="#f4e3b8" stroke="#2c0806" stroke-width="2.5"/>
+    </g></g>
+    <path d="M214 288 C202 300 200 318 208 328 M274 288 C286 300 288 318 280 328" fill="none" stroke="#9c2417" stroke-width="15" stroke-linecap="round"/>
+    <path d="M198 326 l-4 15 M207 330 l0 16 M216 327 l6 14 M290 326 l4 15 M281 330 l0 16 M272 327 l-6 14" stroke="#f4e3b8" stroke-width="5" stroke-linecap="round"/>
+    <path d="M244 176 C222 188 206 220 208 254 C210 288 228 312 244 316 C260 312 278 288 280 254 C282 220 266 188 244 176 Z" fill="url(#dr-corpo)" stroke="#2c0806" stroke-width="4"/>
+    <path d="M226 226 Q244 236 262 226 M222 246 Q244 258 266 246 M223 266 Q244 278 265 266 M229 286 Q244 296 259 286" fill="none" stroke="#ffc27a" stroke-width="5" stroke-linecap="round"/>
+    <path d="M226 212 C224 184 228 164 232 150 L256 150 C260 164 264 184 262 212 Z" fill="url(#dr-corpo)" stroke="#2c0806" stroke-width="4"/>
+    <path d="M224 118 C212 104 206 90 208 76 C218 86 230 96 238 106 Z M264 118 C276 104 282 90 280 76 C270 86 258 96 250 106 Z" fill="#f4e3b8" stroke="#2c0806" stroke-width="3" stroke-linejoin="round"/>
+    <path d="M244 100 C224 102 214 118 218 134 C220 146 228 152 230 164 C232 176 238 182 244 184 C250 182 256 176 258 164 C260 152 268 146 270 134 C274 118 264 102 244 100 Z" fill="#c93a24" stroke="#2c0806" stroke-width="4"/>
+    <path d="M222 128 L240 137 L226 142 Z M266 128 L248 137 L262 142 Z" fill="#ffe36b" stroke="#2c0806" stroke-width="2.5" stroke-linejoin="round"/>
+    <path d="M237 166 l-1 4 M251 166 l1 4" stroke="#2c0806" stroke-width="4" stroke-linecap="round"/>
+  </svg>`;
+
+const SVG_FIAMMA = `<svg viewBox="0 0 60 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <path d="M34 0 C38 24 58 38 56 66 C55 88 42 99 29 99 C14 99 3 87 4 68 C5 52 16 46 18 30 C24 36 26 42 26 48 C34 36 36 18 34 0 Z" fill="#f2541b"/>
+  <path d="M33 34 C36 50 47 56 46 73 C45 88 38 95 29 95 C19 95 13 87 14 74 C15 64 21 62 22 54 C26 58 27 61 27 65 C32 56 34 46 33 34 Z" fill="#ffb02e"/>
+  <path d="M31 62 C33 70 38 73 37 81 C36 89 33 92 29 92 C24 92 21 88 22 81 C23 75 28 72 31 62 Z" fill="#fff3b8"/></svg>`;
+
+function nuoviRukh(nuova) {
+  const nuovi = ((nuova && nuova.rukh_nati) || []).filter((l) => !orbGiaVisti.has(l.chiave));
+  nuovi.forEach((l) => orbGiaVisti.add(l.chiave));
+  return matchMedia("(prefers-reduced-motion: reduce)").matches ? [] : nuovi;
+}
+
+function schiudiUovo(l) {
+  const [carta] = carteSulTavolo([l.carta]);
+  const DURATA = 5600, s = scena();
+  const vv = window.visualViewport || { offsetLeft: 0, offsetTop: 0, width: innerWidth, height: innerHeight };
+  const cx = vv.offsetLeft + vv.width / 2, cy = vv.offsetTop + vv.height * .54;
+  const u = Math.min(vv.height * .4, vv.width * .5, 380);  // altezza dell'uovo
+  const posto = (w, h, dy = 0) => ({ left: `${cx - w / 2}px`, top: `${cy - h / 2 + dy}px`, width: `${w}px`, height: `${h}px` });
+  const parte = (radice, sel) => [...radice.querySelectorAll(sel)];
+  s.metti("", {}, { innerHTML: SVG_COLORI_DRAGO });
+  s.anima(s.metti("notte-del-drago"), [{ opacity: 0 }, { opacity: 1, offset: .08 }, { opacity: 1, offset: .86 }, { opacity: 0 }], { duration: DURATA });
+  s.anima(s.metti("bagliore-drago", posto(u * 2.4, u * 2.4)), [{ opacity: 0, transform: "scale(.4)" },
+    { opacity: .5, transform: "scale(.6)", offset: .25 }, { opacity: 1, transform: "scale(1)", offset: .34 },
+    { opacity: .7, transform: "scale(.8)", offset: .5 }, { opacity: 1, transform: "scale(1.25)", offset: .68 }, { opacity: 0, transform: "scale(1)" }],
+    { duration: DURATA });
+
+  // il drago adulto sta dietro, il draghetto dentro il guscio, davanti la metà di sotto e il cappuccio
+  const drago = s.metti("pezzo-drago", posto(u * 1.75, u * 1.75 * .85, -u * .12), { innerHTML: SVG_DRAGO });
+  const cucciolo = s.metti("pezzo-drago", posto(u * .62, u * .67, -u * .1), { innerHTML: SVG_DRAGHETTO });
+  const wU = u * .842;
+  const sotto = s.metti("pezzo-drago", posto(wU, u), { innerHTML: mezzoGuscio("guscio-sotto", false) });
+  const sopra = s.metti("pezzo-drago", posto(wU, u), { innerHTML: mezzoGuscio("guscio-sopra", true) });
+
+  // 0 - 1,8 s: l'uovo arriva, trema sempre di più, le crepe si aprono con la luce dentro
+  const tremito = [{ transform: "scale(.3)", opacity: 0, offset: 0 }, { transform: "scale(1.06)", opacity: 1, offset: .18 }, { transform: "scale(1)", offset: .25 }];
+  [[.33, -4], [.38, 4], [.43, 0], [.55, -6], [.6, 7], [.65, -5], [.7, 0], [.8, -9], [.84, 9], [.88, -9], [.92, 9], [.96, -5]]
+    .forEach(([offset, gradi]) => tremito.push({ transform: `rotate(${gradi}deg)`, offset }));
+  tremito.push({ transform: "rotate(0)", opacity: 1, offset: 1 });
+  s.anima(sotto, tremito, { duration: 1800 });
+  s.anima(sopra, tremito, { duration: 1800 });
+  parte(sopra, ".crepa, .crepa-luce").forEach((c) => s.anima(c, [{ strokeDashoffset: 1 }, { strokeDashoffset: .62, offset: .3 },
+    { strokeDashoffset: .55, offset: .5 }, { strokeDashoffset: .2, offset: .7 }, { strokeDashoffset: 0 }], { duration: 1200, delay: 600 }));
+
+  // 1,8 s: il guscio salta
+  s.anima(s.metti("lampo-drago"), [{ opacity: 0 }, { opacity: .85, offset: .2 }, { opacity: 0 }], { duration: 450, delay: 1750 });
+  s.anima(sopra, [{ transform: "translate(0,0) rotate(0)", opacity: 1 }, { transform: `translate(${u * .35}px, ${-u * .75}px) rotate(70deg)`, opacity: 1, offset: .5 },
+    { transform: `translate(${u * .8}px, ${u * .3}px) rotate(200deg)`, opacity: 0 }], { duration: 1000, delay: 1800, easing: "ease-out", fill: "forwards" });
+  for (let k = 0; k < 16; k++) {
+    const g = s.metti("scheggia-guscio", { left: `${cx + caso(-.35, .35) * u}px`, top: `${cy - u * .02}px`, width: `${caso(8, 20)}px`, height: `${caso(8, 18)}px` });
+    const dx = caso(-1, 1) * u;
+    s.anima(g, [{ opacity: 0, transform: "translate(0,0)" }, { opacity: 1, transform: `translate(${dx * .5}px, ${-caso(.3, .8) * u}px) rotate(200deg)`, offset: .4 },
+      { opacity: 0, transform: `translate(${dx}px, ${u * .6}px) rotate(560deg)` }], { duration: caso(800, 1200), delay: 1800 });
+  }
+
+  // 1,9 - 3,3 s: spunta il draghetto, si guarda intorno, sbatte gli occhi e le alucce
+  s.anima(cucciolo, [{ transform: `translateY(${u * .42}px) scale(.8)`, opacity: 0, offset: 0 }, { opacity: 1, offset: .04 },
+    { transform: `translateY(${-u * .06}px) scale(1.04)`, offset: .2 }, { transform: "translateY(0) scale(1)", offset: .28 },
+    { transform: "rotate(-7deg)", offset: .42 }, { transform: "rotate(7deg)", offset: .56 }, { transform: "rotate(0)", offset: .66 },
+    { transform: `translateY(${-u * .12}px) scale(1.15)`, opacity: 1, filter: "brightness(1.2)", offset: .82 },
+    { transform: `translateY(${-u * .2}px) scale(1.7)`, opacity: 0, filter: "brightness(2.2)", offset: 1 }], { duration: 1900, delay: 1850, easing: "ease-out" });
+  parte(cucciolo, ".occhi").forEach((o) => s.anima(o, [{ transform: "scaleY(.1)" }, { transform: "scaleY(1)", offset: .3 }, { transform: "scaleY(1)", offset: .7 },
+    { transform: "scaleY(.1)", offset: .76 }, { transform: "scaleY(1)", offset: .82 }, { transform: "scaleY(1)" }], { duration: 1000, delay: 2050 }));
+  parte(cucciolo, ".alina").forEach((a) => s.anima(a, [{ transform: "rotate(0)" }, { transform: "rotate(26deg)" }, { transform: "rotate(0)" }],
+    { duration: 240, delay: 2350, iterations: 5 }));
+  s.anima(sotto, [{ opacity: 1, transform: "scale(1)" }, { opacity: 0, transform: `translateY(${u * .15}px) scale(1.1)` }],
+    { duration: 400, delay: 3300, fill: "forwards" });
+
+  // 3,2 - 4,6 s: le fiamme girano intorno e il draghetto diventa grande
+  for (let k = 0; k < 34; k++) {
+    const f = s.metti("fiamma-drago", { left: `${cx - u * .06}px`, top: `${cy}px`, width: `${u * caso(.08, .16)}px`, height: `${u * caso(.16, .3)}px` }, { innerHTML: SVG_FIAMMA });
+    const giro = caso(0, 6.28), raggio = u * caso(.45, .85), passi = [];
+    for (let n = 0; n <= 6; n++) {
+      const a = giro + n * .75, su = u * (.45 - n * .17);
+      passi.push({ transform: `translate(${Math.cos(a) * raggio}px, ${su + Math.sin(a) * raggio * .25}px) rotate(${Math.cos(a) * -18}deg) scale(${1.2 - n * .13})`,
+        opacity: n === 0 || n === 6 ? 0 : .95 });
+    }
+    s.anima(f, passi, { duration: caso(900, 1300), delay: 3000 + caso(0, 700) });
+  }
+  s.anima(drago, [{ transform: "scale(.35)", opacity: 0, filter: "brightness(2.2)" }, { opacity: 1, offset: .35 },
+    { transform: "scale(1.12)", opacity: 1, filter: "brightness(1.15)", offset: .8 }, { transform: "scale(1)", opacity: 1, filter: "brightness(1)" }],
+    { duration: 850, delay: 3450, easing: "ease-out" });
+  parte(drago, ".ala").forEach((a) => s.anima(a, [{ transform: "rotate(-34deg) scaleX(.72)" }, { transform: "rotate(6deg) scaleX(1.03)", offset: .45 },
+    { transform: "rotate(0) scaleX(1)", offset: .6 }, { transform: "rotate(-20deg) scaleX(.88)", offset: .8 }, { transform: "rotate(0) scaleX(1)" }],
+    { duration: 1000, delay: 3500, iterations: 2, easing: "ease-in-out" }));
+  s.anima(document.querySelector("main"), [{ transform: "translate(0,0)" }, { transform: "translate(-5px,3px)" }, { transform: "translate(5px,-3px)" },
+    { transform: "translate(-3px,-2px)" }, { transform: "translate(0,0)" }], { duration: 300, delay: 3900, iterations: 2, fill: "none" });
+  const scritta = s.metti("scritta-spazzata scritta-drago", { left: `${cx}px`, top: `${vv.offsetTop + vv.height * .12}px` }, { textContent: "RUKH 4/4" });
+  s.anima(scritta, [{ opacity: 0, transform: "translate(-50%,-50%) scale(1.8)" }, { opacity: 1, transform: "translate(-50%,-50%) scale(1)", offset: .25 },
+    { opacity: 1, transform: "translate(-50%,-50%) scale(1)", offset: .75 }, { opacity: 0, transform: "translate(-50%,-50%) scale(1)" }], { duration: 1500, delay: 3800 });
+
+  // 4,9 s: vola sulla sua carta (se nel frattempo non è già andata via)
+  let arrivo = `translateY(${-vv.height}px) scale(.5)`;
+  if (carta) {
+    const r = carta.getBoundingClientRect();
+    const centro = { x: parseFloat(drago.style.left) + parseFloat(drago.style.width) / 2, y: parseFloat(drago.style.top) + parseFloat(drago.style.height) / 2 };
+    arrivo = `translate(${r.left + r.width / 2 - centro.x}px, ${r.top + r.height * .36 - centro.y}px) scale(${r.width / parseFloat(drago.style.width)})`;
+    s.anima(carta, [{ opacity: 0 }, { opacity: 0, offset: .97 }, { opacity: 1 }], { duration: DURATA, fill: "none" });
+    s.anima(s.metti("arrivo-drago", { left: `${r.left - r.width * .5}px`, top: `${r.top + r.height / 2 - r.width}px`, width: `${r.width * 2}px`, height: `${r.width * 2}px` }),
+      [{ opacity: 0, transform: "scale(.2)" }, { opacity: 1, transform: "scale(.7)", offset: .3 }, { opacity: 0, transform: "scale(1.5)" }], { duration: 600, delay: DURATA - 150 });
+  }
+  s.anima(drago, [{ transform: "scale(1)", opacity: 1 }, { transform: `translateY(${-u * .12}px) scale(1.06)`, opacity: 1, offset: .25 },
+    { transform: arrivo, opacity: 1, offset: .92 }, { transform: arrivo, opacity: 0 }], { duration: 800, delay: 4900, easing: "ease-in", fill: "forwards" });
+  return s.fine();
 }
 
 const SVG_PIUMA = `<svg viewBox="0 0 20 60" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">

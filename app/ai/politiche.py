@@ -316,6 +316,19 @@ def terre_avvelenate(p: Partita, nome: str) -> list[tuple[Carta, int]]:
     return sorted(((t, n) for t, n in terre if n), key=lambda x: -x[1])
 
 
+def artefatto_da_tappare(p: Partita, nome: str, fonte: Carta) -> Carta | None:
+    """Relic Barrier nel mantenimento avversario: l'artefatto stappato che da tappato non serve più in quel turno
+    (abilità con {T}, poi mana). Gli altri (Black Vise, Juggernaut già visto tra le creature) non cambiano."""
+    def peso(t: Carta) -> float:
+        if any(a.tappa for a in analizza_abilita(t)):
+            return 10 + valore_carta(t)
+        prodotto = mana.mana_prodotto(t)
+        return 0 if prodotto is None or prodotto.sacrifica else 1 + prodotto.quantita
+    possibili = [t for t in p.avversario_di(nome)[Zona.CAMPO] if not t.tappata and peso(t) > 0
+                 and bersaglio_legale(p, "artefatto", f"carta:{t.id}", fonte)]
+    return max(possibili, key=peso, default=None)
+
+
 def tappa_il_veleno(p: Partita, nome: str, fonte: Carta, tipo_bersaglio: str) -> list[str] | None:
     """Icy Manipulator, Twiddle: tappare la terra avvelenata avversaria (Psychic Venom fa i danni). Subito se i danni
     la finiscono, altrimenti alla fine del turno avversario (Icy si stappa nel suo turno: è gratis)."""
@@ -1006,6 +1019,8 @@ def scegli_abilita(p: Partita, nome: str):
                 veleno = [t for t, _ in terre_avvelenate(p, nome) if bersaglio_legale(p, ab.bersaglio, f"carta:{t.id}", c)]
                 if veleno:  # niente creature da fermare: la terra avvelenata (danni e un mana in meno)
                     return c, ab, [f"carta:{veleno[0].id}"]
+                if ab.bersaglio == "artefatto" and (artefatto := artefatto_da_tappare(p, nome, c)):  # Relic Barrier
+                    return c, ab, [f"carta:{artefatto.id}"]
             if ab.tipo == "tappa" and (veleno := tappa_il_veleno(p, nome, c, ab.bersaglio)):
                 return c, ab, veleno
     return None

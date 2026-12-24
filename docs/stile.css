@@ -27,6 +27,7 @@ button.secondario { background: #0004; color: var(--testo); border: 1px solid #f
 .carta:hover { z-index: 2; }
 .faccia-testo { width: 100%; height: 100%; border-radius: inherit; background: var(--carta); color: var(--inchiostro);
   border: 4px solid #2a2118; padding: 4px; font-size: 10px; line-height: 1.2; overflow: hidden; display: flex; flex-direction: column; gap: 3px; }
+.faccia-testo.pedina-R { background: #e9b49a; }  /* il Bird di Rukh Egg */
 .faccia-testo .riga-nome { display: flex; justify-content: space-between; gap: 2px; font-size: 10.5px; }
 .faccia-testo .riga-tipo { font-style: italic; border-top: 1px solid #0003; border-bottom: 1px solid #0003; padding: 1px 0; }
 .faccia-testo .riga-testo { white-space: pre-line; opacity: .9; }

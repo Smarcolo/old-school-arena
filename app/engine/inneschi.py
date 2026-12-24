@@ -21,6 +21,7 @@ Effetti:  «NAME deals N damage to you» · «you lose N life» · «you gain N 
           «sacrifice NAME» · «sacrifice NAME unless you pay {..}» · «NAME deals N damage to you unless you pay {..}»
           «that player gets a poison counter» · «that player gets N poison counters» (anche «two», «three»)
           «you may pay {..}. If you do, untap NAME» (Mana Vault)
+          «create a 4/4 red Bird creature token with flying at the beginning of the next end step» (Rukh Egg)
           «unless you pay {..}, tap NAME and sacrifice a land of an opponent's choice» (Demonic Hordes)
 """
 import re
@@ -75,6 +76,8 @@ def _effetti(nome: str) -> list[tuple[re.Pattern, str]]:
         (re.compile(r"^target non-Wall creature an opponent controls gains forestwalk until your next upkeep$", re.I), "erhnam"),
         (re.compile(r"^that player discards a card at random$", re.I), "scarta_caso"),
         (re.compile(r"^add ((?:\{C\})+)$", re.I), "aggiungi_incolore"),
+        (re.compile(r"^create a 4/4 red Bird creature token with flying at the beginning of the next end step$", re.I),
+         "uovo_di_rukh"),
         (re.compile(r"^that player gets (a|one|two|three|\d+) poison counters?$", re.I), "veleno"),
     ]
 

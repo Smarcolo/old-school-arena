@@ -193,6 +193,16 @@ def metti_inneschi(partita: Partita, momento: str) -> None:
     partita.priorita = partita.attivo
 
 
+def _schiudi_le_uova(partita: Partita) -> None:
+    """Rukh Egg: all'inizio della fase finale ogni uovo morto prima mette in pila il suo innesco ritardato. Vale anche
+    se nel frattempo l'uovo ha lasciato il cimitero; se muore durante la fase finale si aspetta la prossima."""
+    uova, partita.uova_schiuse = partita.uova_schiuse, ()
+    attivo = partita.giocatore_attivo.nome
+    for chi, uovo in sorted(uova, key=lambda u: u[0] != attivo):  # prima quelle del giocatore attivo
+        _metti_innesco(partita, chi, uovo, Innesco("Create a 4/4 red Bird creature token with flying.", "finale",
+                                                   "ogni", "nasce_il_rukh"))
+
+
 def _risolvi_innesco(partita: Partita, oggetto: OggettoPila) -> None:
     inn, carta, chi = oggetto.innesco, oggetto.carta, oggetto.controllore
     quel_giocatore = oggetto.giocatore_del_turno or chi
@@ -284,6 +294,16 @@ def _risolvi_innesco(partita: Partita, oggetto: OggettoPila) -> None:
                 carta.sogni = carta.sogni + 1 if massimo is None else min(massimo, carta.sogni + 1)
                 _log(partita, chi, "segnalino", f"{carta.nome} prende un segnalino sogno (ora {carta.sogni})",
                      carta=carta.id)
+        case "uovo_di_rukh":  # innesco ritardato: il Bird arriva «at the beginning of the next end step»
+            partita.uova_schiuse = (*partita.uova_schiuse, (chi, carta))
+            _log(partita, chi, "uovo", f"{carta.nome}: all'inizio della prossima fase finale {chi} avrà un Bird 4/4 "
+                                       f"volante", carta=carta.id)
+        case "nasce_il_rukh":
+            uccello = Carta("Bird", "Creature — Bird", "", 4, 4, "Flying", proprietario=chi, pedina=True,
+                            colori_pedina="R")
+            _log(partita, chi, "pedina", f"{carta.nome} crea una pedina Bird rossa 4/4 volante per {chi}",
+                 carta=uccello.id)
+            _entra_in_campo(partita, chi, uccello)
         case "urlo":
             _urlo(partita, oggetto)
         case "kudzu":
@@ -1888,6 +1908,7 @@ def _automatismi_fase(partita: Partita) -> None:
             aggiungi_mana(partita, m[0], "C", m[1], "(Mana Drain)")
     elif partita.fase == Fase.FINALE:
         metti_inneschi(partita, "finale")
+        _schiudi_le_uova(partita)
     elif partita.fase == Fase.COMBATTIMENTO:
         from app.engine import combattimento
         combattimento.inizia(partita)

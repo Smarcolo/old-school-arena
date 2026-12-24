@@ -10,7 +10,7 @@
 - «The next time a red source of your choice would deal damage to you this turn, prevent that damage.»
   (Circle of Protection, anche «an artifact source»)                                       -> circolo
 - «Draw a card.» (+ «Activate only if you have exactly seven cards in your hand.»)       -> pesca
-- «Tap target artifact, creature, or land.»                                              -> tappa
+- «Tap target artifact, creature, or land.» (Icy Manipulator), «Tap target artifact.» (Relic Barrier) -> tappa
 - «Target player mills two cards.» (Millstone)                                           -> macina
 - «Exchange life totals with target opponent. Activate only during your upkeep.»          -> scambia_vita
 - «Destroy all artifacts, creatures, and enchantments.» (Nevinyrral's Disk)              -> distruggi_tutto
@@ -57,7 +57,8 @@ _SINDBAD = "Draw a card and reveal it. If it isn't a land card, discard it."
 _CIRCOLO = re.compile(r"^The next time an? (?P<colore>white|blue|black|red|green|artifact) source of your choice would "
                       r"deal damage to you this turn, prevent that damage\.$")
 _COLORI_CIRCOLO = {"white": "W", "blue": "U", "black": "B", "red": "R", "green": "G", "artifact": "A"}
-_TAPPA = re.compile(r"^Tap target artifact, creature, or land\.$")
+_TAPPA = re.compile(r"^Tap target (?P<cosa>artifact, creature, or land|artifact)\.$")
+_TAPPABILI = {"artifact, creature, or land": "artefatto_creatura_o_terra", "artifact": "artefatto"}
 _DISTRUGGI_TUTTO = "Destroy all artifacts, creatures, and enchantments."
 _TURNO_EXTRA = "Take an extra turn after this one."
 _NEUTRALIZZA = re.compile(r"^Counter target (?P<colore>white|blue|black|red|green) spell\.$")
@@ -202,8 +203,8 @@ def _analizza_abilita(carta: Carta) -> list[AbilitaAttivata]:
             testo = re.sub(rf"{re.escape(carta.nome)}|this creature", pd["nome"], pd["testo"] or "")
             trovate.append(AbilitaAttivata(**base, tipo="pedina", forza=int(pd["f"]), costituzione=int(pd["c"]),
                                            tipo_animato=pd["nome"], testo_pedina=testo))
-        elif _TAPPA.match(effetto):
-            trovate.append(AbilitaAttivata(**base, tipo="tappa", bersaglio="artefatto_creatura_o_terra"))
+        elif ta := _TAPPA.match(effetto):
+            trovate.append(AbilitaAttivata(**base, tipo="tappa", bersaglio=_TAPPABILI[ta["cosa"]]))
         elif (an := _ANIMA.match(effetto)) and _di_se_stessa(an["nome"], carta):
             tipi = an["tipi"].split()
             sottotipo = " ".join(t for t in tipi if t not in ("artifact", "Artifact"))

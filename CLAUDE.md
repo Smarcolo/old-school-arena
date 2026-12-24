@@ -1126,3 +1126,21 @@ contro un'avversaria AI, con un giudice che risponde sulle regole e comandi scri
 - «Ashnod più di uno non va su una creatura»: è la carta («target nonartifact creature»: dopo il primo è un artefatto).
   Il tavolo ora lo dice (`attivabili[].senza_bersagli` + `motivo`; `giaArtefatto` in app.js toccando la creatura) e
   Transmogrant non sceglie più da solo l'unico bersaglio possibile (poteva essere la creatura dell'avversaria).
+
+## Rukh Egg, Relic Barrier e bersagli toccando la carta (2026-12-24)
+- Marco: «rukh egg non va, e neanche relic barrier. il bersaglio lo scelgo sempre indicando la carta in gioco, no menu a
+  tendina». REGOLA DEL TAVOLO: bersagli, sacrifici e scelte tra carte visibili si fanno SEMPRE toccando la carta (o la
+  scheda del giocatore, o la magia in pila), illuminata; mai `<select>` né menu con i nomi delle carte, e mai un
+  bersaglio scelto da solo perché è l'unico (eccezioni: `BERSAGLIO_OVVIO` e «target opponent», che è uno solo).
+- `app.js`: `chiediBersaglio` anche per Chaos Orb, Atog / Diamond Valley e Millstone (prima menu); `sceltaInGioco`
+  (id → comando) per le Scelte "scegli" con carte in campo, in mano o in pila (`id_carta` nella vista della pila) e per il
+  banding, `classeScelta` le illumina, `toccaScelta` risponde. Le carte del grimorio (Demonic Tutor, Transmute Artifact)
+  in un pop-up con le immagini (`disegnaSceltaDalGrimorio`). Pulsanti solo per risposte che non sono una carta
+  (Worms of the Earth, Old Man of the Sea, «nessuna»).
+- Rukh Egg: innesco «muore» con effetto «uovo_di_rukh» → `Partita.uova_schiuse` → `azioni._schiudi_le_uova` all'inizio
+  della prossima fase finale (morto durante la fase finale: quella dopo). Il Bird va a chi controllava l'uovo;
+  `Carta.colori_pedina` = "R", perché una pedina non ha un costo da cui leggere il colore.
+- Relic Barrier: `abilita._TAPPA` legge anche «Tap target artifact.». Regia: `puo_tappare_nel_mantenimento` (anche Icy
+  Manipulator) ti ferma nel mantenimento dell'avversaria se ha qualcosa di stappato da tappare; Relic Barrier non ferma il
+  turno se può tappare solo sé stessa. AI: `politiche.artefatto_da_tappare`.
+- Test: `tests/test_rukh_egg_relic_barrier.py`; prova nel browser: scenari «bersagli» e «scelte».

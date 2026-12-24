@@ -52,15 +52,46 @@ function eBersaglioValido(arg) {
   return !bersagliValidi || [...bersagliValidi].some((r) => argomentoBersaglio(r) === arg);
 }
 
-// Inizia la scelta del bersaglio. `automatico`: con un solo bersaglio legale lo sceglie da solo (abilità come la
-// pompa di Mishra's Factory, che spesso può bersagliare solo se stessa).
-function chiediBersaglio(cmd, bersagli, nome, automatico = false) {
+// Le scelte tra carte che si vedono (Balance, The Abyss, Erhnam Djinn, scarti...) si fanno toccando la carta: id della
+// carta → comando da mandare. null se non c'è una scelta così (le carte del grimorio e del cimitero hanno un pop-up).
+function sceltaInGioco() {
+  const sc = partita && partita.richiesta === "scelta" ? partita.scelta : null;
+  if (!sc) return null;
+  if (sc.tipo === "danni") return new Map(sc.candidate.map((c) => [c.id, `danni su ${c.id}`]));  // banding
+  if (sc.tipo !== "cerca" || sc.dal_cimitero) return null;
+  const visibili = new Set([...partita.giocatori.flatMap((g) => g.campo), ...partita.giocatori[0].mano].map((c) => c.id)
+    .concat(partita.pila.map((o) => o.id_carta)));
+  const carte = sc.carte.filter((c) => visibili.has(c.id));
+  return carte.length ? new Map(carte.map((c) => [c.id, `scelgo ${c.id}`])) : null;
+}
+
+// Demonic Tutor, Transmute Artifact: le carte da scegliere stanno nel grimorio, si vedono solo nel pop-up
+function sceltaDalGrimorio() {
+  const sc = partita && partita.richiesta === "scelta" ? partita.scelta : null;
+  return Boolean(sc && sc.tipo === "cerca" && !sc.dal_cimitero && !sceltaInGioco() && sc.carte.some((c) => c.tipo));
+}
+
+// Classe di una carta (o di una magia in pila) mentre si sceglie toccando: illuminata se si può scegliere, spenta se no.
+function classeScelta(id, idCarta = id) {
+  if (bersagliValidi) return eBersaglioValido(id) ? "bersaglio-valido" : "non-bersaglio";
+  const scelta = magiaInAttesa ? null : sceltaInGioco();
+  return scelta ? (scelta.has(idCarta) ? "bersaglio-valido" : "non-bersaglio") : "";
+}
+
+function toccaScelta(id) {
+  const comando = sceltaInGioco().get(id);
+  if (!comando) return avvisa("Questa carta non si può scegliere: tocca una di quelle illuminate.");
+  invia(comando);
+}
+
+// Inizia la scelta del bersaglio, sempre toccando la carta (o il giocatore, o la magia in pila) sul tavolo: mai un menu,
+// e mai da solo anche se il bersaglio possibile è uno (Marco, 2026-12-24). `cosa`: la frase, se non è un bersaglio.
+function chiediBersaglio(cmd, bersagli, nome, cosa = "") {
   if (!bersagli || !bersagli.length) return avvisa(`${nome}: in questo momento non c'è nessun bersaglio legale.`);
-  if (automatico && bersagli.length === 1) return invia(`${cmd} su ${argomentoBersaglio(bersagli[0])}`);
   magiaInAttesa = cmd;
   bersagliValidi = new Set(bersagli);
   document.body.classList.add("mirino");
-  avvisa(`Scegli il bersaglio di ${nome}: sono evidenziati quelli possibili (Esc o «Annulla» per tornare indietro).`);
+  avvisa(`${cosa || `Tocca il bersaglio di ${nome}`}: sono illuminati quelli possibili (Esc o «Annulla» per tornare indietro).`);
   disegna();
 }
 
@@ -130,7 +161,7 @@ function nomeCarta(id) {
 const immaginiNonDisponibili = new Set();
 
 function facciaTestuale(c) {
-  return el("div", { className: "faccia-testo" },
+  return el("div", { className: "faccia-testo" + (c.colori_pedina ? ` pedina-${c.colori_pedina}` : "") },
     el("div", { className: "riga-nome" }, el("b", { textContent: c.nome }), el("span", { textContent: c.costo || "" })),
     el("div", { className: "riga-tipo", textContent: c.tipo || "" }),
     el("div", { className: "riga-testo", textContent: c.testo || "" }));
@@ -155,7 +186,7 @@ function cartaEl(c, azione) {
     comb && comb.attaccanti.includes(c.id) && "attaccante", comb && comb.bloccanti.includes(c.id) && "bloccante",
     (attaccantiScelti.has(c.id) || inFondoScelte.has(c.id) || bloccanteScelto === c.id || blocchiScelti.some(([, b]) => b === c.id)
       || sceltaCimitero === c.id) && "selezionata",
-    bersagliValidi && (eBersaglioValido(c.id) ? "bersaglio-valido" : "non-bersaglio")];
+    classeScelta(c.id)];
   const e = el("div", { className: classi.filter(Boolean).join(" ") }, faccia(c));
   e.dataset.carta = c.nome;
   e.dataset.id = c.id;
@@ -185,6 +216,7 @@ function cartaEl(c, azione) {
 
 function suCampo(c, mio) {
   if (magiaInAttesa) return scegliBersaglio(c.id);
+  if (sceltaInGioco()) return toccaScelta(c.id);
   if (partita.richiesta === "attaccanti" && mio && c.forza != null) {
     attaccantiScelti.has(c.id) ? attaccantiScelti.delete(c.id) : attaccantiScelti.add(c.id);
     return disegna();
@@ -205,10 +237,7 @@ function suCampo(c, mio) {
   const opzioni = [];
   if (c.puo_attaccare) opzioni.push([attaccantiScelti.has(c.id) ? "Non attaccare" : "⚔ Attacca", () => scegliAttaccante(c)]);
   (c.attivabili || []).forEach((a, i) => {
-    if (a.ora && a.tipo === "macina") {  // Millstone: anche sul proprio grimorio (es. per riempire il cimitero)
-      opzioni.push([`Macina l'avversaria`, () => invia(`attiva ${c.id} ${i + 1} su avversaria`)],
-        [`Macina il tuo grimorio`, () => invia(`attiva ${c.id} ${i + 1} su me`)]);
-    } else if (a.ora) opzioni.push([`Attiva ${descriviAbilita(a.testo)}`, () => attivaAbilita(c, a, i)]);
+    if (a.ora) opzioni.push([`Attiva ${descriviAbilita(a.testo)}`, () => attivaAbilita(c, a, i)]);
     // abilità che ora non si può usare per mancanza di mana: si vede lo stesso, con il motivo
     else if (a.motivo && a.motivo.includes("mana")) opzioni.push([`✕ ${descriviAbilita(a.testo)}`, () => avvisa(a.motivo)]);
     if (a.in_combattimento) opzioni.push(["⚔ Anima e vai al combattimento", () => animaInCombattimento(c, i)]);
@@ -257,26 +286,18 @@ async function animaInCombattimento(c, i) {
 
 function attivaAbilita(c, a, i) {
   const cmd = `attiva ${c.id} ${i + 1}`;
-  // «Sacrifice an artifact / a creature» (Atog...): un menu con i tuoi artefatti (o creature) e scegli tu
+  // «Sacrifice an artifact / a creature» (Atog...): tocchi sul tavolo il tuo artefatto (o la creatura) da sacrificare
   if (a.sacrifica && !a.bersaglio) {
     const adatte = partita.giocatori[0].campo.filter((x) => a.sacrifica === "artefatto"
       ? /Artifact/.test(x.tipo_attuale || x.tipo) : x.forza != null);
     if (!adatte.length) return avvisa(`Non hai ${a.sacrifica === "artefatto" ? "artefatti" : "creature"} da sacrificare.`);
-    avvisa(`Scegli ${a.sacrifica === "artefatto" ? "l'artefatto" : "la creatura"} da sacrificare per ${c.nome}.`);
-    return apriMenu(c, adatte.map((x) =>
-      [`Sacrifica ${x.nome}${a.tipo === "vita_costituzione" ? ` (+${Math.max(0, x.costituzione)} vita)` : ""}${x.tappata ? " (tappato)" : ""}`, () => invia(`${cmd} su ${x.id}`)]));
+    return chiediBersaglio(cmd, adatte.map((x) => `carta:${x.id}`), c.nome,
+      `Tocca ${a.sacrifica === "artefatto" ? "l'artefatto" : "la creatura"} da sacrificare per ${c.nome}`
+        + (a.tipo === "vita_costituzione" ? " (guadagni vita pari alla sua costituzione)" : ""));
   }
   if (a.bersaglio === "avversario" || (a.bersaglio && BERSAGLIO_OVVIO[c.nome])) return invia(`${cmd} su avversaria`);
-  // Chaos Orb: un menu con i permanenti dell'avversaria (o tocca una carta sul tavolo), poi l'Orb vola e la distrugge
-  if (a.tipo === "chaos_orb") {
-    const suoi = partita.giocatori[1].campo;
-    avvisa(`Su quale carta lanci ${c.nome}?`);
-    return apriMenu(c, [...suoi.map((x) => [`🌀 Lancia su ${x.nome}`, () => invia(`${cmd} su ${x.id}`)]),
-      ["Scegli un'altra carta sul tavolo", () => {
-        magiaInAttesa = cmd; document.body.classList.add("mirino");
-        avvisa(`Tocca la carta su cui far cadere ${c.nome}.`); disegna();
-      }]]);
-  }
+  // Chaos Orb: tocchi la carta, poi l'Orb vola e la distrugge
+  if (a.tipo === "chaos_orb") return chiediBersaglio(cmd, a.bersagli, c.nome, `Tocca la carta su cui far cadere ${c.nome}`);
   if (a.bersaglio === "creatura_tuo_cimitero") {  // Hell's Caretaker: il pop-up del tuo cimitero, come Regrowth
     if (!a.bersagli || !a.bersagli.length) return avvisa(`${c.nome}: nel tuo cimitero non ci sono creature.`);
     magiaInAttesa = cmd;
@@ -286,8 +307,7 @@ function attivaAbilita(c, a, i) {
     cimiteroAperto = "tu";
     return disegna();
   }
-  if (a.bersaglio) return chiediBersaglio(cmd, a.bersagli, `l'abilità di ${c.nome}`,
-    a.tipo !== "trasmuta");  // Transmogrant mai da solo: l'unica creatura possibile può essere quella dell'avversaria
+  if (a.bersaglio) return chiediBersaglio(cmd, a.bersagli, c.nome);
   invia(cmd);
 }
 
@@ -503,15 +523,15 @@ function disegnaBarraCombattimento() {
          bottone("Mulligan", () => invia("mulligan"))]));
   } else if (partita.richiesta === "scelta" && partita.scelta.tipo === "cerca" && partita.scelta.dal_cimitero) {
     barra.replaceChildren(el("span", { textContent: `${partita.scelta.fonte}: scegli la carta nel riquadro in primo piano.` }));
-  } else if (partita.richiesta === "scelta" && partita.scelta.tipo === "cerca"
-             && partita.scelta.carte.every((c) => /^(resta_tappato|stappa_vecchio):/.test(c.id))) {  // Old Man of the Sea
-    barra.replaceChildren(el("span", { textContent: partita.scelta.testo }),
-      ...partita.scelta.carte.map((c) => bottone(c.nome, () => invia(`scelgo ${c.id}`))));
   } else if (partita.richiesta === "scelta" && partita.scelta.tipo === "cerca") {
-    const sc = partita.scelta;
-    const scelta = el("select", {}, ...sc.carte.map((c) => el("option", { value: c.id, textContent: c.nome })));
-    barra.replaceChildren(el("span", { textContent: sc.testo ? sc.testo.charAt(0).toUpperCase() + sc.testo.slice(1) + "." : `${sc.fonte}: scegli una carta.` }), scelta,
-      bottone("Scegli", () => invia(`scelgo ${scelta.value}`)));
+    // niente menu a tendina: le carte che si vedono si toccano, quelle del grimorio stanno nel pop-up; restano pulsanti
+    // solo le risposte che non sono una carta (Worms of the Earth, Old Man of the Sea, «nessuna» di Kudzu)
+    const sc = partita.scelta, inGioco = sceltaInGioco(), dalGrimorio = sceltaDalGrimorio();
+    const testo = (sc.testo ? sc.testo.charAt(0).toUpperCase() + sc.testo.slice(1) : `${sc.fonte}: scegli una carta`)
+      .replace(/([^.?!])$/, "$1.");
+    barra.replaceChildren(el("span", { textContent: testo + (inGioco ? " Tocca la carta illuminata." : "") }),
+      ...(dalGrimorio ? [bottone("Scegli la carta", () => { grimorioNascosto = false; disegna(); })]
+        : sc.carte.filter((c) => !inGioco || !inGioco.has(c.id)).map((c) => bottone(c.nome, () => invia(`scelgo ${c.id}`)))));
   } else if (partita.richiesta === "scelta" && partita.scelta.tipo === "chain") {
     const sc = partita.scelta;
     barra.replaceChildren(el("span", { textContent: sc.testo }),
@@ -526,8 +546,7 @@ function disegnaBarraCombattimento() {
   } else if (partita.richiesta === "scelta" && partita.scelta.tipo === "danni") {
     const sc = partita.scelta;
     barra.replaceChildren(
-      el("span", { textContent: `Banding: dividi i ${sc.danni} danni di ${sc.fonte}. Tutti su una creatura, oppure scrivi «danni 2 su …, 1 su …».` }),
-      ...sc.candidate.map((c) => bottone(`Tutti su ${c.nome}`, () => invia(`danni su ${c.id}`))));
+      el("span", { textContent: `Banding: dividi i ${sc.danni} danni di ${sc.fonte}. Tocca la creatura che li prende tutti, oppure scrivi «danni 2 su …, 1 su …».` }));
   } else if (partita.richiesta === "scelta") {
     barra.replaceChildren(
       el("span", { textContent: `${partita.scelta.carta}: ${partita.scelta.testo}` }),
@@ -574,6 +593,7 @@ function suMano(c) {
   // scelte tra le carte della mano (scarto a fine turno, Recall...): basta cliccare la carta
   const sc = partita.scelta;
   if (partita.richiesta === "scelta" && sc && sc.carte && sc.carte.some((x) => x.id === c.id)) return invia(`scelgo ${c.id}`);
+  if (!magiaInAttesa && sceltaInGioco()) return toccaScelta(c.id);
   if (partita.richiesta === "mulligan") {
     if (!partita.mulligan.tenuta) return;
     inFondoScelte.has(c.id) ? inFondoScelte.delete(c.id) : inFondoScelte.add(c.id);
@@ -655,7 +675,8 @@ function cosaFare() {
   if (p.richiesta === "mulligan") return "Guarda la tua mano: «Tengo» o «Mulligan».";
   if (p.richiesta === "attaccanti") return "Clicca le tue creature che attaccano, poi «Attacca con le scelte» (o «Nessun attacco»).";
   if (p.richiesta === "bloccanti") return "Clicca una tua creatura e poi l'attaccante che deve bloccare, poi «Conferma blocchi».";
-  if (p.richiesta === "scelta") return "Rispondi alla scelta qui sotto (se riguarda la tua mano puoi cliccare la carta).";
+  if (p.richiesta === "scelta") return sceltaInGioco()
+    ? "Tocca la carta che scegli: sono illuminate quelle possibili." : "Rispondi alla scelta qui sotto.";
   if (p.priorita !== "Tu") return "L'avversaria sta giocando…";
   const carte = [...new Set(giocabiliInMano())];
   const puoi = carte.length ? ` Ora puoi usare: ${carte.join(", ")} (illuminate in verde).` : "";
@@ -852,11 +873,37 @@ function disegnaPopupScelta() {
   const sc = partita && partita.richiesta === "scelta" ? partita.scelta : null;
   const sylvan = Boolean(sc && sc.tipo === "sylvan");
   const recall = Boolean(sc && sc.tipo === "cerca" && sc.dal_cimitero);
-  box.hidden = !(sylvan || recall);
+  const grimorio = sceltaDalGrimorio();
+  if (!grimorio) { sceltaNelGrimorio = null; grimorioNascosto = false; }
+  box.hidden = !(sylvan || recall || (grimorio && !grimorioNascosto));
   if (!sylvan) { sylvanTenute = []; sylvanPer = null; }
   if (!recall) sceltaDalCimitero = null;
   if (sylvan) return disegnaSylvan(box, sc);
   if (recall) return disegnaRiprendiDalCimitero(box, sc);
+  if (grimorio && !grimorioNascosto) return disegnaSceltaDalGrimorio(box, sc);
+}
+
+// Demonic Tutor, Transmute Artifact: le carte del tuo grimorio (una per nome, in ordine alfabetico) in primo piano.
+// «Guarda il tavolo» chiude il riquadro senza rispondere; si riapre dal pulsante nella barra.
+let sceltaNelGrimorio = null, grimorioNascosto = false;
+
+function disegnaSceltaDalGrimorio(box, sc) {
+  const scelta = sc.carte.find((c) => c.id === sceltaNelGrimorio);
+  const conferma = bottone("Conferma", () => invia(`scelgo ${sceltaNelGrimorio}`));
+  conferma.disabled = !scelta;
+  const scorsa = box.querySelector(".popup-scelta") ? box.querySelector(".popup-scelta").scrollTop : 0;
+  box.replaceChildren(el("div", { className: "riquadro popup-scelta" },
+    el("h2", { textContent: sc.testo.charAt(0).toUpperCase() + sc.testo.slice(1) }),
+    el("div", { className: "griglia-cimitero" }, ...sc.carte.map((c) => {
+      const carta = el("div", { className: "carta" + (c.id === sceltaNelGrimorio ? " selezionata" : "") }, faccia(c));
+      carta.dataset.carta = c.nome;
+      carta.dataset.id = c.id;
+      carta.onclick = () => { sceltaNelGrimorio = sceltaNelGrimorio === c.id ? null : c.id; disegna(); };
+      return carta;
+    })),
+    el("p", { className: "dettaglio", textContent: scelta ? `Scelta: ${scelta.nome}.` : "Tocca la carta che vuoi." }),
+    el("div", { className: "azioni-popup" }, bottone("Guarda il tavolo", () => { grimorioNascosto = true; disegna(); }), conferma)));
+  box.querySelector(".popup-scelta").scrollTop = scorsa;
 }
 
 // Recall (e ogni scelta tra carte del tuo cimitero mentre una magia si risolve): il cimitero in primo piano, solo le
@@ -1103,6 +1150,7 @@ function disegna() {
   if (inc && inc.da_annullare) annulla.title = `Annulla «${inc.da_annullare}» (Ctrl+Z)`;
   const punteggio = inc ? `Incontro ${inc.vittorie["Tu"]}-${inc.vittorie["Avversaria"]} · partita ${inc.numero}` : "";
   $("info").textContent = punteggio + (inc && inc.mazzo_avversaria ? ` · contro ${inc.mazzo_avversaria}` : "");
+  document.body.classList.toggle("mirino", Boolean(magiaInAttesa || sceltaInGioco()));
   disegnaTurno();
   disegnaGiocatore($("avversaria"), partita.giocatori[1], false);
   disegnaGiocatore($("tu"), partita.giocatori[0], true);
@@ -1114,8 +1162,9 @@ function disegna() {
     ? pila.flatMap((o, i) => {
         const tipo = o.tipo === "abilita" ? "abilità" : o.tipo === "innesco" ? "innesco" : "magia";
         const voce = el("div", { className: `oggetto-pila ${o.controllore === "Tu" ? "mia" : "sua"}`
-            + (bersagliValidi ? (eBersaglioValido(o.id) ? " bersaglio-valido" : " non-bersaglio") : ""),
-          title: o.testo || o.nome, onclick: () => magiaInAttesa && scegliBersaglio(o.id) },
+            + ` ${classeScelta(o.id, o.id_carta)}`,
+          title: o.testo || o.nome,
+          onclick: () => magiaInAttesa ? scegliBersaglio(o.id) : sceltaInGioco() && toccaScelta(o.id_carta) },
           el("span", { className: "ordine-pila", textContent: i === 0 ? "1° si risolve" : `${i + 1}°` }),
           el("div", { className: "mini-carta" }, faccia({ nome: o.carta, tipo: tipo, costo: "" })),
           el("div", { className: "dida-pila" },
@@ -1986,8 +2035,7 @@ document.addEventListener("keydown", (e) => {
   }
 });
 document.addEventListener("click", (e) => {
-  // una voce del menu che apre un altro menu (Atog: «Attiva» → gli artefatti da sacrificare; Chaos Orb → i bersagli)
-  // non è più nella pagina quando il clic arriva qui: senza questo controllo il menu nuovo si richiudeva subito
+  // una voce del menu che apre un altro menu non è più nella pagina quando il clic arriva qui: senza questo controllo il menu nuovo si richiudeva subito
   if (!e.target.isConnected) return;
   if (!e.target.closest("#menu-carta") && !e.target.closest(".carta")) chiudiMenu();
 });

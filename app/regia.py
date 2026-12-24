@@ -24,6 +24,9 @@ def _ha_un_bersaglio(partita: Partita, carta, ab) -> bool:
 
 def _utile_adesso(partita: Partita, umano: str, carta, ab) -> bool:
     """Old Man of the Sea può sempre bersagliare anche sé stesso: ci si ferma solo se c'è una creatura avversaria."""
+    if ab.tipo == "tappa" and ab.bersaglio == "artefatto":  # Relic Barrier può sempre bersagliare sé stessa: serve altro
+        return any(c is not carta and not c.tappata and bersaglio_legale(partita, ab.bersaglio, f"carta:{c.id}", carta)
+                   for g in partita.giocatori for c in g[Zona.CAMPO])
     if ab.tipo != "prendi":
         return True
     return any(bersaglio_legale(partita, ab.bersaglio, f"carta:{c.id}", carta)
@@ -59,6 +62,15 @@ def millstone_con_cima_scoperta(partita: Partita, umano: str) -> bool:
     if not any(c.nome == "Field of Dreams" for g in partita.giocatori for c in g[Zona.CAMPO]):
         return False
     return any(ab.tipo == "macina" and puo_attivare(partita, umano, c, ab) is None
+               for c in partita.giocatore(umano)[Zona.CAMPO] for ab in analizza_abilita(c))
+
+
+def puo_tappare_nel_mantenimento(partita: Partita, umano: str) -> bool:
+    """Relic Barrier e Icy Manipulator: il momento giusto è il mantenimento dell'avversario, prima che usi le sue carte.
+    Vale solo se ha qualcosa di stappato da tappare."""
+    return any(ab.tipo == "tappa" and puo_attivare(partita, umano, c, ab) is None
+               and any(not t.tappata and bersaglio_legale(partita, ab.bersaglio, f"carta:{t.id}", c)
+                       for t in partita.avversario_di(umano)[Zona.CAMPO])
                for c in partita.giocatore(umano)[Zona.CAMPO] for ab in analizza_abilita(c))
 
 
@@ -99,6 +111,8 @@ def _deve_fermarsi(partita: Partita, umano: str) -> bool:
     turno_avversario = partita.giocatore_attivo.nome != umano
     if partita.fase == Fase.MANTENIMENTO and millstone_con_cima_scoperta(partita, umano):
         return True  # Field of Dreams: si vede la carta in cima e la si può macinare prima della pescata
+    if turno_avversario and partita.fase == Fase.MANTENIMENTO and puo_tappare_nel_mantenimento(partita, umano):
+        return True
     if not turno_avversario and partita.fase == Fase.MANTENIMENTO:
         return bool(abilita_del_mantenimento(partita, umano))
     if (turno_avversario and comb and comb.attaccanti_dichiarati and comb.attaccanti

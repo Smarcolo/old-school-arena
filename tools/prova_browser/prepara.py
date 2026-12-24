@@ -229,4 +229,14 @@ scenari["vecchio"] = salva(incontro(
     [c("Swamp"), c("Hypnotic Specter"), c("Serra Angel", tappata=True)], mia_mano=["Amnesia"],
     sua_mano=["Swamp", "Juzám Djinn", "Terror"]))
 
+# 27. Bersagli e scelte sempre toccando la carta (2026-12-24): Relic Barrier, Chaos Orb, Atog, Millstone, poi Rukh Egg
+# da sacrificare; Balance (scelte tra carte in campo e in mano) e Demonic Tutor (pop-up del grimorio).
+scenari["bersagli"] = salva(incontro(
+    "bersagli", UMANO, [c("Island"), c("Island"), c("Island"), c("Relic Barrier"), c("Chaos Orb"), c("Atog"),
+                        c("Millstone"), c("Mox Pearl"), c("Rukh Egg"), c("Diamond Valley")],
+    [c("Swamp"), c("Sol Ring"), c("Serra Angel")]))
+scenari["scelte"] = salva(incontro(
+    "scelte", UMANO, [c("Plains"), c("Plains"), c("Plains"), c("Swamp"), c("Swamp"), c("Swamp"), c("Serra Angel"), c("Grizzly Bears")],
+    [c("Plains"), c("Hill Giant")], mia_mano=["Balance", "Demonic Tutor", "Terror"]))
+
 print(json.dumps(scenari))

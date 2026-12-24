@@ -299,7 +299,7 @@ def vista(p: Partita) -> dict:
                  if g.nome == UMANO and z == Zona.MANO and not c.is_terra and not p.vincitore else None,
                  "puo_attaccare": g.nome == UMANO and z == Zona.CAMPO and _puo_attaccare_ora(p, c),
                  **_mana_della_carta(p, g, c, z),
-                 "x": "X" in c.costo, "pedina": c.pedina,
+                 "x": "X" in c.costo, "pedina": c.pedina, "colori_pedina": c.colori_pedina,
                  "sogni": getattr(c, "sogni", 0), "scudi_danno": getattr(c, "scudi_danno", 0),  # Rasputin
                  "anche_artefatto": c.anche_artefatto,  # Ashnod's Transmogrant
                  "rubata": c.rubata_da is not None,  # Control Magic, Steal Artifact, Old Man of the Sea
@@ -326,6 +326,7 @@ def vista(p: Partita) -> dict:
         "id": p.id, "turno": p.turno, "fase": p.fase.value, "attivo": p.giocatore_attivo.nome,
         "priorita": p.giocatore_con_priorita.nome,
         "pila": [{"id": o.id, "nome": o.descrizione, "controllore": o.controllore, "x": o.x, "carta": o.carta.nome,
+                  "id_carta": o.carta.id,  # le scelte tra carte (Reverse Damage) si fanno toccando anche la pila
                   "tipo": "abilita" if o.abilita else "innesco" if o.innesco else "magia",
                   "colori": "".join(sorted(o.carta.colori)),
                   "testo": o.innesco.testo if o.innesco else o.abilita.testo if o.abilita else o.carta.testo,
@@ -357,9 +358,11 @@ def _vista_scelta(p: Partita) -> dict | None:
     if s.tipo in ("cerca", "scegli"):
         # dal_cimitero: tutte le candidate sono nel tuo cimitero (Recall): il tavolo apre il pop-up del cimitero
         cimitero = {c.id for c in p.giocatore(UMANO)[Zona.CIMITERO]}
+        grimorio = {c.id: {"tipo": c.tipo, "costo": c.costo, "testo": c.testo} for c in p.giocatore(UMANO)[Zona.GRIMORIO]
+                    if c.id in s.dati["carte"]}  # Demonic Tutor: solo le carte tra cui stai scegliendo
         return {"tipo": "cerca", "testo": s.testo, "fonte": s.dati["fonte"],
                 "dal_cimitero": s.tipo == "scegli" and all(i in cimitero for i in s.dati["carte"]),
-                "carte": [{"id": i, "nome": n} for i, n in s.dati["carte"].items()]}
+                "carte": [{"id": i, "nome": n, **grimorio.get(i, {})} for i, n in s.dati["carte"].items()]}
     if s.tipo == "sylvan":
         return {"tipo": "sylvan", "fase": s.dati["fase"], "testo": s.testo, "fonte": s.dati["fonte"],
                 "testo_carta": s.dati.get("testo_carta", ""), "vita": p.giocatore(UMANO).vita,

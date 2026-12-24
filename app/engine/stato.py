@@ -94,6 +94,7 @@ class Carta:
     urla: int = 0  # segnalini urlo di All Hallow's Eve tra le carte rimosse dal gioco
     anche_artefatto: bool = False  # Ashnod's Transmogrant: «becomes an artifact in addition to its other types»
     trattiene: tuple | None = None  # Old Man of the Sea: (id della creatura presa, chi l'ha presa), finché resta tappato
+    colori_pedina: str = ""  # colori di una pedina, che non ha un costo da cui leggerli (il Bird di Rukh Egg: "R")
     controllo_dal: int = 0  # ordine degli effetti di controllo (Control Magic, Steal Artifact, Old Man): vale l'ultimo
 
     @property
@@ -127,8 +128,9 @@ class Carta:
 
     @property
     def colori(self) -> set[str]:
-        """Colori della carta, dai simboli colorati del costo (le terre e gli artefatti sono incolori)."""
-        return {c for c in "WUBRG" if f"{{{c}}}" in self.costo}
+        """Colori della carta, dai simboli colorati del costo (le terre e gli artefatti sono incolori); per una pedina
+        quelli detti dalla carta che la crea."""
+        return {c for c in "WUBRG" if f"{{{c}}}" in self.costo or c in self.colori_pedina}
 
     @property
     def protezioni(self) -> set[str]:
@@ -317,6 +319,7 @@ class Partita:
     turno_normale: int | None = None  # indice di chi gioca dopo i turni extra (vedi azioni._prossimo_turno)
     mana_ritardato: list[tuple] = field(default_factory=list)  # Mana Drain: (chi, quanto, turno, fase) alla sua prossima fase principale
     rng: random.Random = field(default_factory=random.Random, repr=False)
+    uova_schiuse: tuple = ()  # Rukh Egg morti: (chi avrà il Bird, la carta), alla prossima fase finale
     canzone_fino_al_turno: int = -1  # Titania's Song in campo in questo turno: l'effetto dura fino a fine turno
 
     @property

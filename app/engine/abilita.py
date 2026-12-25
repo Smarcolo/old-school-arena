@@ -9,7 +9,7 @@
 - «Draw a card and reveal it. If it isn't a land card, discard it.» (Sindbad)              -> sindbad
 - «The next time a red source of your choice would deal damage to you this turn, prevent that damage.»
   (Circle of Protection, anche «an artifact source»)                                       -> circolo
-- «Draw a card.» (+ «Activate only if you have exactly seven cards in your hand.»)       -> pesca
+- «Draw a card.» (Greed, con «Pay 2 life» nel costo; + «Activate only if you have exactly seven cards in your hand.»)       -> pesca
 - «Tap target artifact, creature, or land.» (Icy Manipulator), «Tap target artifact.» (Relic Barrier) -> tappa
 - «Target player mills two cards.» (Millstone)                                           -> macina
 - «Exchange life totals with target opponent. Activate only during your upkeep.»          -> scambia_vita
@@ -40,7 +40,7 @@ from dataclasses import dataclass
 from app.engine.stato import Carta
 
 _PARTE = (r"(?:(?:\{[^}]+\})+|Sacrifice [^:,]+|Remove a \+1/\+1 counter from [^:,]+"
-          r"|Remove a dream counter from [^:,]+)")  # anche «{G}{G}»
+          r"|Remove a dream counter from [^:,]+|Pay \d+ life)")  # anche «{G}{G}»
 _RIGA = re.compile(rf"^(?P<costo>{_PARTE}(?:, {_PARTE})*):\s*(?P<effetto>.+)$")
 _POMPA = re.compile(r"^(?P<nome>.+) gets (?P<f>[+-]\d+)/(?P<c>[+-]\d+) until end of turn\.$")
 _DANNO = re.compile(r"^(?P<nome>.+) deals (?P<n>\d+) damage to (?P<bersaglio>any target|target creature|target player)\.$")
@@ -107,6 +107,7 @@ class AbilitaAttivata:
     testo_pedina: str = ""  # testo della pedina creata (Serpent Generator: il veleno)
     solo_in_combattimento: bool = False  # «Activate only during combat.» (Jade Statue)
     fino_a_fine_combattimento: bool = False  # «until end of combat» (Jade Statue)
+    costo_vita: int = 0  # «Pay N life» nel costo (Greed)
     togli_sogno: bool = False  # «Remove a dream counter from NAME» (Rasputin Dreamweaver)
 
 
@@ -146,6 +147,7 @@ def _analizza_abilita(carta: Carta) -> list[AbilitaAttivata]:
             "Remove a dream counter from "), carta) for p in parti)
         if any(p.startswith("Remove a dream counter from ") for p in parti) and not togli_sogno:
             continue
+        costo_vita = sum(int(p.split()[1]) for p in parti if p.startswith("Pay "))
         sacrifica_se = any(_di_se_stessa(s, carta) for s in sacrifici)
         tipi_sacrificio = {"an artifact": "artefatto", "a creature": "creatura", "a Forest": "foresta"}
         sacrifica_tipo = next((tipi_sacrificio[s] for s in sacrifici if s in tipi_sacrificio), "")
@@ -153,7 +155,7 @@ def _analizza_abilita(carta: Carta) -> list[AbilitaAttivata]:
             continue  # un sacrificio che non sappiamo pagare
         base = dict(indice=len(trovate), testo=riga, costo_mana="".join(s for s in simboli if s != "{T}"),
                     tappa="{T}" in simboli, sacrifica_se=sacrifica_se, sacrifica_tipo=sacrifica_tipo,
-                    togli_segnalino=togli_segnalino, togli_sogno=togli_sogno)
+                    togli_segnalino=togli_segnalino, togli_sogno=togli_sogno, costo_vita=costo_vita)
         effetto = m["effetto"].strip()
         if (p := _POMPA.match(effetto)) and _di_se_stessa(p["nome"], carta):
             trovate.append(AbilitaAttivata(**base, tipo="pompa", forza=int(p["f"]), costituzione=int(p["c"])))

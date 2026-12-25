@@ -1,6 +1,6 @@
 """Regia della partita umano contro AI: esegue i comandi, fa agire l'AI quando ha la priorità e salta
 in automatico le priorità dell'umano in cui non c'è niente da decidere."""
-from app.ai import avversaria
+from app.ai import avversaria, ricerca
 from app.commands.esegui import esegui
 from app.commands.parser import analizza
 from app.engine import azioni, combattimento, mulligan
@@ -128,6 +128,11 @@ def _deve_fermarsi(partita: Partita, umano: str) -> bool:
 
 
 def avanza(partita: Partita, umano: str, ai: str, fino_a_fine_turno: bool = False) -> None:
+    with ricerca.risposta():  # l'avversaria risponde entro pochi secondi anche su un PC lento
+        _avanza(partita, umano, ai, fino_a_fine_turno)
+
+
+def _avanza(partita: Partita, umano: str, ai: str, fino_a_fine_turno: bool) -> None:
     turno = partita.turno
     for _ in range(MAX_PASSI):
         if partita.vincitore:

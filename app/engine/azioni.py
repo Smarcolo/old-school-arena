@@ -744,6 +744,9 @@ def attiva(partita: Partita, giocatore: str, carta: Carta, abilita, bersagli: li
         azioni_di_stato(partita)
     if getattr(abilita, "togli_sogno", False):  # Rasputin
         carta.sogni -= 1
+    if costo_vita := getattr(abilita, "costo_vita", 0):  # Greed: si paga, non è un danno
+        _verifica(None if g.vita >= costo_vita else f"{carta.nome}: servono {costo_vita} punti vita da pagare")
+        modifica_vita(partita, giocatore, -costo_vita, f"(pagata per {carta.nome})")
     partita.pila.append(OggettoPila(carta, giocatore, bersagli, abilita=abilita, vita=vita))
     _inneschi_sopra(partita, prima)
     partita.passaggi = 0

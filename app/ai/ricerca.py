@@ -9,6 +9,7 @@ posizione dà sempre la stessa scelta (serve ad «Annulla mossa») e il caso del
 import pickle
 import random
 import threading
+import time
 import zlib
 from contextlib import contextmanager
 
@@ -21,6 +22,9 @@ PROVE = 10  # seguiti giocati per ogni opzione
 MARGINE = 0.05  # di quanto (in media, su 0-1) un'altra opzione deve battere quella delle regole per sceglierla
 TURNI_AVANTI = 6  # dopo quanti turni si smette e si giudica la posizione
 MAX_PASSI = 4000  # sicurezza: un seguito non va oltre questi passi
+MIN_PROVE = 3  # con meno prove decidono le regole
+TEMPO_RISPOSTA = 3.0  # secondi in tutto per una risposta dell'avversaria nel tavolo (None = senza limite)
+TEMPO_SCELTA = 1.5  # secondi al massimo per una sola decisione
 attiva = True  # False per tutto il programma (tools/sfida_ai, tools/studio_mazzo); `spenta()` vale per un thread solo
 _stato = threading.local()
 
@@ -29,6 +33,19 @@ def accesa() -> bool:
     """La ricerca vale in questo thread? Spenta nelle partite simulate dei tornei, dentro le prove stesse e nelle copie
     del Maestro Miyagi (previsione.spenta), che sul PC studia la partita in un thread mentre si gioca la successiva."""
     return attiva and not getattr(_stato, "spenta", 0)
+
+
+@contextmanager
+def risposta():
+    """Una risposta dell'avversaria nel tavolo (regia.avanza): le sue decisioni si dividono `TEMPO_RISPOSTA`. Senza,
+    su un PC lento un turno durava decine di secondi. Fuori di qui (sfide, studio dei mazzi) nessun limite."""
+    prima = getattr(_stato, "scadenza", None)
+    if prima is None and TEMPO_RISPOSTA is not None:
+        _stato.scadenza = time.monotonic() + TEMPO_RISPOSTA
+    try:
+        yield
+    finally:
+        _stato.scadenza = prima
 
 
 @contextmanager
@@ -124,6 +141,18 @@ def immagina(partita: Partita, nome: str, senza_terre: int = 0) -> Partita:
     return _immagina(_copia(partita), nome, random.Random(_seme(partita, nome)), senza_terre)
 
 
+def _prova(dati: bytes, nome: str, seme: float, opzione, applica, senza_terre: int = 0,
+           peso_terra_in_mano: float = 1.0, orizzonte_fisso: bool = False) -> float:
+    """Il seguito di un'opzione su una posizione immaginata, da 0 (persa) a 1 (vinta)."""
+    p = _immagina(dati, nome, random.Random(seme), senza_terre)
+    fino_al_turno = p.turno + TURNI_AVANTI if orizzonte_fisso else None
+    try:
+        applica(p, opzione)
+        return _gioca_avanti(p, nome, peso_terra_in_mano, fino_al_turno)
+    except Exception:  # noqa: BLE001  una prova che si inceppa non deve fermare la partita vera
+        return 0.5
+
+
 def valori(partita: Partita, nome: str, opzioni: list, applica, prove: int = PROVE, da: int = 0,
            senza_terre: int = 0, peso_terra_in_mano: float = 1.0, orizzonte_fisso: bool = False) -> list[list[float]]:
     """Per ogni prova (dalla `da`-esima alla `prove`-esima) la valutazione del seguito di ogni opzione. Ogni opzione
@@ -139,23 +168,30 @@ def valori(partita: Partita, nome: str, opzioni: list, applica, prove: int = PRO
         for seme in semi:
             riga = []
             for opzione in opzioni:
-                p = _immagina(dati, nome, random.Random(seme), senza_terre)
-                fino_al_turno = p.turno + TURNI_AVANTI if orizzonte_fisso else None
-                try:
-                    applica(p, opzione)
-                    riga.append(_gioca_avanti(p, nome, peso_terra_in_mano, fino_al_turno))
-                except Exception:  # noqa: BLE001  una prova che si inceppa non deve fermare la partita vera
-                    riga.append(0.5)
+                riga.append(_prova(dati, nome, seme, opzione, applica, senza_terre, peso_terra_in_mano, orizzonte_fisso))
             risultati.append(riga)
     return risultati
 
 
-def _somme(partita: Partita, nome: str, opzioni: list, applica, prove: int) -> list[float]:
-    punti = [0.0] * len(opzioni)
-    for riga in valori(partita, nome, opzioni, applica, prove):
-        for i, v in enumerate(riga):
-            punti[i] += v
-    return punti
+def _somme(partita: Partita, nome: str, opzioni: list, applica, prove: int) -> tuple[list[float], int]:
+    """Somma delle valutazioni di ogni opzione e quante prove sono state fatte: tutte, o quelle che stanno nel tempo
+    (una prova lasciata a metà non conta: le opzioni si confrontano sulle stesse posizioni)."""
+    punti, fatte = [0.0] * len(opzioni), 0
+    scadenza = getattr(_stato, "scadenza", None)
+    if scadenza is not None:
+        scadenza = min(scadenza, time.monotonic() + TEMPO_SCELTA)
+    dati = _copia(partita)
+    rng = random.Random(_seme(partita, nome))
+    with spenta():
+        for seme in [rng.random() for _ in range(prove)]:
+            riga = []
+            for opzione in opzioni:
+                if scadenza is not None and time.monotonic() >= scadenza:
+                    return punti, fatte
+                riga.append(_prova(dati, nome, seme, opzione, applica))
+            punti = [a + b for a, b in zip(punti, riga)]
+            fatte += 1
+    return punti, fatte
 
 
 def scegli(partita: Partita, nome: str, opzioni: list, applica, contesto: str | None = None) -> int:
@@ -164,11 +200,15 @@ def scegli(partita: Partita, nome: str, opzioni: list, applica, contesto: str | 
     Maestro Miyagi) sposta un poco i casi incerti; quando le prove dicono chiaramente altro vincono le prove."""
     if len(opzioni) < 2:
         return 0
-    punti = _somme(partita, nome, opzioni, applica, PROVE)
+    punti, prove = _somme(partita, nome, opzioni, applica, PROVE)
+    if prove < MIN_PROVE:
+        return 0  # tempo finito: decidono le regole
     if contesto:
         from app.ai import esperienza  # spinta su -1..+1, qui la scala è 0..1 per prova
-        punti = [v + PROVE * esperienza.spinta(partita, nome, o, contesto) / 2 for v, o in zip(punti, opzioni)]
+        punti = [v + prove * esperienza.spinta(partita, nome, o, contesto) / 2 for v, o in zip(punti, opzioni)]
     # la prima opzione è quella delle regole: si cambia solo se un'altra è chiaramente migliore (con poche prove
     # le differenze piccole sono solo fortuna)
     migliore = max(range(len(opzioni)), key=lambda i: (round(punti[i], 6), -i))
-    return migliore if (punti[migliore] - punti[0]) / PROVE >= MARGINE else 0
+    # meno prove, più fortuna: il margine cresce
+    margine = MARGINE * (PROVE / prove) ** 0.5
+    return migliore if (punti[migliore] - punti[0]) / prove >= margine else 0

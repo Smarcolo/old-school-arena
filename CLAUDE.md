@@ -1166,3 +1166,10 @@ contro un'avversaria AI, con un giudice che risponde sulle regole e comandi scri
 - Sorteggio della top 8 fermo (2026.12.25-1, Marco: «il torneo con i mazzi importati non va»): l'AI con Relic Barrier
   (Prison Song) contro un artefatto con un'abilità {T} sommava un numero a `valore_carta`, che è una tupla
   (`politiche.artefatto_da_tappare`, ora `valore_per_orb`). Circa un sorteggio su cinque con i mazzi del negozio.
+- Greed (2026.12.25-2, Marco: «Greed non funziona»): costo «Pay N life» (`AbilitaAttivata.costo_vita`, pagato in
+  `azioni.attiva`, non è un danno). AI: `politiche._conviene_pagare_vita`, a fine turno avversario.
+- Tempo dell'avversaria (2026.12.25-2, Marco: «da casa l'avversario è lentissima a giocare»): la ricerca non aveva limiti
+  (qui fino a 12 s a risposta). `regia.avanza` apre `ricerca.risposta()`: `TEMPO_RISPOSTA` in tutto, `TEMPO_SCELTA` a
+  decisione; con meno di `MIN_PROVE` prove decidono le regole, con meno di `PROVE` il margine cresce. Fuori dal tavolo
+  e nei test nessun limite. Se il tempo taglia le prove, «Annulla mossa» può dare una scelta diversa.
+  `inneschi.analizza_inneschi` ricorda il risultato. Test: `tests/test_greed_e_tempo.py`.

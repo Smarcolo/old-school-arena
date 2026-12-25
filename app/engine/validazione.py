@@ -287,6 +287,8 @@ def puo_attivare(partita: Partita, nome_giocatore: str, carta: Carta, abilita, b
         return f"{carta.nome} non ha segnalini +1/+1 da togliere"
     if getattr(abilita, "togli_sogno", False) and getattr(carta, "sogni", 0) < 1:
         return f"{carta.nome} non ha segnalini sogno da togliere"
+    if (vita := getattr(abilita, "costo_vita", 0)) > partita.giocatore(nome_giocatore).vita:
+        return f"{carta.nome}: servono {vita} punti vita da pagare"
     if abilita.solo_con_sette and len(partita.giocatore(nome_giocatore)[Zona.MANO]) != 7:
         return f"{carta.nome}: si attiva solo con esattamente sette carte in mano"
     if abilita.sacrifica_tipo and not da_sacrificare(partita, nome_giocatore, carta, abilita.sacrifica_tipo):

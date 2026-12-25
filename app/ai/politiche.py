@@ -932,6 +932,17 @@ def _sacrificio_artefatto(p: Partita, nome: str):
     return None
 
 
+VITA_PER_GREED = 8  # sotto non paga vita per pescare
+
+
+def _conviene_pagare_vita(p: Partita, nome: str, ab) -> bool:
+    """Greed: una carta in più se resta lontana dalla morte, non deve scartarla e non svuota il grimorio."""
+    g = p.giocatore(nome)
+    colpo = sum(c.forza_attuale for c in p.avversario_di(nome)[Zona.CAMPO] if c.is_creatura)
+    return (g.vita - ab.costo_vita >= max(VITA_PER_GREED, 2 * colpo) and len(g[Zona.MANO]) < 6
+            and len(g[Zona.GRIMORIO]) > 5)
+
+
 def scegli_abilita(p: Partita, nome: str):
     """Abilità di utilità (Chaos Orb è in avversaria.orb_da_lanciare): Strip Mine sulla propria terra prima di
     Balance (strip_per_balance), Scavenger Folk che blocca e si sacrifica (_sacrificio_artefatto), Royal Assassin
@@ -985,6 +996,8 @@ def scegli_abilita(p: Partita, nome: str):
                 if tappate:
                     return c, ab, [f"carta:{max(tappate, key=lambda t: (t.forza_attuale, valore_carta(t))).id}"]
             if ab.tipo in ("pesca", "sindbad") and _fine_turno_avversario(p, nome):
+                if getattr(ab, "costo_vita", 0) and not _conviene_pagare_vita(p, nome, ab):
+                    continue
                 return c, ab, []
             if ab.tipo == "turno_extra":  # Time Vault: un turno in più appena è stappato
                 return c, ab, []

@@ -104,9 +104,19 @@ _SYLVAN = re.compile(r"^At the beginning of your draw step, you may draw two add
                      r"of your library\.$", re.I)
 
 
+_GIA_ANALIZZATI: dict[tuple, tuple] = {}  # (nome, testo) -> inneschi: il risultato dipende solo da questi
+
+
 def analizza_inneschi(carta: Carta) -> list[Innesco]:
     if carta.canzone or carta.palude:  # Titania's Song: «loses all abilities»; Evil Presence
         return []
+    chiave = (carta.nome, carta.testo)
+    if (trovati := _GIA_ANALIZZATI.get(chiave)) is None:
+        trovati = _GIA_ANALIZZATI[chiave] = tuple(_analizza_inneschi(carta))
+    return list(trovati)
+
+
+def _analizza_inneschi(carta: Carta) -> list[Innesco]:
     trovati = []
     nome = re.escape(carta.nome)
     for riga in carta.testo.splitlines():

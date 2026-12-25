@@ -1173,3 +1173,8 @@ contro un'avversaria AI, con un giudice che risponde sulle regole e comandi scri
   decisione; con meno di `MIN_PROVE` prove decidono le regole, con meno di `PROVE` il margine cresce. Fuori dal tavolo
   e nei test nessun limite. Se il tempo taglia le prove, «Annulla mossa» può dare una scelta diversa.
   `inneschi.analizza_inneschi` ricorda il risultato. Test: `tests/test_greed_e_tempo.py`.
+- «Tappa Winter Orb» (2026.12.25-3, Marco: «nel mio mantenimento devo poter tappare winter orb con relic barrier e stappare
+  tutte le terre»): lo stap viene prima del mantenimento, quindi il momento giusto è la fase finale dell'avversaria (la
+  regia ci si ferma già). `app.js` `orbDaTappare`: pulsante e spiegazione nel banner con Relic Barrier o Icy Manipulator
+  pronti e almeno due terre tue tappate. Test: `tests/test_winter_orb_relic_barrier.py`; scenario «winter_orb».
+- Marco (2026-12-25): pubblicare SEMPRE le modifiche finite, così casa e negozio restano sincronizzati.

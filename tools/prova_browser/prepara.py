@@ -246,4 +246,9 @@ _p = tiro.partita
 azioni.lancia(_p, AI, _p.giocatore(AI)[Zona.MANO][0], [f"carta:{_p.giocatore(UMANO)[Zona.CAMPO][2].id}"])
 scenari["tiro"] = salva(tiro, avanza_ora=True)
 
+# 29. Fase finale dell'avversaria con Winter Orb: il pulsante «Tappa Winter Orb» (2026-12-25).
+scenari["winter_orb"] = salva(incontro(
+    "winter_orb", AI, [c("Plains", tappata=True), c("Plains", tappata=True), c("Island", tappata=True), c("Winter Orb"), c("Relic Barrier")],
+    [c("Swamp")], fase=Fase.FINALE), avanza_ora=True)
+
 print(json.dumps(scenari))

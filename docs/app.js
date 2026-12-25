@@ -697,6 +697,7 @@ function cosaFare() {
     return "Mantenimento: è l'unico momento per usare Mirror Universe (scambia i punti vita). Oppure «Avanti».";
   if (p.attivo === "Tu" && p.fase === "principale 1")
     return ("Clicca una carta della mano per giocarla; clicca una tua creatura per attaccare o usare un'abilità." + puoi).trim();
+  if (orbDaTappare().length) return "Tappa Winter Orb adesso: nel tuo turno stappi tutte le tue terre." + puoi;
   return (puoi || "Non hai carte da giocare in questo momento.").trim();
 }
 
@@ -705,6 +706,17 @@ function cosaFare() {
 function bottoniAbilita(adatta, etichetta) {
   return partita.giocatori[0].campo.flatMap((c) => (c.attivabili || []).map((a, i) => [c, a, i]))
     .filter(([, a]) => a.ora && adatta(a)).map(([c, a, i]) => bottone(etichetta(c), () => attivaAbilita(c, a, i)));
+}
+
+// Winter Orb: per stappare tutte le tue terre va tappata nel turno dell'avversaria (il tuo stap viene prima del tuo
+// mantenimento). Con Relic Barrier o Icy Manipulator pronti: [fonte, numero dell'abilità, Orb], uno per ogni Orb stappata.
+function orbDaTappare() {
+  if (partita.attivo === "Tu" || partita.fase !== "finale" || partita.pila.length) return [];
+  if (partita.giocatori[0].campo.filter((c) => /\bLand\b/.test(c.tipo) && c.tappata).length < 2) return [];
+  const fonti = partita.giocatori[0].campo.flatMap((c) => (c.attivabili || []).map((a, i) => [c, a, i]))
+    .filter(([, a]) => a.ora && a.tipo === "tappa").sort(([x], [y]) => (y.nome === "Relic Barrier") - (x.nome === "Relic Barrier"));
+  return partita.giocatori.flatMap((g) => g.campo).filter((o) => o.nome === "Winter Orb" && !o.tappata)
+    .flatMap((o) => fonti.slice(0, 1).map(([c, , i]) => [c, i, o]));
 }
 
 function azioniTurno() {
@@ -731,7 +743,9 @@ function azioniTurno() {
   if (comb && comb.attaccanti_dichiarati && !comb.bloccanti_dichiarati && comb.attaccanti.length)
     return [...bottoniAbilita((a) => a.tipo === "anima", (c) => `🛡 Anima ${c.nome} per bloccare`),
       bottone("Vai ai blocchi", () => invia("passa"))];
-  if (p.fase === "finale") return [bottone("Passa al mio turno", () => invia("passa"))];
+  if (p.fase === "finale") return [
+    ...orbDaTappare().map(([c, i, o]) => bottone("Tappa Winter Orb", () => invia(`attiva ${c.id} ${i + 1} su ${o.id}`))),
+    bottone("Passa al mio turno", () => invia("passa"))];
   return [bottone("Continua", () => invia("passa"))];
 }
 

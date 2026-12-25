@@ -18,6 +18,11 @@ def _negozio(conn_negozio, quando=datetime(2026, 11, 1, 9, 0, tzinfo=timezone.ut
     return json.loads(json.dumps(sm.esporta(conn_negozio, quando)))  # come dopo il viaggio in mazzi.json
 
 
+@pytest.fixture(autouse=True)
+def _copie_a_parte(tmp_path, monkeypatch):
+    monkeypatch.setattr(sm, "FILE_COPIE", tmp_path / "copie.json")
+
+
 @pytest.fixture
 def negozio(tmp_path):
     from app.cards import database
@@ -41,38 +46,44 @@ def test_esporta(negozio):
     assert sm.esporta(negozio)["impronta"] != dati["impronta"]
 
 
-def test_upsert_nuovi_aggiornati_locali_ed_eliminati(negozio, conn):
-    mazzi.salva(conn, "Rossi", {"Lightning Bolt": 1, "Mountain": 19}, {})  # copiato tempo fa, poi cambiato al negozio
+def _copie():
+    return [c["nome"] for c in json.loads(sm.FILE_COPIE.read_text(encoding="utf-8"))]
+
+
+def test_la_casa_diventa_uguale_al_negozio(negozio, conn):
+    mazzi.salva(conn, "Rossi", {"Lightning Bolt": 1, "Mountain": 19}, {})  # diverso
     mazzi.salva(conn, "Solo a casa", ORSI, {})
     mazzi.salva(conn, "Vecchio", ORSI, {})
-    mazzi.elimina(conn, "Vecchio")  # eliminato a casa: non torna
+    mazzi.elimina(conn, "Vecchio")  # eliminato a casa ma al negozio c'è: torna
     stato = {}
     esito = sm.importa(conn, _negozio(negozio), stato)
-    assert esito["nuovi"] == ["Verdi"]
-    assert esito["aggiornati"] == ["Rossi"]
-    assert esito["eliminati_qui"] == ["Vecchio"]
-    assert mazzi.leggi(conn, "Rossi") == (BOLT, {"Shatter": 2})
-    assert mazzi.leggi(conn, "Verdi") == (ORSI, {})
-    assert mazzi.leggi(conn, "Solo a casa") == (ORSI, {})
-    assert mazzi.leggi(conn, "Vecchio") is None and mazzi.eliminato(conn, "Vecchio")
-    assert set(stato["mazzi"]) == {"Rossi", "Verdi", "Vecchio"}
+    assert esito["nuovi"] == ["Vecchio", "Verdi"] and esito["aggiornati"] == ["Rossi"]
+    assert esito["tolti"] == ["Solo a casa"]
+    assert sm.esporta(conn)["impronta"] == sm.esporta(negozio)["impronta"]
+    assert _copie() == ["Rossi", "Solo a casa"]  # niente va perso
 
-    # stesso file un'altra volta: tutto uguale
-    esito = sm.importa(conn, _negozio(negozio), stato)
-    assert esito["nuovi"] == esito["aggiornati"] == [] and esito["uguali"] == ["Rossi", "Verdi"]
+    esito = sm.importa(conn, _negozio(negozio), stato)  # stesso file un'altra volta: tutto uguale
+    assert esito["uguali"] == ["Rossi", "Vecchio", "Verdi"]
+    assert esito["nuovi"] == esito["aggiornati"] == esito["tolti"] == [] and len(_copie()) == 2
 
 
-def test_mazzo_cambiato_a_casa_resta_finche_il_negozio_non_lo_cambia(negozio, conn):
+def test_eliminato_e_rifatto_al_negozio(negozio, conn):
     stato = {}
     sm.importa(conn, _negozio(negozio), stato)
-    mazzi.salva(conn, "Rossi", BOLT, {"Shatter": 1, "Red Elemental Blast": 1})  # cambiato a casa
-    esito = sm.importa(conn, _negozio(negozio), stato)
-    assert esito["cambiati_qui"] == ["Rossi"]
-    assert mazzi.leggi(conn, "Rossi")[1] == {"Shatter": 1, "Red Elemental Blast": 1}
+    mazzi.elimina(negozio, "Vecchio")
+    assert sm.importa(conn, _negozio(negozio), stato)["tolti"] == ["Vecchio"]
+    assert mazzi.leggi(conn, "Vecchio") is None and mazzi.eliminato(conn, "Vecchio")  # non lo ricrea l'avvio
+    assert not sm.FILE_COPIE.exists()  # era del negozio, non di casa: nessuna copia
+    mazzi.salva(negozio, "Vecchio", BOLT, {})
+    assert sm.importa(conn, _negozio(negozio), stato)["nuovi"] == ["Vecchio"]
 
-    mazzi.salva(negozio, "Rossi", BOLT, {"Shatter": 4})  # ora cambia anche al negozio: vince il negozio
-    esito = sm.importa(conn, _negozio(negozio), stato)
-    assert esito["aggiornati"] == ["Rossi"] and mazzi.leggi(conn, "Rossi")[1] == {"Shatter": 4}
+
+def test_se_la_copia_non_riesce_non_si_tocca_niente(negozio, conn, monkeypatch):
+    mazzi.salva(conn, "Solo a casa", ORSI, {})
+    monkeypatch.setattr(sm, "_metti_da_parte", lambda voci: (_ for _ in ()).throw(OSError("disco pieno")))
+    with pytest.raises(OSError):
+        sm.importa(conn, _negozio(negozio), {})
+    assert mazzi.leggi(conn, "Solo a casa") and mazzi.leggi(conn, "Rossi") is None
 
 
 def test_mazzi_illeggibili_scartati(conn):
@@ -226,3 +237,46 @@ def test_negozio_carica_solo_se_cambiato(negozio, tmp_path, monkeypatch, capsys)
     assert pm.pubblica() == 0
     assert ("release", "upload") in chiamate and ("release", "create") not in chiamate
     assert "<StartWhenAvailable>true</StartWhenAvailable>" in pm.xml_operazione("PC\\marco", "2026-12-01T09:00:00")
+
+
+def test_file_vuoto_non_svuota_la_casa(negozio, conn):
+    stato = {}
+    sm.importa(conn, _negozio(negozio), stato)
+    assert sm.importa(conn, {"formato": 1, "mazzi": []}, stato)["tolti"] == [] and mazzi.leggi(conn, "Rossi")
+
+
+def test_stato_di_prima_si_rilegge_una_volta(negozio, conn, tmp_path, monkeypatch):
+    file_stato = tmp_path / "s.json"
+    gh = _GitHub(monkeypatch, _negozio(negozio))
+    sm.sincronizza(conn, "t", file_stato)
+    stato = json.loads(file_stato.read_text(encoding="utf-8"))
+    del stato["specchio"]
+    mazzi.salva(conn, "Recall", ORSI, {})  # importato mesi fa, poi eliminato al negozio
+    stato["mazzi"]["Recall"] = sm.impronta_mazzo(sm._locale(conn, "Recall"))
+    sm.scrivi_stato(stato, file_stato)
+    r = sm.sincronizza(conn, "t", file_stato)
+    assert r["tolti"] == ["Recall"] and "1 tolto" in sm.riepilogo(r) and "Tolti: Recall." in sm.riepilogo(r)
+    assert sm.sincronizza(conn, "t", file_stato)["esito"] == "niente" and gh.scaricati == 2
+
+
+def test_invio_automatico_solo_dal_negozio(tmp_path, monkeypatch):
+    import time
+    from fastapi.testclient import TestClient
+    from app.api.main import app
+    script = tmp_path / "tools" / "pubblica.py"
+    script.parent.mkdir()
+    script.write_text("print('inviato è')", encoding="utf-8")
+    monkeypatch.setattr(sm, "PUBBLICA", script)
+    monkeypatch.setattr(sm, "FILE_NEGOZIO", tmp_path / "pubblica_mazzi.json")
+    monkeypatch.setattr(sm, "FILE_REGISTRO", tmp_path / "pubblica_mazzi.log")
+    monkeypatch.setattr(sm, "ATTESA_INVIO", 0.3)
+    assert sm.pubblica_dal_negozio() is False  # un PC che non ha mai pubblicato
+    sm.FILE_NEGOZIO.write_text("{}", encoding="utf-8")
+    client = TestClient(app)
+    assert client.put("/api/mazzi/Prova invio", json={"testo": "20 Forest"}).status_code == 200
+    assert client.delete("/api/mazzi/Prova invio").status_code == 200
+    fine = time.time() + 10
+    while time.time() < fine and not (sm.FILE_REGISTRO.exists() and sm.FILE_REGISTRO.stat().st_size):
+        time.sleep(0.05)
+    time.sleep(0.5)
+    assert sm.FILE_REGISTRO.read_text(encoding="utf-8").count("inviato è") == 1  # due modifiche vicine, un invio

@@ -313,7 +313,7 @@ async function controllaSincro() {
     $("sincro-info").hidden = false;
     $("sincro-info").textContent = s.esportato
       ? `Mazzi del negozio: ultima esportazione del ${dataBreve(s.esportato)}. Si aggiornano da soli all'avvio.`
-      : "I mazzi del negozio si scaricano da soli all'avvio, una volta al mese.";
+      : "I mazzi del negozio si scaricano da soli all'avvio.";
   } catch { /* solo un aiuto */ }
 }
 $("sincronizza").onclick = () => operazioneLunga($("sincronizza"), "/api/sincro-mazzi",

@@ -321,7 +321,7 @@ def artefatto_da_tappare(p: Partita, nome: str, fonte: Carta) -> Carta | None:
     (abilità con {T}, poi mana). Gli altri (Black Vise, Juggernaut già visto tra le creature) non cambiano."""
     def peso(t: Carta) -> float:
         if any(a.tappa for a in analizza_abilita(t)):
-            return 10 + valore_carta(t)
+            return 10 + valore_per_orb(t)
         prodotto = mana.mana_prodotto(t)
         return 0 if prodotto is None or prodotto.sacrifica else 1 + prodotto.quantita
     possibili = [t for t in p.avversario_di(nome)[Zona.CAMPO] if not t.tappata and peso(t) > 0

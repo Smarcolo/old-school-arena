@@ -191,6 +191,17 @@ def test_l_ai_tappa_la_fonte_di_mana_migliore():
     assert carta is barriera and bersagli == [f"carta:{vault.id}"]
 
 
+def test_ai_con_relic_barrier_contro_un_artefatto_con_abilita():
+    """2026-12-25: «int + tuple» fermava il sorteggio della top 8 con Prison Song."""
+    p = partita(attivo=UMANO, fase=Fase.MANTENIMENTO)
+    p.priorita = 1
+    barriera = metti(p, AI, BARRIER)
+    metti(p, UMANO, VAULT)
+    icy = metti(p, UMANO, ("Icy Manipulator", "Artifact", "{4}", None, None,
+                           "{1}, {T}: Tap target artifact, creature, or land."))
+    assert politiche.artefatto_da_tappare(p, AI, barriera) is icy
+
+
 def test_nessun_menu_a_tendina_per_le_scelte():
     js = Path("app/web/app.js").read_text(encoding="utf-8")
     assert 'el("select"' not in js

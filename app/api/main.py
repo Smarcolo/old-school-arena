@@ -113,6 +113,7 @@ MILLSTONE_DREAMS = {
     "Mishra's Factory": 3, "Tropical Island": 2, "Library of Alexandria": 1, "Strip Mine": 1}
 mazzi.salva_se_manca(conn_carte, "Millstone Dreams (Mr. Pox)", MILLSTONE_DREAMS,
                      {"Serra Angel": 4, "Juzám Djinn": 4, "Erhnam Djinn": 4, "Blue Elemental Blast": 3})
+sincro_mazzi.pubblica_dal_negozio()  # i mazzi del negozio al PC di casa (solo sul PC che pubblica)
 condivisione.pubblica(conn_carte)  # i mazzi del PC anche sull'iPad (solo se c'è la chiave di GitHub)
 giudice = Giudice()
 
@@ -941,6 +942,7 @@ def importa_mazzi(corpo: TestoMazzo) -> dict:
     try:
         importati = mazzi.importa_tutti(conn_carte, corpo.testo)
         condivisione.pubblica(conn_carte)
+        sincro_mazzi.pubblica_dal_negozio()
         return {"importati": importati}
     except ValueError as e:
         raise HTTPException(400, str(e))
@@ -985,6 +987,7 @@ def salva_mazzo(nome: str, corpo: TestoMazzo) -> dict:
     analisi = mazzi.analizza(conn_carte, mazzo, sideboard)
     mazzi.salva(conn_carte, nome.strip(), analisi["mazzo"], analisi["sideboard"])
     condivisione.pubblica(conn_carte)
+    sincro_mazzi.pubblica_dal_negozio()
     return {"nome": nome.strip(), "testo": mazzi.formatta_testo(analisi["mazzo"], analisi["sideboard"]), **analisi}
 
 
@@ -993,6 +996,7 @@ def elimina_mazzo(nome: str) -> dict:
     if not mazzi.elimina(conn_carte, nome):
         raise HTTPException(404, "mazzo non trovato")
     condivisione.pubblica(conn_carte)
+    sincro_mazzi.pubblica_dal_negozio()
     return {"ok": True}
 
 
@@ -1010,6 +1014,7 @@ def importa_carte() -> dict:
 def aggiorna_tcdecks(tornei: int = 3) -> dict:
     """Scarica la top 8 degli ultimi tornei Old School da TCDecks (serve internet; ci vuole circa un minuto)."""
     res = tcdecks.importa(conn_carte, tornei=min(tornei, 10))
+    sincro_mazzi.pubblica_dal_negozio()
     return {"salvati": res.salvati, "errori": res.errori, "carte_sconosciute": sorted(res.carte_sconosciute)}
 
 
@@ -1020,6 +1025,7 @@ class IndirizzoMazzo(BaseModel):
 @app.post("/api/tcdecks/mazzo")
 def importa_mazzo_tcdecks(corpo: IndirizzoMazzo) -> dict:
     res = tcdecks.importa_url(conn_carte, corpo.url)
+    sincro_mazzi.pubblica_dal_negozio()
     return {"salvati": res.salvati, "errori": res.errori, "carte_sconosciute": sorted(res.carte_sconosciute)}
 
 

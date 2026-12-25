@@ -1155,3 +1155,14 @@ contro un'avversaria AI, con un giudice che risponde sulle regole e comandi scri
   la vista della pila manda `bersagli` (tutti i riferimenti); `cartaEl` segna con 🎯 e bordo pulsante (rosso = colpo suo,
   blu = tuo) ogni carta `sottoTiro`; il riquadro della giocata mostra le copie in fila come sul tavolo, con quella giusta
   segnata e «il 2° da sinistra dei tuoi 3» (`bersagliDellaGiocata`). Scenario «tiro» in `prepara.py`.
+- Mazzi negozio → casa automatici (2026.12.25-1, Marco: «vorrei gli stessi mazzi», «invio automatico»):
+  `sincro_mazzi.pubblica_dal_negozio` (salvataggio, eliminazione, import, TCDecks e avvio di main.py) lancia dopo 3 s
+  `tools/pubblica_mazzi.py` in un processo a parte, registro in `data/pubblica_mazzi.log`; solo dove esiste
+  `data/pubblica_mazzi.json` (il PC che pubblica), mai nel gioco installato. L'operazione mensile resta come riserva.
+  Casa = copia esatta del negozio (Marco: «preferisco che siano uguali i giochi sempre»): `importa` crea, sostituisce e
+  TOGLIE, anche i mazzi fatti, cambiati o eliminati a casa (supera le regole del 2026-11-07); quelli solo di casa vanno
+  prima in `dati/mazzi_messi_da_parte.json`. Succede quando il negozio pubblica qualcosa di nuovo. Uno stato senza
+  «specchio» è di prima: il file si rilegge una volta. Test: `tests/test_sincro_mazzi.py`.
+- Sorteggio della top 8 fermo (2026.12.25-1, Marco: «il torneo con i mazzi importati non va»): l'AI con Relic Barrier
+  (Prison Song) contro un artefatto con un'abilità {T} sommava un numero a `valore_carta`, che è una tupla
+  (`politiche.artefatto_da_tappare`, ora `valore_per_orb`). Circa un sorteggio su cinque con i mazzi del negozio.

@@ -135,7 +135,7 @@ textarea { font: .95rem/1.4 ui-monospace, Consolas, monospace; padding: .5rem; b
 .salvati { display: flex; gap: .3rem; align-items: center; font-size: .85rem; }
 .salvati select { font: inherit; padding: .3rem; border-radius: 6px; max-width: 22rem; }
 @media (max-width: 900px) { .editor { grid-template-columns: 1fr; } }
-#anteprima { position: fixed; width: 280px; border-radius: 12px; box-shadow: 0 8px 24px #000a; pointer-events: none; z-index: 10; display: none; }
+#anteprima { position: fixed; width: 280px; border-radius: 12px; box-shadow: 0 8px 24px #000a; pointer-events: none; z-index: 100; display: none; }
 #anteprima.visibile { display: block; }
 .carta.in-banda { outline: 2px dashed #a3241b; outline-offset: 2px; }
 #giudice input { width: 100%; padding: .4rem; font-size: .85rem; }
@@ -1017,3 +1017,51 @@ body.trascinando #anteprima { display: none !important; }  /* l'anteprima al pas
   border: 5px solid #cdb79acc; box-shadow: 0 0 14px #8a7556; }
 .frammento-caos { position: fixed; z-index: 62; width: 9px; height: 6px; pointer-events: none;
   background: linear-gradient(135deg, #f3ead8, #8b7f6c); clip-path: polygon(0 20%, 80% 0, 100% 70%, 30% 100%); }
+
+/* ===== Azioni accanto alle carte e riquadro del turno su una riga (2026-12-27, Marco: «vorrei tutto vicino alle carte»,
+   «il tuo turno deve occupare meno spazio, più spazio al campo»). #azioni-vicine galleggia sul confine tra i due campi
+   (come la pila), sotto l'ultima carta toccata: app.js disegnaAzioniVicine / posizionaVicine. */
+#azioni-vicine { position: absolute; z-index: 16; display: flex; align-items: center; gap: .5rem; flex-wrap: wrap;
+  max-width: min(46rem, calc(100% - 16px)); padding: .3rem .45rem; border-radius: 10px; background: #1d2b22f2;
+  border: 1px solid var(--accento); box-shadow: 0 4px 14px #000a; }
+#azioni-vicine[hidden] { display: none; }
+#azioni-vicine .testo-vicino { font-size: .82rem; max-width: 22rem; line-height: 1.25; }
+#azioni-vicine .azioni-turno { display: flex; gap: .35rem; flex-wrap: wrap; }
+#azioni-vicine .azioni-turno button { font-weight: bold; padding: .35rem .7rem; white-space: nowrap; }
+body:not(.tavolo) #azioni-vicine { position: static; margin: .3rem 1rem; }
+body.tavolo #turno { grid-template-columns: auto auto minmax(0, 1fr); grid-template-rows: auto; gap: 0 1rem;
+  padding: .25rem .8rem; margin: .3rem 1rem 0; border-left-width: 6px; }
+body.tavolo #turno .chi { grid-column: 1; grid-row: 1; flex-direction: row; align-items: baseline; gap: .6rem; white-space: nowrap; }
+body.tavolo #turno .chi strong { font-size: 1rem; }
+body.tavolo #turno .fasi { grid-column: 2; grid-row: 1; flex-wrap: nowrap; }
+body.tavolo #turno .spiegazione { grid-column: 3; grid-row: 1; display: block; font-size: .85rem; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; cursor: help; }
+body.tavolo #turno .azioni-turno { display: none; }
+@media (max-width: 1100px) { body.tavolo #turno .fasi li:not(.corrente) { display: none; } body.tavolo #turno .incontro-info { display: none; } }
+/* Telefono: la pagina scorre, quindi le azioni restano fisse in basso sullo schermo (sotto il pollice) e il riquadro
+   del turno va su due righe (chi gioca e fase; cosa fare). */
+@media (max-width: 600px), (max-height: 500px) {
+  #azioni-vicine { position: fixed; left: 8px !important; right: 8px; top: auto !important; bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+    max-width: none !important; justify-content: center; z-index: 30; }
+  #azioni-vicine .testo-vicino { max-width: none; flex: 1 1 100%; text-align: center; }
+  #azioni-vicine .azioni-turno { justify-content: center; }
+  body.tavolo main { padding-bottom: 4.5rem; }
+  body.tavolo #turno { grid-template-columns: auto minmax(0, 1fr); }
+  body.tavolo #turno .spiegazione { grid-column: 1 / span 2; grid-row: 2; white-space: normal; }
+}
+/* Riquadri in primo piano (giocata dell'avversaria, scelte, mana): mai più alti dello schermo, e i pulsanti in fondo
+   restano sempre visibili anche quando il contenuto scorre (a 1280×620 «Lascia risolvere» finiva sotto il bordo). */
+#giocata-avversaria .riquadro { max-height: calc(100dvh - 16px); overflow: auto; }
+#giocata-avversaria .riquadro > *, .popup-scelta > * { flex: none; }
+#giocata-avversaria .azioni-giocata, .popup-scelta .azioni-popup { position: sticky; bottom: -1rem; z-index: 2;
+  padding: .5rem 0 .6rem; margin-bottom: -.4rem; background: var(--tavolo); width: 100%; justify-content: center; }
+#giocata-avversaria .risposte .fila { flex-wrap: nowrap; overflow-x: auto; max-width: 86vw; justify-content: flex-start; padding: 4px; }
+/* Con la carta bersagliata in mostra il riquadro ha tre file di carte: crescono con l'altezza dello schermo, così su un
+   PC basso ci stanno tutte senza scorrere. */
+#giocata-avversaria .con-bersagli .carta.grande { --l: clamp(60px, calc((100vh - 560px) * .7176), 240px); }
+#giocata-avversaria .con-bersagli .bersagli-giocata .carta { --l: clamp(56px, calc((100vh - 540px) * .7176), 92px); }
+#giocata-avversaria .con-bersagli .risposte .carta { --l: clamp(56px, calc((100vh - 500px) * .7176), 110px); }
+/* Le carte piccole non si allungano più: con aspect-ratio il browser non fa la carta più bassa del suo contenuto (il
+   testo di riserva sotto l'immagine), quindi una carta stretta diventava più alta del dovuto e l'immagine, con
+   object-fit: cover, veniva TAGLIATA ai lati («alcune carte nel pop up si vedono tagliate», Marco 2026-12-27). */
+.carta, .mini-carta, .carta-tessera { min-height: 0; }

@@ -227,6 +227,7 @@ function cartaEl(c, azione) {
 }
 
 function suCampo(c, mio) {
+  ancoraVicine = c.id;
   if (magiaInAttesa) return scegliBersaglio(c.id);
   if (sceltaInGioco()) return toccaScelta(c.id);
   if (partita.richiesta === "attaccanti" && mio && c.forza != null) {
@@ -277,7 +278,7 @@ function descriviAbilita(testo) {
 
 function scegliAttaccante(c) {
   attaccantiScelti.has(c.id) ? attaccantiScelti.delete(c.id) : attaccantiScelti.add(c.id);
-  avvisa(attaccantiScelti.size ? `Attaccanti scelti: ${attaccantiScelti.size}. Premi «⚔ Attacca» in alto.` : "Nessun attaccante scelto.");
+  avvisa(attaccantiScelti.size ? `Attaccanti scelti: ${attaccantiScelti.size}. Premi «⚔ Attacca» accanto alle carte.` : "Nessun attaccante scelto.");
   disegna();
 }
 
@@ -341,6 +342,7 @@ function apriMenu(c, opzioni) {
   const carta = document.querySelector(`main .carta[data-id="${c.id}"]`);
   if (carta) carta.scrollIntoView({ block: "nearest", inline: "nearest" });
   posizionaMenu();
+  if (carta && anteprima.classList.contains("visibile")) posizionaAnteprima(null, carta);  // non sotto il menu
 }
 
 function posizionaMenu() {
@@ -522,50 +524,53 @@ function disegnaBarraCombattimento() {
       ...(inc.prossima_possibile ? [bottone("Consiglio sideboard", mostraConsiglio), bottone("Sideboard", apriSideboard),
         bottone(`Partita ${inc.numero + 1}`, prossimaPartita)] : []),
       ...(inc.torneo && inc.vincitore ? [bottone("Torna al torneo", () => { location.href = `torneo.html?id=${inc.torneo}`; })] : []));
+    disegnaAzioniVicine([]);
     return;
   }
-  barra.hidden = !partita.richiesta;
+  barra.hidden = true;  // le richieste stanno nella barra accanto alle carte (disegnaAzioniVicine)
+  let contenuto = [];
+  const riempi = (...n) => { contenuto = n; };
   if (partita.richiesta === "mulligan") {
     const m = partita.mulligan;
-    barra.replaceChildren(...(m.tenuta
+    riempi(...(m.tenuta
       ? [el("span", { textContent: `Clicca ${m.da_mettere_in_fondo} ${m.da_mettere_in_fondo === 1 ? "carta" : "carte"} della mano da mettere in fondo al mazzo.` }),
          bottone(`Metti in fondo (${inFondoScelte.size}/${m.da_mettere_in_fondo})`, () => invia(`in fondo ${[...inFondoScelte].join(", ")}`))]
       : [el("span", { textContent: m.fatti ? `Mano iniziale (mulligan fatti: ${m.fatti}).` : "Mano iniziale: la tieni?" }),
          bottone("Tengo", () => invia("tengo")),
          bottone("Mulligan", () => invia("mulligan"))]));
   } else if (partita.richiesta === "scelta" && partita.scelta.tipo === "cerca" && partita.scelta.dal_cimitero) {
-    barra.replaceChildren(el("span", { textContent: `${partita.scelta.fonte}: scegli la carta nel riquadro in primo piano.` }));
+    riempi(el("span", { textContent: `${partita.scelta.fonte}: scegli la carta nel riquadro in primo piano.` }));
   } else if (partita.richiesta === "scelta" && partita.scelta.tipo === "cerca") {
     // niente menu a tendina: le carte che si vedono si toccano, quelle del grimorio stanno nel pop-up; restano pulsanti
     // solo le risposte che non sono una carta (Worms of the Earth, Old Man of the Sea, «nessuna» di Kudzu)
     const sc = partita.scelta, inGioco = sceltaInGioco(), dalGrimorio = sceltaDalGrimorio();
     const testo = (sc.testo ? sc.testo.charAt(0).toUpperCase() + sc.testo.slice(1) : `${sc.fonte}: scegli una carta`)
       .replace(/([^.?!])$/, "$1.");
-    barra.replaceChildren(el("span", { textContent: testo + (inGioco ? " Tocca la carta illuminata." : "") }),
+    riempi(el("span", { textContent: testo + (inGioco ? " Tocca la carta illuminata." : "") }),
       ...(dalGrimorio ? [bottone("Scegli la carta", () => { grimorioNascosto = false; disegna(); })]
         : sc.carte.filter((c) => !inGioco || !inGioco.has(c.id)).map((c) => bottone(c.nome, () => invia(`scelgo ${c.id}`)))));
   } else if (partita.richiesta === "scelta" && partita.scelta.tipo === "chain") {
     const sc = partita.scelta;
-    barra.replaceChildren(el("span", { textContent: sc.testo }),
+    riempi(el("span", { textContent: sc.testo }),
       bottone("Non copiare", () => invia("chain non copio")),
       bottone(`Paga ${sc.costo} e scegli il bersaglio`, () => chiediBersaglio("chain copia", sc.bersagli, "la copia di Chain Lightning")));
   } else if (partita.richiesta === "scelta" && partita.scelta.tipo === "sylvan") {
-    barra.replaceChildren(el("span", { textContent: "Sylvan Library: rispondi nel riquadro in primo piano." }));
+    riempi(el("span", { textContent: "Sylvan Library: rispondi nel riquadro in primo piano." }));
   } else if (partita.richiesta === "scelta" && partita.scelta.tipo === "salta_turno") {
-    barra.replaceChildren(el("span", { textContent: partita.scelta.testo }),
+    riempi(el("span", { textContent: partita.scelta.testo }),
       bottone(`Salto il turno e stappo ${partita.scelta.fonte}`, () => invia("salto il turno")),
       bottone("Gioco il turno", () => invia("gioco il turno")));
   } else if (partita.richiesta === "scelta" && partita.scelta.tipo === "danni") {
     const sc = partita.scelta;
-    barra.replaceChildren(
+    riempi(
       el("span", { textContent: `Banding: dividi i ${sc.danni} danni di ${sc.fonte}. Tocca la creatura che li prende tutti, oppure scrivi «danni 2 su …, 1 su …».` }));
   } else if (partita.richiesta === "scelta") {
-    barra.replaceChildren(
+    riempi(
       el("span", { textContent: `${partita.scelta.carta}: ${partita.scelta.testo}` }),
       bottone(`Paga ${partita.scelta.costo}`, () => invia("paga")),
       bottone("Non pago", () => invia("non pago")));
   } else if (partita.richiesta === "attaccanti") {
-    barra.replaceChildren(
+    riempi(
       el("span", { textContent: "Combattimento: clicca le creature che attaccano." }),
       bottone(`Attacca con le scelte (${attaccantiScelti.size})`, () => attaccantiScelti.size
         ? invia(`attacca con ${[...attaccantiScelti].join(", ")}`)
@@ -575,14 +580,76 @@ function disegnaBarraCombattimento() {
       bottone("Nessun attacco", () => invia("non attacco")));
   } else if (partita.richiesta === "bloccanti") {
     const descrizione = blocchiScelti.map(([a, b]) => `${nomeCarta(b)} blocca ${nomeCarta(a)}`).join("; ");
-    barra.replaceChildren(
+    riempi(
       el("span", { textContent: descrizione || "Ti attaccano: clicca una tua creatura, poi l'attaccante da bloccare." }),
       bottone("Conferma blocchi", () => invia(blocchiScelti.length
         ? "blocca " + blocchiScelti.map(([a, b]) => `${a} con ${b}`).join("; ") : "nessun blocco")),
       bottone("Nessun blocco", () => invia("nessun blocco")),
       bottone("Ricomincia", () => { azzeraScelteCombattimento(); disegna(); }));
   }
+  disegnaAzioniVicine(contenuto);
 }
+
+// Le azioni del momento ACCANTO ALLE CARTE (Marco, 2026-12-27: «vorrei muovere il mouse il meno possibile... vorrei
+// tutto vicino alle carte»): una barra sul confine tra il tuo campo e quello dell'avversaria, allineata all'ultima carta
+// toccata (attaccante, bloccante, carta con il menu), con i pulsanti del turno, delle richieste (attacchi, blocchi,
+// mulligan, «paga»...) e «↶ Annulla». Prima stavano in alto a destra nel riquadro del turno e nella barra sopra il tavolo.
+let ancoraVicine = null;  // id dell'ultima carta toccata sul tavolo
+
+function disegnaAzioniVicine(richiesta) {
+  const box = $("azioni-vicine");
+  const pulsanti = partita.vincitore ? [] : azioniTurno();
+  const annulla = partita.incontro && partita.incontro.annullabili && !partita.vincitore
+    ? [el("button", { type: "button", className: "secondario", textContent: "↶ Annulla",
+      title: "Torna a prima della tua ultima mossa (Ctrl+Z)", onclick: annullaMossa })] : [];
+  const testo = richiesta.filter((n) => n.tagName === "SPAN");
+  const bottoni = richiesta.filter((n) => n.tagName !== "SPAN");
+  box.replaceChildren(...testo.map((t) => { t.className = "testo-vicino"; return t; }),
+    el("div", { className: "azioni-turno" }, ...bottoni, ...pulsanti, ...annulla));
+  box.hidden = !(bottoni.length || pulsanti.length || testo.length);
+  posizionaVicine();
+}
+
+// Subito a destra delle tue creature e dei tuoi permanenti, all'altezza della loro fila (lì c'è posto: le carte
+// partono da sinistra, il grimorio sta in fondo a destra); se non ci sta, accanto alle terre o alla mano. Se tutte le
+// file sono piene: sul confine tra i due campi, sotto l'ultima carta toccata, senza coprire la pila. Ricalcolata dopo ogni disegno, allo scroll e al resize.
+function posizionaVicine() {
+  const box = $("azioni-vicine"), main = document.querySelector("main");
+  if (!box || box.hidden || getComputedStyle(box).position === "fixed") return;  // telefono: fissa in basso (stile.css)
+  const m = main.getBoundingClientRect(), tu = $("tu").getBoundingClientRect();
+  const dx = main.scrollLeft - m.left, dy = main.scrollTop - m.top;
+  // nell'ordine: accanto ai tuoi permanenti, alle tue terre, alla tua mano (la prima fila dove ci sta)
+  const mucchi = $("tu").querySelector(".mucchi, .scheda-giocatore");
+  const limite = (mucchi ? mucchi.getBoundingClientRect().left : m.right) - 10;
+  const file = [$("tu").querySelector(".fila.permanenti"), $("tu").querySelector(".fila.terre"), $("mano").querySelector(".mano-carte")];
+  for (const fila of file.filter(Boolean)) {
+    const f = fila.getBoundingClientRect(), carte = [...fila.querySelectorAll(":scope > .carta")];
+    const fine = carte.length ? Math.max(...carte.map((c) => c.getBoundingClientRect().right)) : f.left;
+    const fineFila = fila === file[2] ? m.right - 10 : limite, posto = fineFila - fine - 14;
+    if (posto < 200) continue;
+    box.style.maxWidth = `${posto}px`;
+    if (box.offsetHeight > f.height + 24) continue;
+    box.style.left = `${fine + 14 + dx}px`;
+    box.style.top = `${f.top + f.height / 2 - box.offsetHeight / 2 + dy}px`;
+    return;
+  }
+  box.style.maxWidth = "";
+  const carte = [...$("tu").querySelectorAll(".fila .carta")];
+  const largo = box.offsetWidth, alto = box.offsetHeight;
+  const carta = ancoraVicine != null && document.querySelector(`main .carta[data-id="${ancoraVicine}"]`);
+  const r = (carta || carte[0] || $("tu")).getBoundingClientRect();
+  let x = (carta ? r.left + r.width / 2 - largo / 2 : r.left) + dx;
+  x = Math.max(main.scrollLeft + 8, Math.min(x, main.scrollLeft + main.clientWidth - largo - 8));
+  const pila = $("sezione-pila");
+  if (!pila.hidden) {  // non sopra la pila: accanto, dal lato dove c'è posto
+    const p = pila.getBoundingClientRect(), pl = p.left + dx, pr = p.right + dx;
+    if (x < pr + 8 && x + largo > pl - 8) x = pl - largo - 8 >= main.scrollLeft + 8 ? pl - largo - 8 : pr + 8;
+  }
+  box.style.left = `${x}px`;
+  box.style.top = `${Math.max(main.scrollTop + 4, tu.top + dy - alto / 2)}px`;
+}
+document.querySelector("main").addEventListener("scroll", posizionaVicine, { passive: true });
+addEventListener("resize", posizionaVicine);
 
 // Pallino colorato al posto della lettera del mana (W bianco, U blu, B nero, R rosso, G verde, C incolore)
 function pallino(colore) {
@@ -770,12 +837,10 @@ function disegnaTurno() {
       el("span", { className: "incontro-info", textContent: $("info").textContent })),  // nell'intestazione non ci sta
     el("ol", { className: "fasi" }, ...FASI.map((f) => el("li", {
       className: f === partita.fase ? "corrente" : "", textContent: NOMI_FASI[f] }))),
-    el("div", { className: "spiegazione" },
-      el("div", { className: "fase-ora", textContent: fase() }),
-      el("div", { className: "cosa-fare", textContent: cosaFare() })),
-    el("div", { className: "azioni-turno" }, ...azioniTurno(),
-      ...(partita.incontro && partita.incontro.annullabili ? [el("button", { type: "button", className: "secondario",
-        textContent: "↶ Annulla", title: "Torna a prima della tua ultima mossa (Ctrl+Z)", onclick: annullaMossa })] : [])));
+    // una riga sola: il testo intero sta nel title (Marco: «il tuo turno deve occupare meno spazio, più spazio al campo»)
+    el("div", { className: "spiegazione", title: `${fase()} ${cosaFare()}` },
+      el("span", { className: "fase-ora", textContent: fase() }), " ",
+      el("span", { className: "cosa-fare", textContent: cosaFare() })));
 }
 
 const vitaPrima = {};  // per far lampeggiare i punti vita quando cambiano
@@ -1225,6 +1290,7 @@ function disegna() {
   disegnaPopupScelta();
   $("eventi").replaceChildren(...partita.eventi.slice().reverse().map((t) => el("li", { textContent: t })));
   posizionaMenu();  // le carte sono state ridisegnate: il menu aperto torna accanto alla sua
+  posizionaVicine();
 }
 
 let inAttesa = false;  // una richiesta di gioco alla volta: un doppio clic non manda due comandi
@@ -2462,7 +2528,7 @@ function disegnaGiocataAvversaria() {
       // risposte proposte, il riquadro copriva la mano e contro Balance non si poteva rispondere)
       ...(colpite.length || risposte.length || io.mano.some((c) => c.giocabile && !/\bLand\b/.test(c.tipo))
         ? [bottone("Guarda il tavolo", () => { rispostaPer = cima.id; disegna();
-          avvisa((colpite.length ? "🎯 segna la carta bersagliata. " : "") + "Clicca la carta con cui rispondi (illuminata in verde), oppure «Lascia risolvere» in alto."); })] : []))));
+          avvisa((colpite.length ? "🎯 segna la carta bersagliata. " : "") + "Clicca la carta con cui rispondi (illuminata in verde), oppure «Lascia risolvere» accanto alle carte."); })] : []))));
 }
 
 $("vista-cimitero").addEventListener("click", (e) => {

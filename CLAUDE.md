@@ -1178,3 +1178,15 @@ contro un'avversaria AI, con un giudice che risponde sulle regole e comandi scri
   regia ci si ferma già). `app.js` `orbDaTappare`: pulsante e spiegazione nel banner con Relic Barrier o Icy Manipulator
   pronti e almeno due terre tue tappate. Test: `tests/test_winter_orb_relic_barrier.py`; scenario «winter_orb».
 - Marco (2026-12-25): pubblicare SEMPRE le modifiche finite, così casa e negozio restano sincronizzati.
+- Tutto accanto alle carte (2026.12.27-1, Marco: «vorrei muovere il mouse il meno possibile... alcune carte si attivano
+  vicino a loro altre in alto a destra», «il tuo turno deve occupare meno spazio, più spazio al campo», e il blocco):
+  i pulsanti del momento (fasi, attacchi, blocchi, mulligan, «paga», «Annulla bersaglio», «↶ Annulla») stanno in
+  `#azioni-vicine` dentro `main` (`app.js` `disegnaAzioniVicine` / `posizionaVicine`): subito a destra delle tue carte
+  nella fila dei permanenti, poi delle terre, poi della mano (la prima dove ci sta); altrimenti sul confine tra i campi
+  sotto l'ultima carta toccata (`ancoraVicine`), senza coprire la pila. Sul telefono fissa in basso. La barra
+  `#barra-combattimento` resta solo per la fine della partita; il riquadro `#turno` è una riga (testo intero nel title).
+  Anteprima al passaggio del mouse (`comune.js` `posizionaAnteprima`): accanto alla carta, dal lato opposto al menu, tutta
+  nello schermo, sopra i pop-up (z-index 100; prima stava sotto il riquadro della giocata).
+  Carte tagliate nei pop-up: con `aspect-ratio` una carta piccola si allungava fino all'altezza del testo di riserva
+  nascosto sotto l'immagine e `object-fit: cover` la tagliava ai lati: ora `.carta { min-height: 0 }`. Il riquadro della
+  giocata avversaria non supera lo schermo, le carte si rimpiccioliscono con l'altezza e i pulsanti restano sempre visibili.

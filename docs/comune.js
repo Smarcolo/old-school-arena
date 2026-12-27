@@ -15,22 +15,33 @@ function immagineDi(nome) {
   return IMMAGINI_PEDINE[nome] || urlImmagine(nome);
 }
 
-function mostraAnteprima(nome, evento) {
+function mostraAnteprima(nome, evento, elemento) {
   if (!nome || immaginiMancanti.has(nome) || matchMedia("(hover: none)").matches) return;
   const src = immagineDi(nome);
   if (anteprima.getAttribute("src") !== src) anteprima.src = src;
   anteprima.onerror = () => { immaginiMancanti.add(nome); anteprima.classList.remove("visibile"); };
   anteprima.onload = () => anteprima.classList.add("visibile");
   if (anteprima.complete && anteprima.naturalWidth) anteprima.classList.add("visibile");
-  posizionaAnteprima(evento);
+  posizionaAnteprima(evento, elemento);
 }
 
-function posizionaAnteprima(evento) {
-  const larghezza = 280, altezza = 390;
-  const x = evento.clientX + 20 + larghezza > innerWidth ? evento.clientX - larghezza - 20 : evento.clientX + 20;
-  const y = Math.min(evento.clientY - 40, innerHeight - altezza - 10);
+// Accanto alla carta (non sotto il mouse), sempre tutta dentro lo schermo e sopra i pop-up: prima stava sotto il
+// riquadro della giocata e il menu della carta la copriva in parte («le carte si vedono nel pop up tagliate», Marco
+// 2026-12-27). Dal lato opposto al menu della carta, se è aperto.
+function posizionaAnteprima(evento, elemento) {
+  const larghezza = Math.round(Math.min(280, (innerHeight - 20) * 488 / 680, innerWidth * .4)), altezza = larghezza * 680 / 488;
+  anteprima.style.width = `${larghezza}px`;
+  let r = elemento ? elemento.getBoundingClientRect() : { left: evento.clientX, right: evento.clientX, top: evento.clientY, bottom: evento.clientY };
+  const menu = document.getElementById("menu-carta");
+  if (menu && !menu.hidden) {
+    const m = menu.getBoundingClientRect();
+    if (m.right > r.left && m.left < r.right) r = { left: Math.min(r.left, m.left), right: Math.max(r.right, m.right), top: r.top, bottom: r.bottom };
+  }
+  const destra = r.right + 12, sinistra = r.left - 12 - larghezza;
+  const x = destra + larghezza <= innerWidth - 10 ? destra : sinistra >= 10 ? sinistra : innerWidth - larghezza - 10;
+  const y = (r.top + r.bottom) / 2 - altezza / 2;
   anteprima.style.left = `${Math.max(10, x)}px`;
-  anteprima.style.top = `${Math.max(10, y)}px`;
+  anteprima.style.top = `${Math.max(10, Math.min(y, innerHeight - altezza - 10))}px`;
 }
 
 function nascondiAnteprima() {
@@ -40,10 +51,7 @@ function nascondiAnteprima() {
 // Delegato: qualunque elemento con data-carta mostra l'anteprima.
 document.addEventListener("mouseover", (e) => {
   const t = e.target.closest("[data-carta]");
-  if (t) mostraAnteprima(t.dataset.carta, e);
-});
-document.addEventListener("mousemove", (e) => {
-  if (anteprima.classList.contains("visibile") && e.target.closest("[data-carta]")) posizionaAnteprima(e);
+  if (t) mostraAnteprima(t.dataset.carta, e, t);
 });
 document.addEventListener("mouseout", (e) => {
   if (e.target.closest("[data-carta]")) nascondiAnteprima();

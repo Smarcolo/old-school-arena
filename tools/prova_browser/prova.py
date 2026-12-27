@@ -29,12 +29,12 @@ def stato(page):
 
 def bottone(page, testo):
     """Il pulsante visibile con quel testo: prima nel riquadro in primo piano, poi nelle barre (come farebbe una persona)."""
-    for zona in ("#giocata-avversaria:not([hidden]) button", "#barra-combattimento:not([hidden]) button",
-                 "#turno .azioni-turno button"):
+    for zona in ("#giocata-avversaria:not([hidden]) button", "#barra-combattimento:not([hidden]) button", "#azioni-vicine:not([hidden]) button",
+                 "#azioni-vicine button"):
         b = page.locator(zona, has_text=testo)
         if b.count() and b.first.is_visible():
             return b.first
-    return page.locator("#turno .azioni-turno button", has_text=testo).first
+    return page.locator("#azioni-vicine button", has_text=testo).first
 
 
 def avanti_finche(page, condizione, massimo=15):

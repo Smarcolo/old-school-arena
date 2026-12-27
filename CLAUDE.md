@@ -1190,3 +1190,11 @@ contro un'avversaria AI, con un giudice che risponde sulle regole e comandi scri
   Carte tagliate nei pop-up: con `aspect-ratio` una carta piccola si allungava fino all'altezza del testo di riserva
   nascosto sotto l'immagine e `object-fit: cover` la tagliava ai lati: ora `.carta { min-height: 0 }`. Il riquadro della
   giocata avversaria non supera lo schermo, le carte si rimpiccioliscono con l'altezza e i pulsanti restano sempre visibili.
+- Mishra's Factory tenuta per bloccare (2026.12.27-2, Marco: «se ho giù i Savannah Lions e l'avversaria ha una Mishra,
+  deve usarla per difendersi quando è in difficoltà, non per pagare le magie»): tappata per il mana nel suo turno la
+  Factory resta tappata nel turno di lui. `avversaria.factory_per_difendersi`: nel suo turno, o nel turno di lui prima
+  dei blocchi, se lui ha creature che la Factory (3/3 pompandosi) ferma, che le sue creature non bloccano già, e lei è
+  sotto pressione (vita ≤ `PRESSIONE_VITA` o quei danni la uccidono in `PRESSIONE_TURNI` turni). Allora `_lancia` e
+  `_attiva` pagano con `pagamento_senza_la_factory` (altre fonti, e una tenuta per pagare {1} dell'animazione) e, se
+  non basta, aspettano; tranne le creature e le magie su una creatura di lui. AI contro AI alla pari (400 partite,
+  senza ricerca): serve contro l'umano. Test: `tests/test_factory_per_difendersi.py`.

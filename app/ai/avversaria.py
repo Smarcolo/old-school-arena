@@ -18,7 +18,7 @@ from app.engine.abilita import analizza_abilita
 from app.engine.carte_implementate import CARTE_MIGLIORI, valore_carta
 from app.engine.effetti import bersaglio_legale
 from app.engine.inneschi import analizza_inneschi
-from app.engine.stato import Carta, Fase, Partita
+from app.engine.stato import ORDINE_FASI, Carta, Fase, Partita
 from app.engine.validazione import FASI_PRINCIPALI, fonti_di_mana, puo_attivare, puo_giocare_terra, puo_lanciare
 from app.engine.zone import Zona
 
@@ -52,13 +52,19 @@ def _lancia(partita: Partita, nome: str, carta: Carta, bersagli: list[str] | Non
         return False
     if not paga_il_vuoto(partita, nome, costo):
         return False
+    fonti = None
+    if (factory := factory_per_difendersi(partita, nome)) and not _magia_che_difende(partita, nome, carta, bersagli):
+        fonti = pagamento_senza_la_factory(partita, nome, factory, costo, "Artifact" in carta.tipo,
+                                           azioni.colori_che_servono(partita.giocatore(nome), carta))
+        if fonti is None:
+            return False  # pagarla tapperebbe la Factory che le serve per bloccare: aspetta
 
     def fai(p):
         copia = next(c for c in p.giocatore(nome)[Zona.MANO] if c.id == carta.id)
-        azioni.lancia(p, nome, copia, bersagli, x)
+        azioni.lancia(p, nome, copia, bersagli, x, _stesse_fonti(p, fonti))
     if pensaci and _meglio_aspettare(partita, nome, fai):
         return False
-    azioni.lancia(partita, nome, carta, bersagli, x)
+    azioni.lancia(partita, nome, carta, bersagli, x, fonti)
     return True
 
 
@@ -70,14 +76,23 @@ def _attiva(partita: Partita, nome: str, fonte: Carta, ab, bersagli: list[str] |
     dolore = _dolore(partita, nome, costo_abilita(partita, fonte, ab), fonte)
     if dolore and partita.giocatore(nome).vita - dolore <= margine:
         return False
+    fonti = None
+    costo = mana.analizza_costo(ab.costo_mana) if ab.costo_mana else {}
+    if (costo and (factory := factory_per_difendersi(partita, nome)) and factory is not fonte
+            and not _abilita_che_difende(partita, nome, fonte, bersagli)):
+        from app.engine.validazione import costo_abilita
+        fonti = pagamento_senza_la_factory(partita, nome, factory, costo_abilita(partita, fonte, ab), False, "",
+                                           esclusa=fonte)
+        if fonti is None:
+            return False
 
     def fai(p):
         copia = p.trova_in_campo(fonte.id)[1]
         azioni.attiva(p, nome, copia, analizza_abilita(copia)[ab.indice], bersagli,
-                      p.trova_in_campo(sacrificio.id)[1] if sacrificio else None)
+                      p.trova_in_campo(sacrificio.id)[1] if sacrificio else None, _stesse_fonti(p, fonti))
     if pensaci and _meglio_aspettare(partita, nome, fai):
         return False
-    azioni.attiva(partita, nome, fonte, ab, bersagli, sacrificio)
+    azioni.attiva(partita, nome, fonte, ab, bersagli, sacrificio, fonti)
     return True
 
 
@@ -1647,3 +1662,97 @@ def tiene_la_creatura_presa(partita: Partita, nome: str, vecchio: Carta) -> bool
     altre = [politiche.valore_per_orb(c) for c in partita.avversario_di(nome)[Zona.CAMPO]
              if "Creature" in c.tipo and bersaglio_legale(partita, "creatura_non_piu_forte", f"carta:{c.id}", vecchio)]
     return max(altre, default=0) < politiche.valore_per_orb(trovato[1]) + 3
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Mishra's Factory tenuta per bloccare (2026-12-27, Marco: «se ho giù i Savannah Lions e l'avversaria ha in campo una
+# Mishra, deve usarla per difendersi quando è in difficoltà, non per pagare le magie»). Tappata per il mana nel suo
+# turno, la Factory resta tappata nel turno di lui e non può animarsi per bloccare. Quando è sotto pressione l'AI paga
+# le magie con le altre fonti, lasciando stappate la Factory e una fonte per pagare l'animazione; se non ci riesce
+# aspetta, tranne per le magie che la difendono comunque (creature, rimozioni sulle creature di lui).
+
+PRESSIONE_VITA = 12  # con questa vita o meno è sempre «in difficoltà» se lui ha creature che la Factory ferma
+PRESSIONE_TURNI = 4  # oppure se gli attaccanti che passano la ucciderebbero in questi turni
+
+
+def factory_per_difendersi(partita: Partita, nome: str) -> Carta | None:
+    """La Mishra's Factory (terra con «anima» che diventa una creatura da blocco) da NON tappare per il mana adesso:
+    tapparla ora la lascerebbe tappata al prossimo attacco di lui, e lui ha creature che lei blocca bene mentre lei è
+    sotto pressione. None se si può usare liberamente."""
+    avversario = partita.avversario_di(nome)
+    comb = partita.combattimento
+    if partita.giocatore_attivo.nome != nome:  # turno di lui: dopo i blocchi tapparla non costa niente
+        fase = partita.fase
+        if ORDINE_FASI.index(fase) > ORDINE_FASI.index(Fase.COMBATTIMENTO) or (
+                fase == Fase.COMBATTIMENTO and (comb is None or comb.bloccanti_dichiarati)):
+            return None
+    factory, anima = None, None
+    for c in partita.giocatore(nome)[Zona.CAMPO]:
+        if c.tappata or c.is_creatura or c.canzone:
+            continue
+        anima = next((ab for ab in analizza_abilita(c) if ab.tipo == "anima" and not ab.solo_in_combattimento), None)
+        if anima is not None:
+            factory = c
+            break
+    if factory is None:
+        return None
+    forza, costituzione = anima.forza, anima.costituzione
+    if _si_pompa_da_sola(factory, anima):
+        forza, costituzione = forza + 1, costituzione + 1
+    attaccanti = [x for x in avversario[Zona.CAMPO] if x.is_creatura and not x.ha("defender")]
+    fermabili = [x for x in attaccanti if not x.ha("flying") and x.forza_attuale > 0
+                 and x.forza_attuale < costituzione and x.costituzione_attuale - x.danni <= forza]
+    if not fermabili:
+        return None
+    # chi può già bloccare al posto della Factory (le sue creature che non muoiono bloccando)
+    sue = [b for b in partita.giocatore(nome)[Zona.CAMPO] if b.is_creatura and not b.ha("defender")]
+    liberi = [x for x in attaccanti
+              if not any(b.costituzione_attuale - b.danni > x.forza_attuale and (b.ha("flying") or not x.ha("flying"))
+                         for b in sue)]
+    pressione = sum(x.forza_attuale for x in liberi)
+    vita = partita.giocatore(nome).vita
+    if not liberi or not any(x in liberi for x in fermabili):
+        return None
+    if vita <= PRESSIONE_VITA or pressione * PRESSIONE_TURNI >= vita:
+        return factory
+    return None
+
+
+def pagamento_senza_la_factory(partita: Partita, nome: str, factory: Carta, costo: dict[str, int], artefatto: bool,
+                               preferiti: str, esclusa: Carta | None = None) -> list | None:
+    """Il mana per `costo` senza tappare la Factory e lasciando stappata una fonte che paghi la sua animazione
+    (coppie (carta, colore) per azioni.lancia/attiva), o None se non si può."""
+    g = partita.giocatore(nome)
+    fonti = [f for f in fonti_di_mana(partita, nome, esclusa) if f.carta is not factory]
+    anima = next(ab for ab in analizza_abilita(factory) if ab.tipo == "anima")
+    costo_anima = mana.analizza_costo(anima.costo_mana) if anima.costo_mana else {}
+    # prova a tenere da parte ogni fonte che da sola paga l'animazione (prima quelle che servono di meno)
+    candidate = [None] if not costo_anima else sorted(
+        (f for f in fonti if not f.sogno and mana.piano_pagamento({}, [f], costo_anima) is not None),
+        key=lambda f: f.costo_d_uso, reverse=True)
+    for tenuta in candidate:
+        usabili = [f for f in fonti if f is not tenuta and (tenuta is None or f.carta is not tenuta.carta)]
+        piano = azioni.piano_con_riserva_tenuta(g.riserva, usabili, costo, artefatto, preferiti)
+        if piano is not None:
+            return [(f.carta, colore) for f, colore in piano]
+    return None
+
+
+def _stesse_fonti(p: Partita, fonti: list | None) -> list | None:
+    """Le stesse fonti scelte, ritrovate in una copia della partita (le prove della ricerca)."""
+    if fonti is None:
+        return None
+    return [(trovata[1], colore) for carta, colore in fonti if (trovata := p.trova_in_campo(carta.id))]
+
+
+def _magia_che_difende(partita: Partita, nome: str, carta: Carta, bersagli: list[str] | None) -> bool:
+    """Una creatura (blocca anche lei) o una magia su una creatura di lui: si paga anche con la Factory."""
+    return carta.is_creatura or _abilita_che_difende(partita, nome, carta, bersagli)
+
+
+def _abilita_che_difende(partita: Partita, nome: str, fonte: Carta, bersagli: list[str] | None) -> bool:
+    avversario = partita.avversario_di(nome)[Zona.CAMPO]
+    for b in bersagli or []:
+        if b.startswith("carta:") and any(c.id == b[6:] and c.is_creatura for c in avversario):
+            return True
+    return False

@@ -134,5 +134,18 @@
   {"nome": "Amnesia", "tipo": "Sorcery", "costo": "{3}{U}{U}{U}", "testo": "Target player reveals their hand and discards all nonland cards."},
   {"nome": "Rukh Egg", "tipo": "Creature — Bird Egg", "costo": "{3}{R}", "forza": 0, "costituzione": 3, "testo": "When Rukh Egg dies, create a 4/4 red Bird creature token with flying at the beginning of the next end step."},
   {"nome": "Relic Barrier", "tipo": "Artifact", "costo": "{2}", "testo": "{T}: Tap target artifact."},
-  {"nome": "Greed", "tipo": "Enchantment", "costo": "{3}{B}", "testo": "{B}, Pay 2 life: Draw a card."}
+  {"nome": "Greed", "tipo": "Enchantment", "costo": "{3}{B}", "testo": "{B}, Pay 2 life: Draw a card."},
+  {"nome": "Dandân", "tipo": "Creature — Fish", "costo": "{U}{U}", "forza": 4, "costituzione": 1, "testo": "Dandân can't attack unless defending player controls an Island.\nWhen you control no Islands, sacrifice Dandân."},
+  {"nome": "Lord of Atlantis", "tipo": "Creature — Merfolk", "costo": "{U}{U}", "forza": 2, "costituzione": 2, "testo": "Other Merfolk get +1/+1 and have islandwalk."},
+  {"nome": "Merfolk of the Pearl Trident", "tipo": "Creature — Merfolk", "costo": "{U}", "forza": 1, "costituzione": 1, "testo": ""},
+  {"nome": "Merfolk Assassin", "tipo": "Creature — Merfolk Assassin", "costo": "{U}{U}", "forza": 1, "costituzione": 2, "testo": "{T}: Destroy target creature with islandwalk."},
+  {"nome": "Pirate Ship", "tipo": "Creature — Human Pirate", "costo": "{4}{U}", "forza": 4, "costituzione": 3, "testo": "Pirate Ship can't attack unless defending player controls an Island.\n{T}: Pirate Ship deals 1 damage to any target.\nWhen you control no Islands, sacrifice Pirate Ship."},
+  {"nome": "Phantasmal Terrain", "tipo": "Enchantment — Aura", "costo": "{U}{U}", "testo": "Enchant land\nAs this Aura enters the battlefield, choose a basic land type.\nEnchanted land is the chosen type."},
+  {"nome": "Magical Hack", "tipo": "Instant", "costo": "{U}", "testo": "Change the text of target spell or permanent by replacing all instances of one basic land type with another."},
+  {"nome": "War Barge", "tipo": "Artifact", "costo": "{4}", "testo": "{3}: Target creature gains islandwalk until end of turn. When War Barge leaves the battlefield this turn, destroy that creature. A creature destroyed this way can't be regenerated."},
+  {"nome": "Fishliver Oil", "tipo": "Enchantment — Aura", "costo": "{1}{U}", "testo": "Enchant creature\nEnchanted creature has islandwalk."},
+  {"nome": "Control Magic", "tipo": "Enchantment — Aura", "costo": "{2}{U}{U}", "testo": "Enchant creature\nYou control enchanted creature."},
+  {"nome": "Energy Flux", "tipo": "Enchantment", "costo": "{2}{U}", "testo": "All artifacts have \"At the beginning of your upkeep, sacrifice this artifact unless you pay {2}.\""},
+  {"nome": "Flood", "tipo": "Enchantment", "costo": "{U}", "testo": "{U}{U}: Tap target creature without flying."},
+  {"nome": "Acid Rain", "tipo": "Sorcery", "costo": "{3}{U}", "testo": "Destroy all Forests."}
 ]

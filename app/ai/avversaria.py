@@ -375,6 +375,8 @@ def bersaglio_aura(partita: Partita, nome: str, aura: Carta) -> Carta | None:
                if statici.is_aura_terra(a) and a.nome == aura.nome}
         terre = [c for c in partita.avversario_di(nome)[Zona.CAMPO] if c.is_terra and not c.protetta_da(aura)
                  and c.id not in gia]  # due Kudzu sulla stessa terra: il secondo andrebbe sprecato
+        if speciali.ha_riga(aura, speciali.TERRA_SCELTA):  # Phantasmal Terrain
+            return terreno_su(partita, nome, terre)
         if speciali.ha_riga(aura, speciali.EVIL_PRESENCE):
             return presenza_su(partita, nome, terre)
         return terra_per_kudzu(partita, nome, terre)
@@ -385,6 +387,8 @@ def bersaglio_aura(partita: Partita, nome: str, aura: Carta) -> Carta | None:
         sue = [c for c in partita.avversario_di(nome)[Zona.CAMPO] if c.is_creatura and not c.protetta_da(aura)
                and not (paralisi and c.tappata)]
         return max(sue, key=lambda c: (c.forza_attuale, c.costituzione_attuale)) if sue else None
+    if passaterra := _solo_passaterra(aura):  # Fishliver Oil
+        return creatura_per_l_olio(partita, nome, aura, passaterra)
     candidate = [c for c in partita.giocatore(nome)[Zona.CAMPO] if c.is_creatura and not c.protetta_da(aura)]
     return max(candidate, key=lambda c: (c.forza_attuale, c.costituzione_attuale)) if candidate else None
 
@@ -510,6 +514,10 @@ def permanente_utile(partita: Partita, nome: str, carta: Carta) -> bool:
     if speciali.ha_riga(carta, speciali.VERMI[0]):  # nessuno gioca terre: conviene se lei ne ha almeno quante lui
         return sum(1 for c in partita.giocatore(nome)[Zona.CAMPO] if c.is_terra) >= \
             sum(1 for c in partita.giocatore(avversario)[Zona.CAMPO] if c.is_terra)
+    if speciali._FLUSSO in carta.testo:  # Energy Flux: conviene se lui ha più artefatti
+        def artefatti(chi):
+            return sum(1 for c in partita.giocatore(chi)[Zona.CAMPO] if "Artifact" in c.tipo_attuale)
+        return artefatti(avversario) >= artefatti(nome) + 2
     if carta.nome == "The Abyss":
         def quante(chi):
             return sum(1 for c in partita.giocatore(chi)[Zona.CAMPO] if c.is_creatura and "Artifact" not in c.tipo_attuale)
@@ -673,6 +681,9 @@ def scelta_automatica(partita: Partita, nome: str, azione: str, candidate: list[
 
 def decidi_scelta(partita: Partita, nome: str) -> None:
     """«Paga o subisci»: paga se può. (Le divisioni del banding l'AI le fa in automatico, senza Scelta.)"""
+    if partita.scelta.tipo == "scegli" and (opzione := opzione_automatica(partita, nome, partita.scelta.dati["carte"])):
+        azioni.rispondi_scegli(partita, nome, opzione)
+        return
     if partita.scelta.tipo in ("scegli", "cerca"):
         candidate = [c for g in partita.giocatori for z in (Zona.CAMPO, Zona.MANO, Zona.GRIMORIO, Zona.CIMITERO)
                      for c in g[z] if c.id in partita.scelta.dati["carte"]]
@@ -1183,6 +1194,8 @@ def agisci(partita: Partita, nome: str) -> None:
         return
     if (presa := vecchio_da_usare(partita, nome)) and _attiva(partita, nome, *presa, pensaci=True):
         return
+    if (barca := barca_da_usare(partita, nome)) and _attiva(partita, nome, *barca):
+        return
     if (rimbalzo := karakas_da_usare(partita, nome)) and _attiva(partita, nome, *rimbalzo):
         return
 
@@ -1243,6 +1256,7 @@ def agisci(partita: Partita, nome: str) -> None:
         if lanciabili and teme_spazzata(partita, nome):
             lanciabili = []  # ha già abbastanza pressione in campo: le altre creature restano in mano
         lanciabili = [c for c in lanciabili if not tiene_per_la_propria_spazzata(partita, nome, c)]
+        lanciabili = [c for c in lanciabili if not (t := speciali.terra_per_vivere(c)) or speciali.controlla_tipo(g, t)]
         if lanciabili and dopo_il_combattimento(partita, nome):
             lanciabili = [c for c in lanciabili if c.ha("haste")]
         if not lanciabili:  # poi le aure, sulla sua creatura migliore
@@ -1756,3 +1770,109 @@ def _abilita_che_difende(partita: Partita, nome: str, fonte: Carta, bersagli: li
         if b.startswith("carta:") and any(c.id == b[6:] and c.is_creatura for c in avversario):
             return True
     return False
+
+
+# --- Mazzo Acqua Alta (2026-12-28): Dandân, Phantasmal Terrain, Magical Hack, War Barge, Merfolk Assassin -----------
+
+_PASSATERRE = {f"{t.lower()}walk": t for t in ("Plains", "Island", "Swamp", "Mountain", "Forest")}
+
+
+def _solo_passaterra(aura: Carta) -> str | None:
+    """Fishliver Oil: un'aura che dà solo una passaterra (la parola), altrimenti None."""
+    effetti = statici.analizza_statici(aura)
+    if len(effetti) != 1 or effetti[0].forza or effetti[0].costituzione or len(effetti[0].parole) != 1:
+        return None
+    parola = next(iter(effetti[0].parole))
+    return parola if parola in _PASSATERRE else None
+
+
+def _assassino_pronto(partita: Partita, nome: str, parola: str) -> bool:
+    """Merfolk Assassin stappato: una creatura avversaria a cui si dà quella passaterra muore."""
+    return any(ab.bersaglio == f"creatura_con_{parola}" for _, ab in _abilita_pronte(partita, nome, "distruggi"))
+
+
+def terra_che_gli_serve(partita: Partita, nome: str) -> str | None:
+    """Il tipo di terra che lei vorrebbe vedere dall'altra parte (Island per Dandân, Pirate Ship e chi ha islandwalk),
+    contando campo e mano; None se l'avversario ce l'ha già o se non le serve."""
+    g, avv = partita.giocatore(nome), partita.avversario_di(nome)
+    for c in [*g[Zona.CAMPO], *g[Zona.MANO]]:
+        if not c.is_creatura:
+            continue
+        tipi = [speciali.terra_per_attaccare(c), *(c.passaterre if c in g[Zona.CAMPO] else [])]
+        for tipo in filter(None, tipi):
+            if not speciali.controlla_tipo(avv, tipo):
+                return tipo
+    return None
+
+
+def tipo_per_la_terra(partita: Partita, nome: str, terra: Carta) -> str:
+    """Phantasmal Terrain: il tipo che le serve dall'altra parte, altrimenti quello del colore che lui usa di meno."""
+    if serve := terra_che_gli_serve(partita, nome):
+        return serve
+    from app.ai.politiche import _colori_che_usa
+    usati = _colori_che_usa(partita, partita.avversario_di(nome).nome)
+    return min((t for t in mana.TERRE_BASE if t not in terra.tipo_attuale.split()),
+               key=lambda t: usati.get(mana.TERRE_BASE[t], 0))
+
+
+def terreno_su(partita: Partita, nome: str, terre: list[Carta]) -> Carta | None:
+    """Phantasmal Terrain: se le serve un'Isola dall'altra parte su qualunque sua terra (la migliore), altrimenti solo
+    dove gli toglie davvero qualcosa, come Evil Presence."""
+    libere = [c for c in terre if not c.palude]
+    if serve := terra_che_gli_serve(partita, nome):
+        return max((c for c in libere if serve not in c.tipo_attuale.split()), key=valore_terra, default=None)
+    return presenza_su(partita, nome, libere)
+
+
+def creatura_per_l_olio(partita: Partita, nome: str, aura: Carta, parola: str) -> Carta | None:
+    """Fishliver Oil: con Merfolk Assassin pronto sulla creatura avversaria migliore (che poi muore); altrimenti sulla sua
+    più forte, solo se l'avversario controlla la terra giusta."""
+    avv = partita.avversario_di(nome)
+    if _assassino_pronto(partita, nome, parola):
+        prede = [c for c in avv[Zona.CAMPO] if "Creature" in c.tipo and not c.protetta_da(aura) and not c.ha(parola)
+                 and politiche.valore_per_orb(c) >= 4]
+        if prede:
+            return max(prede, key=politiche.valore_per_orb)
+    if not speciali.controlla_tipo(avv, _PASSATERRE[parola]):
+        return None
+    mie = [c for c in partita.giocatore(nome)[Zona.CAMPO] if c.is_creatura and "Creature" in c.tipo and not c.ha(parola)
+           and not c.protetta_da(aura) and c.forza_attuale >= 2]
+    return max(mie, key=lambda c: (c.forza_attuale, c.costituzione_attuale)) if mie else None
+
+
+def barca_da_usare(partita: Partita, nome: str) -> tuple[Carta, object, list[str]] | None:
+    """War Barge: con Merfolk Assassin pronto sulla creatura avversaria migliore; altrimenti, prima di attaccare, sulla
+    sua creatura più forte se l'avversario ha la terra giusta e qualcuno che la bloccherebbe."""
+    pronte = _abilita_pronte(partita, nome, "passaterra")
+    if not pronte or partita.pila:
+        return None
+    barca, ab = pronte[0]
+    parola, avv = ab.tipo_animato, partita.avversario_di(nome)
+    legale = lambda c: bersaglio_legale(partita, ab.bersaglio, f"carta:{c.id}", barca) and not c.ha(parola)  # noqa: E731
+    if _assassino_pronto(partita, nome, parola):
+        prede = [c for c in avv[Zona.CAMPO] if c.is_creatura and legale(c) and politiche.valore_per_orb(c) >= 2]
+        if prede:
+            return barca, ab, [f"carta:{max(prede, key=politiche.valore_per_orb).id}"]
+    if (partita.giocatore_attivo.nome != nome or partita.fase != Fase.PRINCIPALE_1
+            or not speciali.controlla_tipo(avv, _PASSATERRE[parola])):
+        return None
+    bloccanti = combattimento.possibili_bloccanti(partita, avv.nome)
+    mie = [c for c in combattimento.possibili_attaccanti(partita, nome) if c.forza_attuale >= 3 and legale(c)
+           and any(combattimento.puo_bloccare_contro(partita, avv.nome, b, c) is None for b in bloccanti)]
+    return (barca, ab, [f"carta:{max(mie, key=lambda c: c.forza_attuale).id}"]) if mie else None
+
+
+def opzione_automatica(partita: Partita, nome: str, opzioni: dict[str, str]) -> str | None:
+    """Le Scelte che non sono una carta (tipo di terra di Phantasmal Terrain, parole di Magical Hack): la chiave
+    migliore; None se le opzioni sono di un altro genere."""
+    prima = next(iter(opzioni), "")
+    if prima.startswith("tipo_"):
+        aura = partita.trova_in_campo(prima.split(":")[1])
+        terra = partita.trova_in_campo(aura[1].attaccata_a or "") if aura else None
+        if not terra:
+            return prima
+        return f"tipo_{tipo_per_la_terra(partita, nome, terra[1]).lower()}:{aura[1].id}"
+    if prima.startswith("hack_"):
+        serve = terra_che_gli_serve(partita, nome) or "Island"
+        return next((k for k in opzioni if k.split(":")[0].endswith(f"_{serve.lower()}")), prima)
+    return None

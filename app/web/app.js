@@ -206,6 +206,9 @@ function cartaEl(c, azione) {
     c.scudi && (c.scudi > 1 ? `scudo ×${c.scudi}` : "scudo"),
     c.sogni && `💤 ${c.sogni} sogni`, c.scudi_danno && `previene ${c.scudi_danno}`,  // Rasputin Dreamweaver
     c.anche_artefatto && "⚙ artefatto", c.rubata && "rubata",  // Ashnod's Transmogrant; Control Magic, Steal Artifact
+    c.terra_e && `è una ${c.terra_e}`,  // Phantasmal Terrain, Evil Presence
+    c.testo_cambiato && `✎ ${c.tipo.includes("Land") ? c.tipo.split("—").pop().trim() : "testo cambiato"}`,  // Magical Hack
+    c.passaterre && c.passaterre.length && `🌊 passa-${c.passaterre.join(", ")}`,  // Lord of Atlantis, War Barge
     c.trattiene && `tiene ${c.trattiene}`,  // Old Man of the Sea
     nota_combattimento].filter(Boolean);
   if (note.length) e.append(el("span", { className: "nota", textContent: note.join(" · ") }));

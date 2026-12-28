@@ -303,6 +303,9 @@ def vista(p: Partita) -> dict:
                  "x": "X" in c.costo, "pedina": c.pedina, "colori_pedina": c.colori_pedina,
                  "sogni": getattr(c, "sogni", 0), "scudi_danno": getattr(c, "scudi_danno", 0),  # Rasputin
                  "anche_artefatto": c.anche_artefatto,  # Ashnod's Transmogrant
+                 "terra_e": c.tipo_base if c.palude and c.tipo_base else None,  # Phantasmal Terrain, Evil Presence
+                 "testo_cambiato": c.testo_prima is not None,  # Magical Hack
+                 "passaterre": c.passaterre if z == Zona.CAMPO and c.is_creatura else [],
                  "rubata": c.rubata_da is not None,  # Control Magic, Steal Artifact, Old Man of the Sea
                  "trattiene": t[1].nome if c.trattiene and (t := p.trova_in_campo(c.trattiene[0])) else None,
                  "urla": getattr(c, "urla", 0),  # All Hallow's Eve rimossa dal gioco

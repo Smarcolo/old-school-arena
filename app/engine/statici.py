@@ -18,14 +18,18 @@ _AURA = re.compile(rf"^Enchanted creature (?:gets {_BONUS}(?: and has (?P<p1>.+)
 _GLOBALE = re.compile(rf"^(?P<colore>White|Blue|Black|Red|Green) creatures get {_BONUS}\.$", re.I)
 
 
+_TRIBU = re.compile(rf"^Other (?P<tribu>[A-Z][a-z]+) (?:creatures )?get {_BONUS}(?: and have (?P<p>.+))?\.$")
+
+
 @dataclass
 class EffettoStatico:
     testo: str
-    tipo: str  # "aura" o "globale"
+    tipo: str  # "aura", "globale" o "tribu"
     forza: int = 0
     costituzione: int = 0
     parole: set[str] = field(default_factory=set)
     colore: str = ""
+    tribu: str = ""  # Lord of Atlantis: «Other Merfolk get +1/+1 and have islandwalk.»
 
 
 def _parole(testo: str | None) -> set[str] | None:
@@ -59,6 +63,10 @@ def _animate_dead(carta: Carta) -> bool:
 
 
 def analizza_statici(carta: Carta) -> list[EffettoStatico]:
+    if "Creature" in carta.tipo and "Other " in carta.testo:
+        return [EffettoStatico(r.strip(), "tribu", int(m["f"]), int(m["c"]), parole, tribu=m["tribu"])
+                for r in carta.testo.splitlines() if (m := _TRIBU.match(r.strip()))
+                and (parole := _parole(m["p"])) is not None]
     if "Enchantment" not in carta.tipo:
         return []
     effetti = []
@@ -121,14 +129,16 @@ def _canzone(partita: Partita) -> None:
 
 
 def _presenze(partita: Partita) -> None:
-    """Evil Presence: «Enchanted land is a Swamp.» La terra incantata perde gli altri tipi e le abilità del testo e
+    """Evil Presence e Phantasmal Terrain (tipo scelto): «Enchanted land is a Swamp.» La terra incantata perde gli altri tipi e le abilità del testo e
     produce solo {B} (vedi i controlli su `Carta.palude` in mana, abilita, inneschi e speciali)."""
     from app.engine import speciali
-    paludi = {a.attaccata_a for g in partita.giocatori for a in g[Zona.CAMPO]
-              if a.attaccata_a and speciali.ha_riga(a, speciali.EVIL_PRESENCE)}
+    aure = [(a.entrata_nel_turno or 0, a.attaccata_a, tipo) for g in partita.giocatori for a in g[Zona.CAMPO]
+            if a.attaccata_a and (tipo := speciali.terra_diventa(a))]
+    tipi = {terra: tipo for _, terra, tipo in sorted(aure, key=lambda x: x[0])}  # due aure: vale l'ultima entrata
     for g in partita.giocatori:
         for c in g[Zona.CAMPO]:
-            c.palude = c.is_terra and c.id in paludi
+            c.palude = c.is_terra and c.id in tipi
+            c.tipo_base = tipi[c.id] if c.palude else ""
 
 
 def aggiorna(partita: Partita) -> None:
@@ -144,12 +154,16 @@ def aggiorna(partita: Partita) -> None:
                 continue
             c.statico_forza, c.statico_costituzione = speciali.bonus_condizionale(partita, g.nome, c)
             c.parole_extra = {"forestwalk"} if c.passaforeste_fino_al_turno > partita.turno else set()
+            c.parole_extra |= set(c.passaterre_turno)  # War Barge
     for g in partita.giocatori:
         for incantesimo in g[Zona.CAMPO]:
             for e in analizza_statici(incantesimo):
                 if e.tipo == "aura":
                     trovato = partita.trova_in_campo(incantesimo.attaccata_a) if incantesimo.attaccata_a else None
                     bersagli = [trovato[1]] if trovato and trovato[1].is_creatura else []
+                elif e.tipo == "tribu":
+                    bersagli = [c for c in creature if c is not incantesimo
+                                and {e.tribu, e.tribu.removesuffix("s")} & set(c.tipo_attuale.split())]
                 else:
                     bersagli = [c for c in creature if e.colore in c.colori]
                 for c in bersagli:

@@ -30,6 +30,10 @@
   types.» (Ashnod's Transmogrant)                                                          -> trasmuta
 - «Gain control of target creature with power less than or equal to NAME's power for as long as NAME remains tapped
   and that creature's power remains less than or equal to NAME's power.» (Old Man of the Sea)  -> prendi
+- «Destroy target creature with islandwalk.» (Merfolk Assassin)                          -> distruggi
+- «Tap target creature without flying.» (Flood)                                         -> tappa
+- «Target creature gains islandwalk until end of turn. When NAME leaves the battlefield this turn, destroy that
+  creature. A creature destroyed this way can't be regenerated.» (War Barge)             -> passaterra
 - Chaos Orb: lancio fisico sul tavolo, reso come «distruggi un permanente a scelta, poi Chaos Orb» -> chaos_orb
 
 Le abilità di mana («...: Add ...») stanno in mana.py e non usano la pila.
@@ -45,7 +49,8 @@ _RIGA = re.compile(rf"^(?P<costo>{_PARTE}(?:, {_PARTE})*):\s*(?P<effetto>.+)$")
 _POMPA = re.compile(r"^(?P<nome>.+) gets (?P<f>[+-]\d+)/(?P<c>[+-]\d+) until end of turn\.$")
 _DANNO = re.compile(r"^(?P<nome>.+) deals (?P<n>\d+) damage to (?P<bersaglio>any target|target creature|target player)\.$")
 _RIGENERA = re.compile(r"^Regenerate (?P<nome>.+)\.$")
-_DISTRUGGI = re.compile(r"^Destroy target (?P<cosa>land|artifact|creature|tapped creature|artifact or enchantment)\.$")
+_DISTRUGGI = re.compile(r"^Destroy target (?P<cosa>land|artifact|creature|tapped creature|artifact or enchantment"
+                        r"|creature with (?:plains|island|swamp|mountain|forest)walk)\.$")
 _VITA = re.compile(r"^You gain (?P<n>\d+) life\.$")
 _VITA_COSTITUZIONE = "You gain life equal to the sacrificed creature's toughness."
 _TRASMUTA = ("Put a +1/+1 counter on target nonartifact creature. That creature becomes an artifact in addition to its "
@@ -57,8 +62,9 @@ _SINDBAD = "Draw a card and reveal it. If it isn't a land card, discard it."
 _CIRCOLO = re.compile(r"^The next time an? (?P<colore>white|blue|black|red|green|artifact) source of your choice would "
                       r"deal damage to you this turn, prevent that damage\.$")
 _COLORI_CIRCOLO = {"white": "W", "blue": "U", "black": "B", "red": "R", "green": "G", "artifact": "A"}
-_TAPPA = re.compile(r"^Tap target (?P<cosa>artifact, creature, or land|artifact)\.$")
-_TAPPABILI = {"artifact, creature, or land": "artefatto_creatura_o_terra", "artifact": "artefatto"}
+_TAPPA = re.compile(r"^Tap target (?P<cosa>artifact, creature, or land|artifact|creature without flying)\.$")
+_TAPPABILI = {"artifact, creature, or land": "artefatto_creatura_o_terra", "artifact": "artefatto",
+              "creature without flying": "creatura_senza_volare"}
 _DISTRUGGI_TUTTO = "Destroy all artifacts, creatures, and enchantments."
 _TURNO_EXTRA = "Take an extra turn after this one."
 _NEUTRALIZZA = re.compile(r"^Counter target (?P<colore>white|blue|black|red|green) spell\.$")
@@ -81,7 +87,12 @@ _SCAMBIA_VITA = re.compile(r"^Exchange life totals with target opponent\.(?P<man
 _NUMERI = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5}
 _BERSAGLI = {"any target": "qualsiasi", "target creature": "creatura", "target player": "giocatore"}
 _DISTRUGGIBILI = {"land": "terra", "artifact": "artefatto", "creature": "creatura", "tapped creature": "creatura_tappata",
-                  "artifact or enchantment": "artefatto_o_incantesimo"}
+                  "artifact or enchantment": "artefatto_o_incantesimo",
+                  **{f"creature with {t}walk": f"creatura_con_{t}walk"
+                     for t in ("plains", "island", "swamp", "mountain", "forest")}}
+_PASSATERRA = re.compile(r"^Target creature gains (?P<parola>(?:plains|island|swamp|mountain|forest)walk) until end of "
+                         r"turn\. When (?P<nome>.+) leaves the battlefield this turn, destroy that creature\. A creature "
+                         r"destroyed this way can't be regenerated\.$")
 
 
 @dataclass
@@ -167,6 +178,8 @@ def _analizza_abilita(carta: Carta) -> list[AbilitaAttivata]:
             trovate.append(AbilitaAttivata(**base, tipo="danno", danni=int(d["n"]), bersaglio=_BERSAGLI[d["bersaglio"]]))
         elif d := _DISTRUGGI.match(effetto):
             trovate.append(AbilitaAttivata(**base, tipo="distruggi", bersaglio=_DISTRUGGIBILI[d["cosa"]]))
+        elif (pt := _PASSATERRA.match(effetto)) and _di_se_stessa(pt["nome"], carta):  # la parola in tipo_animato
+            trovate.append(AbilitaAttivata(**base, tipo="passaterra", bersaglio="creatura", tipo_animato=pt["parola"]))
         elif vi := _VITA.match(effetto):
             trovate.append(AbilitaAttivata(**base, tipo="vita", quante=int(vi["n"])))
         elif effetto == _VITA_COSTITUZIONE and sacrifica_tipo == "creatura":

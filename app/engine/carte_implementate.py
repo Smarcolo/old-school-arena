@@ -273,8 +273,26 @@ def psychic_purge(partita, oggetto):
 @effetto("Tsunami")
 def tsunami(partita, oggetto):
     """Destroy all Islands. (Anche le terre doppie con il tipo Island.)"""
-    import re
-    _distruggi_tutti(partita, lambda c: c.is_terra and re.search(r"\bIsland\b", c.tipo), "(Tsunami)", True)
+    _distruggi_terre_di_tipo(partita, oggetto, "Island")
+
+
+@effetto("Acid Rain")
+def acid_rain(partita, oggetto):
+    """Destroy all Forests. (Anche le doppie; con Magical Hack in risposta, un altro tipo.)"""
+    _distruggi_terre_di_tipo(partita, oggetto, "Forest")
+
+
+def _distruggi_terre_di_tipo(partita, oggetto, stampato: str) -> None:
+    """Il tipo si legge dal testo della magia: Magical Hack può averlo cambiato."""
+    tipo = next(iter(oggetto.carta.tipi_terra_nel_testo()), stampato)
+    _distruggi_tutti(partita, lambda c: c.is_terra and tipo in c.tipo_attuale.split(), f"({oggetto.carta.nome})", True)
+
+
+@effetto("Magical Hack", bersaglio="testo_con_terra")
+def magical_hack(partita, oggetto):
+    """Change the text of target spell or permanent by replacing all instances of one basic land type with another."""
+    o = _bersaglio(partita, oggetto)
+    _az().scegli_hack(partita, oggetto.controllore, getattr(o, "carta", o), oggetto.carta.nome)
 
 
 @effetto("Tranquility")

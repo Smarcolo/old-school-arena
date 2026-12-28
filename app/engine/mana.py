@@ -89,7 +89,7 @@ def mana_prodotto(carta: Carta) -> FonteMana | None:
     if carta.canzone:  # Titania's Song: i Mox e il Sol Ring non danno più mana
         return None
     if carta.palude:  # Evil Presence: «Enchanted land is a Swamp.» Dà solo {B} (Bayou, City of Brass, Strip Mine...)
-        return FonteMana(carta, "B", 1)
+        return FonteMana(carta, TERRE_BASE[carta.tipo_base or "Swamp"], 1)  # Phantasmal Terrain: il tipo scelto
     chiave = (carta.nome, carta.tipo, carta.testo)
     if chiave not in _GIA_LETTE:
         fonte = _leggi_mana_prodotto(carta)

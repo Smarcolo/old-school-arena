@@ -67,6 +67,20 @@ def _magia_di_colore(colore: str):
     return legale
 
 
+def _con_passaterra(tipo: str):
+    def legale(p, o, f) -> bool:
+        return _creatura(o) and p.trova_in_campo(o.id) is not None and o.ha(f"{tipo}walk")
+    return legale
+
+
+def _testo_con_terra(partita, o, fonte) -> bool:
+    """Magical Hack: «target spell or permanent». Solo dove c'è qualcosa da cambiare: altrove non farebbe niente."""
+    from app.engine.stato import Carta, OggettoPila
+    if isinstance(o, OggettoPila):
+        return o.abilita is None and o.innesco is None and bool(o.carta.tipi_terra_nel_testo())
+    return isinstance(o, Carta) and partita.trova_in_campo(o.id) is not None and bool(o.tipi_terra_nel_testo())
+
+
 def _tipi(controllore: str | None = None):
     """`controllore`: chi controlla l'abilità, quando si sa (la sua fonte può essere già stata sacrificata)."""
     from app.engine import speciali
@@ -105,6 +119,11 @@ def _tipi(controllore: str | None = None):
         "assembly_worker": ("una creatura Assembly-Worker", lambda p, o, f: in_campo(p, o) and o.is_creatura
                             and "Assembly-Worker" in o.tipo_attuale),
         "magia": ("una magia in pila", lambda p, o, f: isinstance(o, OggettoPila) and o.abilita is None and o.innesco is None),
+        **{f"creatura_con_{t}walk": (f"una creatura con passa-{t}", _con_passaterra(t))
+           for t in ("plains", "island", "swamp", "mountain", "forest")},  # Merfolk Assassin
+        "creatura_senza_volare": ("una creatura senza volare", lambda p, o, f: in_campo(p, o) and o.is_creatura
+                                  and not o.ha("flying")),  # Flood
+        "testo_con_terra": ("una magia o un permanente con un tipo di terra base scritto sopra", _testo_con_terra),
         "blu": ("una magia o un permanente blu", _di_colore("U")),
         "rosso": ("una magia o un permanente rosso", _di_colore("R")),
         **{f"magia_{nome}": (f"una magia {it}", _magia_di_colore(c))

@@ -35,6 +35,8 @@ def puo_attaccare(partita: Partita, giocatore: str, carta: Carta) -> str | None:
     from app.engine import speciali
     if not carta.ha("flying") and speciali.moat_in_campo(partita):
         return f"{carta.nome} non può attaccare: c'è Moat e non ha volare"
+    if (serve := speciali.terra_per_attaccare(carta)) and not speciali.controlla_tipo(partita.avversario_di(giocatore), serve):
+        return f"{carta.nome} non può attaccare: l'avversario non controlla nessuna {serve}"
     if partita.ha_debolezza_da_evocazione(carta):
         return f"{carta.nome} è entrata in questo turno e non può attaccare"
     return None

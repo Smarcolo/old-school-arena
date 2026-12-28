@@ -6,7 +6,7 @@ from app.engine import mana, speciali, statici
 from app.engine.effetti import EFFETTI
 from app.engine.eventi import Evento
 from app.engine.inneschi import Innesco, analizza_inneschi
-from app.engine.stato import ORDINE_FASI, PAREGGIO, Carta, Fase, OggettoPila, Partita, Scelta
+from app.engine.stato import ORDINE_FASI, PAREGGIO, TIPI_BASE, Carta, Fase, OggettoPila, Partita, Scelta
 from app.engine.effetti import bersaglio_legale
 from app.engine.validazione import (AzioneIllegale, costo_abilita, costo_di_lancio, da_sacrificare, fonti_di_mana, puo_attivare,
                                     puo_giocare_terra, puo_lanciare, puo_passare, puo_tappare, puo_usare_sogni,
@@ -190,6 +190,12 @@ def metti_inneschi(partita: Partita, momento: str) -> None:
                 if innesco.effetto == "sogno" and not getattr(carta, "stappata_a_inizio_turno", False):
                     continue  # Rasputin: «if NAME started the turn untapped»
                 _metti_innesco(partita, g.nome, carta, innesco)
+    if momento == "mantenimento":  # Energy Flux: ogni artefatto di chi è di turno ha «sacrifice unless you pay {2}»
+        for flusso in speciali.flussi_di_energia(partita):
+            for artefatto in [c for c in partita.giocatore_attivo[Zona.CAMPO] if "Artifact" in c.tipo_attuale]:
+                _metti_innesco(partita, attivo, artefatto, Innesco(
+                    f"{flusso.nome}: sacrifica {artefatto.nome} se non paghi {{2}}", "mantenimento", "tuo",
+                    "sacrifica_salvo_paga", costo="{2}"))
     partita.priorita = partita.attivo
 
 
@@ -262,6 +268,9 @@ def _risolvi_innesco(partita: Partita, oggetto: OggettoPila) -> None:
         case "sacrifica":
             if in_campo:
                 distruggi(partita, carta, "(sacrificata)", rigenerabile=False, sacrificio=True)
+        case "affonda":  # War Barge ha lasciato il campo: la creatura affonda con lei
+            if creatura := partita.risolvi_bersaglio(oggetto.bersagli[0]):
+                distruggi(partita, creatura, f"({carta.nome} ha lasciato il campo)", rigenerabile=False)
         case "scarta_caso":
             scarta_a_caso(partita, quel_giocatore, 1, f"({carta.nome})", causato_da=chi)
         case "aggiungi_incolore":
@@ -895,6 +904,13 @@ def _risolvi_abilita(partita: Partita, oggetto: OggettoPila) -> None:
     elif ab.tipo == "bazar":  # Bazaar of Baghdad: pesca due carte, poi ne scarta tre
         pesca(partita, chi, 2)
         continua_bazar(partita, chi, fonte.nome, 0)
+    elif ab.tipo == "passaterra":  # War Barge
+        creatura = partita.risolvi_bersaglio(oggetto.bersagli[0])
+        creatura.passaterre_turno = (*creatura.passaterre_turno, ab.tipo_animato)
+        if partita.trova_in_campo(fonte.id):  # già andata via: quel «when it leaves» non può più scattare
+            creatura.barche = (*creatura.barche, (fonte.id, chi))
+        _log(partita, chi, "risolve", f"{creatura.nome} ha passa-{ab.tipo_animato.removesuffix('walk')} fino a fine turno")
+        statici.aggiorna(partita)
     elif ab.tipo == "rimbalza":  # Karakas: la creatura leggendaria torna in mano al proprietario
         torna_in_mano(partita, partita.risolvi_bersaglio(oggetto.bersagli[0]))
     elif ab.tipo == "rigenera":
@@ -967,6 +983,33 @@ def _copia_artefatto(partita: Partita, chi: str, carta: Carta, bersagli: list[st
     _entra_in_campo(partita, chi, carta)
 
 
+def _scegli_tipo_terra(partita: Partita, chi: str, aura: Carta) -> None:
+    """Phantasmal Terrain: l'umano sceglie con i pulsanti, l'AI con avversaria.tipo_per_la_terra."""
+    if chi in partita.scelte_manuali:
+        partita.scelta = Scelta(chi, testo=f"{aura.nome}: che tipo di terra diventa?", tipo="scegli", dati={
+            "carte": {f"tipo_{t.lower()}:{aura.id}": t for t in TIPI_BASE}, "fonte": aura.nome, "azione": "tipo_terra",
+            "seguito": None})
+        return
+    from app.ai.avversaria import tipo_per_la_terra
+    terra = partita.trova_in_campo(aura.attaccata_a)[1]
+    _applica_scelta(partita, chi, f"tipo_{tipo_per_la_terra(partita, chi, terra).lower()}", aura, aura.nome)
+
+
+def scegli_hack(partita: Partita, chi: str, carta: Carta, fonte: str) -> None:
+    """Magical Hack: quale tipo di terra scritto su `carta` diventa quale altro."""
+    opzioni = {f"hack_{da.lower()}_{a.lower()}:{carta.id}": f"{da} → {a}"
+               for da in carta.tipi_terra_nel_testo() for a in TIPI_BASE if a != da}
+    if not opzioni:
+        _log(partita, chi, "nulla", f"{fonte}: su {carta.nome} non c'è nessun tipo di terra da cambiare")
+        return
+    if chi in partita.scelte_manuali:
+        partita.scelta = Scelta(chi, testo=f"{fonte} su {carta.nome}: cosa cambi?", tipo="scegli", dati={
+            "carte": opzioni, "fonte": fonte, "azione": "hack", "seguito": None})
+        return
+    from app.ai.avversaria import opzione_automatica
+    _applica_scelta(partita, chi, opzione_automatica(partita, chi, opzioni).split(":")[0], carta, fonte)
+
+
 def descrivi_bersaglio(partita: Partita, rif: str) -> str:
     oggetto = partita.risolvi_bersaglio(rif)
     if isinstance(oggetto, OggettoPila):
@@ -986,12 +1029,15 @@ def risolvi_pila(partita: Partita) -> None:
     elif carta.is_aura:
         if not bersaglio_legale(partita, tipo_bersaglio(carta) or "creatura", oggetto.bersagli[0], carta):
             _log(partita, chi, "neutralizzata", f"{carta.nome} non ha più un bersaglio valido e va al cimitero")
+            carta.ripristina_testo()
             partita.giocatore(carta.proprietario or chi)[Zona.CIMITERO].append(carta)
         else:
             carta.attaccata_a = oggetto.bersagli[0].removeprefix("carta:")
             _log(partita, chi, "risolve", f"{carta.nome} incanta {descrivi_bersaglio(partita, oggetto.bersagli[0])}",
                  carta=carta.id)
             _entra_in_campo(partita, chi, carta)
+            if speciali.ha_riga(carta, speciali.TERRA_SCELTA):  # Phantasmal Terrain: «choose a basic land type»
+                _scegli_tipo_terra(partita, chi, carta)
             if speciali.ha_riga(carta, speciali.PARALISI[0]):  # Paralyze: entra e tappa la creatura
                 diventa_tappata(partita, partita.risolvi_bersaglio(oggetto.bersagli[0]))
     elif carta.copia_artefatto:
@@ -1007,6 +1053,7 @@ def risolvi_pila(partita: Partita) -> None:
             effetto.funzione(partita, oggetto)
             _log(partita, chi, "risolve", f"{carta.nome} si risolve", carta=carta.id)
         if not getattr(oggetto, "copia", False):  # una copia non va da nessuna parte (salvataggi vecchi: no copia)
+            carta.ripristina_testo()  # Magical Hack su una magia: nel cimitero torna com'era stampata
             zona = Zona.RIMOSSE if effetto.rimuovi_dal_gioco else Zona.CIMITERO  # Recall: «Exile Recall»
             partita.giocatore(carta.proprietario or chi)[zona].append(carta)
     azioni_di_stato(partita)
@@ -1151,6 +1198,7 @@ def distruggi(partita: Partita, carta: Carta, motivo: str = "", rigenerabile: bo
     inneschi_morte = [i for i in analizza_inneschi(carta) if i.momento == "muore"]
     controllore[Zona.CAMPO].remove(carta)
     carta.lascia_il_campo()
+    _barca_affonda(partita, carta)
     partita.giocatore(carta.proprietario or controllore.nome)[Zona.CIMITERO].append(carta)
     copia = f" (Copy Artifact)" if carta.nome != nome else ""
     _log(partita, controllore.nome, "muore", f"{nome}{copia} va al cimitero {motivo}".strip(), carta=carta.id)
@@ -1172,6 +1220,18 @@ def distruggi(partita: Partita, carta: Carta, motivo: str = "", rigenerabile: bo
 
 # --- Spostamenti di carte usati dagli effetti ---------------------------------------------------
 
+def _barca_affonda(partita: Partita, barca: Carta) -> None:
+    """War Barge: «When NAME leaves the battlefield this turn, destroy that creature.» (un innesco per creatura)"""
+    for g in partita.giocatori:
+        for c in g[Zona.CAMPO]:
+            chi = next((chi for id_barca, chi in c.barche if id_barca == barca.id), None)
+            if chi:
+                c.barche = tuple(b for b in c.barche if b[0] != barca.id)
+                _metti_innesco(partita, chi, barca, Innesco(
+                    f"{barca.nome} ha lasciato il campo: {c.nome} viene distrutta", "lascia", "ogni", "affonda"),
+                    bersagli=[f"carta:{c.id}"])
+
+
 def _lascia_il_campo(partita: Partita, carta: Carta) -> str | None:
     """Toglie la carta dal campo (se c'è) azzerandone lo stato; ritorna il nome del controllore."""
     trovato = partita.trova_in_campo(carta.id)
@@ -1179,6 +1239,7 @@ def _lascia_il_campo(partita: Partita, carta: Carta) -> str | None:
         return None
     trovato[0][Zona.CAMPO].remove(carta)
     carta.lascia_il_campo()
+    _barca_affonda(partita, carta)
     return trovato[0].nome
 
 
@@ -1233,6 +1294,7 @@ def neutralizza(partita: Partita, oggetto: OggettoPila, da: str) -> None:
     if oggetto not in partita.pila:
         return
     partita.pila.remove(oggetto)
+    oggetto.carta.ripristina_testo()
     if not getattr(oggetto, "copia", False):
         partita.giocatore(oggetto.carta.proprietario or oggetto.controllore)[Zona.CIMITERO].append(oggetto.carta)
     _log(partita, oggetto.controllore, "neutralizzata", f"{oggetto.carta.nome} è neutralizzata da {da}")
@@ -1387,6 +1449,15 @@ def _applica_scelta(partita: Partita, giocatore: str, azione: str, carta: Carta,
         g.circoli = [*getattr(g, "circoli", []), carta.id]
         _log(partita, giocatore, "circolo", f"{fonte}: la prossima volta che {carta.nome} infliggerebbe danni a "
                                             f"{giocatore} in questo turno, i danni sono prevenuti")
+    elif azione.startswith("tipo_"):  # Phantasmal Terrain
+        carta.tipo_scelto = azione.removeprefix("tipo_").capitalize()
+        terra = partita.trova_in_campo(carta.attaccata_a or "")
+        _log(partita, giocatore, "tipo_terra",
+             f"{fonte}: {terra[1].nome if terra else 'la terra'} diventa una {carta.tipo_scelto}", carta=carta.id)
+    elif azione.startswith("hack_"):  # Magical Hack
+        da, a = (t.capitalize() for t in azione.removeprefix("hack_").split("_"))
+        carta.cambia_tipo_terra(da, a)
+        _log(partita, giocatore, "hack", f"{fonte}: su {carta.nome} ogni «{da}» diventa «{a}»", carta=carta.id)
     elif azione.startswith("kudzu:"):
         trovata = partita.trova_in_campo(azione.removeprefix("kudzu:"))
         if trovata and partita.trova_in_campo(carta.id):
@@ -1656,7 +1727,23 @@ def azioni_di_stato(partita: Partita) -> None:
         statici.aggiorna(partita)
         if not _un_giro_di_controlli(partita):
             break
+    _senza_la_loro_terra(partita)
     controlla_sconfitte(partita)
+
+
+def _senza_la_loro_terra(partita: Partita) -> None:
+    """Dandân, Pirate Ship: «When you control no Islands, sacrifice NAME.» È un innesco di stato: va in pila una volta e,
+    quando si risolve, la creatura si sacrifica anche se nel frattempo un'Isola è tornata."""
+    if partita.vincitore:
+        return
+    for g in partita.giocatori:
+        for c in list(g[Zona.CAMPO]):
+            tipo = speciali.terra_per_vivere(c)
+            if not tipo or speciali.controlla_tipo(g, tipo):
+                continue
+            if not any(o.innesco and o.carta is c and o.innesco.momento == "senza_terra" for o in partita.pila):
+                _metti_innesco(partita, g.nome, c, Innesco(f"{g.nome} non controlla nessuna {tipo}: {c.nome} si sacrifica",
+                                                           "senza_terra", "ogni", "sacrifica"))
 
 
 def _un_giro_di_controlli(partita: Partita) -> bool:

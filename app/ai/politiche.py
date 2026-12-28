@@ -768,7 +768,8 @@ POLITICHE = {
     "Crumble": distruggi_permanente, "Twiddle": twiddle, "Desert Twister": distruggi_permanente,
     "Hurkyl's Recall": hurkyl, "Mana Short": mana_short, "Transmute Artifact": transmute,
     "Psychic Purge": purga, "Power Sink": power_sink,
-    "Tsunami": _spazzata(lambda c: c.is_terra and "Island" in c.tipo, 3),
+    "Tsunami": _spazzata(lambda c: c.is_terra and "Island" in c.tipo_attuale, 3),
+    "Acid Rain": _spazzata(lambda c: c.is_terra and "Forest" in c.tipo_attuale, 3),
     "Tranquility": _spazzata(lambda c: "Enchantment" in c.tipo, 3),
     "Shatterstorm": _spazzata(lambda c: "Artifact" in c.tipo_attuale, 3),
     "Stone Rain": distruggi_permanente,
@@ -790,7 +791,21 @@ def vigilia(p: Partita, nome: str, carta: Carta):
     return ([], 0) if mie >= sue + 8 else None
 
 
+def hack(p: Partita, nome: str, carta: Carta):
+    """Magical Hack: nella sua fase principale, su una terra avversaria, se le manca un'Isola dall'altra parte (Dandân,
+    islandwalk). Gli altri usi (Acid Rain, protezione da un tipo di terra) li lascia all'umano."""
+    from app.ai.avversaria import terra_che_gli_serve, valore_terra
+    if not _mia_principale(p, nome) or not terra_che_gli_serve(p, nome):
+        return None
+    if not any(c.is_creatura for c in p.giocatore(nome)[Zona.CAMPO]):
+        return None  # senza creature in campo non serve ancora
+    terre = [c for c in p.avversario_di(nome)[Zona.CAMPO] if c.is_terra and not c.palude
+             and bersaglio_legale(p, "testo_con_terra", f"carta:{c.id}", carta)]
+    return ([f"carta:{max(terre, key=valore_terra).id}"], 0) if terre else None
+
+
 POLITICHE["All Hallow's Eve"] = vigilia
+POLITICHE["Magical Hack"] = hack
 
 
 def scegli_magia(p: Partita, nome: str):
@@ -995,6 +1010,10 @@ def scegli_abilita(p: Partita, nome: str):
                 tappate = [t for t in avv[Zona.CAMPO] if bersaglio_legale(p, ab.bersaglio, f"carta:{t.id}", c)]
                 if tappate:
                     return c, ab, [f"carta:{max(tappate, key=lambda t: (t.forza_attuale, valore_carta(t))).id}"]
+            if ab.tipo == "distruggi" and ab.bersaglio.startswith("creatura_con_"):  # Merfolk Assassin
+                prede = [t for t in avv[Zona.CAMPO] if bersaglio_legale(p, ab.bersaglio, f"carta:{t.id}", c)]
+                if prede:
+                    return c, ab, [f"carta:{max(prede, key=lambda t: (t.forza_attuale, valore_carta(t))).id}"]
             if ab.tipo in ("pesca", "sindbad") and _fine_turno_avversario(p, nome):
                 if getattr(ab, "costo_vita", 0) and not _conviene_pagare_vita(p, nome, ab):
                     continue

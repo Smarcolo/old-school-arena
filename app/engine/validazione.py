@@ -313,6 +313,6 @@ def da_sacrificare(partita: Partita, nome_giocatore: str, fonte: Carta, tipo: st
     doppie con il tipo Forest contano: Bayou, Savannah...)."""
     def adatto(c: Carta) -> bool:
         if tipo == "foresta":
-            return c.is_terra and "Forest" in c.tipo
+            return c.is_terra and "Forest" in c.tipo_attuale
         return ("Artifact" in c.tipo_attuale) if tipo == "artefatto" else c.is_creatura
     return [c for c in partita.giocatore(nome_giocatore)[Zona.CAMPO] if adatto(c)]

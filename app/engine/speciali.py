@@ -164,6 +164,48 @@ def danni_veleno(aura: Carta) -> int:
     """Psychic Venom: danni a chi controlla la terra incantata quando si tappa (0 se l'aura non ha quella riga)."""
     return next((int(m.group(1)) for r in _righe(aura) if (m := VELENO.match(r))), 0)
 EVIL_PRESENCE = "Enchanted land is a Swamp."
+_TIPO = r"(Plains|Island|Swamp|Mountain|Forest)"
+_TERRA_E = re.compile(rf"^Enchanted land is an? {_TIPO}\.$")  # Evil Presence, anche dopo Magical Hack
+TERRA_SCELTA = "Enchanted land is the chosen type."  # Phantasmal Terrain
+_SCEGLI_TIPO = re.compile(r"^As (?:this Aura|.+) enters(?: the battlefield)?, choose a basic land type\.$")
+_ATTACCA_SOLO = r"^{nome} can't attack unless defending player controls an? (Plains|Island|Swamp|Mountain|Forest)\.$"
+_SENZA_TERRE = r"^When you control no (Plains|Island|Swamp|Mountain|Forest)s?, sacrifice {nome}\.$"
+_FLUSSO = 'All artifacts have "At the beginning of your upkeep, sacrifice '  # Energy Flux
+
+
+def terra_diventa(aura: Carta) -> str | None:
+    """Evil Presence e Phantasmal Terrain: il tipo di terra base che diventa la terra incantata."""
+    if "nchanted land is " not in aura.testo:
+        return None
+    for riga in _righe(aura):
+        if m := _TERRA_E.match(riga):
+            return m.group(1)
+        if riga == TERRA_SCELTA:
+            return aura.tipo_scelto or None
+    return None
+
+
+def terra_per_attaccare(carta: Carta) -> str | None:
+    """Dandân, Pirate Ship: il tipo di terra che chi difende deve controllare («Island»)."""
+    if "can't attack unless" not in carta.testo:
+        return None
+    return next((m.group(1) for r in _righe(carta) if (m := re.match(_ATTACCA_SOLO.format(nome=_nome(carta)), r))), None)
+
+
+def terra_per_vivere(carta: Carta) -> str | None:
+    """Dandân, Pirate Ship: senza terre di questo tipo chi la controlla la sacrifica."""
+    if "When you control no" not in carta.testo:
+        return None
+    return next((m.group(1) for r in _righe(carta) if (m := re.match(_SENZA_TERRE.format(nome=_nome(carta)), r))), None)
+
+
+def controlla_tipo(giocatore, tipo: str) -> bool:
+    return any(c.is_terra and tipo in c.tipo_attuale.split() for c in giocatore[Zona.CAMPO])
+
+
+def flussi_di_energia(partita: Partita) -> list[Carta]:
+    """Energy Flux in campo: ogni artefatto si sacrifica nel mantenimento di chi lo controlla, se non paga {2}."""
+    return [c for g in partita.giocatori for c in g[Zona.CAMPO] if any(r.startswith(_FLUSSO) for r in _righe(c))]
 CURSED_LAND = re.compile(r"^At the beginning of the upkeep of enchanted land's controller, (?:this Aura|.+?) deals "
                          r"(\d+) damage to that player\.$")
 NETHER_VOID = "Whenever a player casts a spell, counter it unless that player pays {3}."
@@ -261,6 +303,10 @@ def riga_capita(carta: Carta, riga: str) -> bool:
                         *BOTTIGLIA, PURGA, BLIGHT, EVIL_PRESENCE, NETHER_VOID, *(_riga_con_nome(carta, r) for r in VERMI),
                         _riga_con_nome(carta, WINTER_ORB), _riga_con_nome(carta, PUO_RESTARE_TAPPATO),
                         _riga_con_nome(carta, "Whenever a creature dealt damage by NAME this turn dies, put a +1/+1 counter on NAME."))
+            or bool(_TERRA_E.match(riga)) or riga == TERRA_SCELTA or bool(_SCEGLI_TIPO.match(riga))
+            or riga.startswith(_FLUSSO)
+            or bool(re.match(_ATTACCA_SOLO.format(nome=_nome(carta)), riga))
+            or bool(re.match(_SENZA_TERRE.format(nome=_nome(carta)), riga))
             or bool(CURSED_LAND.match(riga)) or bool(VELENO.match(riga))
             or bool(re.match(_CONDIZIONALE.format(nome=_nome(carta)), riga))
             or bool(re.match(_SE_AVVERSARIO.format(nome=_nome(carta)), riga))

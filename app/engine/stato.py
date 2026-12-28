@@ -17,6 +17,8 @@ PAROLE_CHIAVE = {
     "vigilance": "cautela", "haste": "rapidità", "defender": "difensore", "banding": "banda",
 }
 _PASSATERRE = re.compile(r"^(plains|island|swamp|mountain|forest)walk$")
+TIPI_BASE = ("Plains", "Island", "Swamp", "Mountain", "Forest")
+_MANA_PROMEMORIA = re.compile(r"^\(\{T\}: Add .*\)$")  # «({T}: Add {U}.)»: riscritto dal tipo
 _PROTEZIONE = re.compile(r"^protection from (white|blue|black|red|green|artifacts)$")
 COLORI_INGLESE = {"white": "W", "blue": "U", "black": "B", "red": "R", "green": "G"}
 NOMI_COLORI = {"W": "bianco", "U": "blu", "B": "nero", "R": "rosso", "G": "verde", "A": "artefatti"}
@@ -86,6 +88,11 @@ class Carta:
     parole_extra: set[str] = field(default_factory=set)
     canzone: bool = False  # Titania's Song: artefatto non creatura che è una creatura F/C = costo, senza abilità
     palude: bool = False  # Evil Presence: la terra è una Swamp e basta (niente altri tipi né abilità), da statici.aggiorna
+    tipo_base: str = ""  # con `palude`: di quale tipo è la terra (Phantasmal Terrain; "" = Swamp, Evil Presence)
+    tipo_scelto: str = ""  # Phantasmal Terrain in campo: il tipo di terra base scelto entrando
+    testo_prima: dict | None = None  # Magical Hack: tipo e testo stampati, rimessi quando la carta cambia zona
+    passaterre_turno: tuple = ()  # War Barge: passaterre fino a fine turno
+    barche: tuple = ()  # War Barge usate su questa creatura nel turno: (id della barca, chi l'ha attivata)
     copia_da: dict | None = None  # Copy Artifact in campo come copia: i suoi valori stampati, rimessi quando lascia il campo
     sogni: int = 0  # segnalini sogno (Rasputin Dreamweaver)
     scudi_danno: int = 0  # danni da prevenire fino a fine turno (Rasputin: «Prevent the next 1 damage»)
@@ -158,6 +165,8 @@ class Carta:
         self.disintegrata = False
         self.senza_danni_da_combattimento = False
         self.scudi_danno = 0
+        self.passaterre_turno = ()
+        self.barche = ()
 
     def lascia_il_campo(self) -> None:
         """Una carta che lascia il campo diventa un oggetto nuovo: niente di quello che aveva in campo resta."""
@@ -171,6 +180,8 @@ class Carta:
         self.parole_extra = set()
         self.canzone = False
         self.palude = False
+        self.tipo_base = self.tipo_scelto = ""
+        self.ripristina_testo()  # prima di copia_da: il testo cambiato era quello della copia
         self.sogni = 0
         self.rianimata_da = None
         self.anche_artefatto = False
@@ -180,6 +191,31 @@ class Carta:
             for campo, valore in originale.items():
                 setattr(self, campo, valore)
             self.copia_da = None
+
+    def tipi_terra_nel_testo(self) -> list[str]:
+        """I tipi di terra base scritti nella riga del tipo o nel testo (anche «islandwalk»): quelli che Magical Hack può
+        cambiare. Il nome della carta non conta."""
+        testo = f"{self.tipo}\n{self.testo.replace(self.nome, '')}"
+        return [t for t in TIPI_BASE if re.search(rf"\b{t}s?\b|\b{t.lower()}walk\b", testo)]
+
+    def cambia_tipo_terra(self, da: str, a: str) -> None:
+        """Magical Hack: ogni `da` diventa `a` nella riga del tipo e nel testo, finché la carta non cambia zona."""
+        if self.testo_prima is None:
+            self.testo_prima = {"tipo": self.tipo, "testo": self.testo}
+        self.tipo = re.sub(rf"\b{da}\b", a, self.tipo)
+        righe = self.testo.splitlines()
+        if self.is_terra:  # «({T}: Add {U}.)» è solo un promemoria del tipo: il mana si legge dal tipo nuovo
+            righe = [r for r in righe if not _MANA_PROMEMORIA.match(r.strip())]
+        testo = "\n".join(righe).replace(self.nome, "\0")
+        testo = re.sub(rf"\b{da}s\b", a if a.endswith("s") else f"{a}s", testo)
+        testo = re.sub(rf"\b{da}\b", a, testo)
+        testo = re.sub(rf"\b{da.lower()}walk\b", f"{a.lower()}walk", testo)
+        self.testo = testo.replace("\0", self.nome)
+
+    def ripristina_testo(self) -> None:
+        if self.testo_prima:
+            self.tipo, self.testo = self.testo_prima["tipo"], self.testo_prima["testo"]
+            self.testo_prima = None
 
     def diventa_copia(self, modello: "Carta") -> None:
         """Copy Artifact: «enter as a copy of any artifact on the battlefield, except it's an enchantment in addition
@@ -222,7 +258,7 @@ class Carta:
             return f"{self.tipo} Creature"  # «becomes an artifact creature»
         if getattr(self, "palude", False):  # Evil Presence (getattr: carte dei salvataggi di prima)
             base = self.tipo.split("—")[0].strip()
-            return f"{base} — Swamp" + (f" {self.animata[2]}" if self.animata else "")
+            return f"{base} — {self.tipo_base or 'Swamp'}" + (f" {self.animata[2]}" if self.animata else "")
         return f"{self.tipo} {self.animata[2]}" if self.animata else self.tipo
 
 

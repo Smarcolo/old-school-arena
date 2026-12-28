@@ -278,6 +278,8 @@ def _comando_della_scelta(partita: Partita, umano: str) -> str | None:
     s = partita.scelta
     if not s or s.giocatore != umano:
         return None
+    if s.tipo == "scegli" and (opzione := avversaria.opzione_automatica(partita, umano, s.dati["carte"])):
+        return f"scelgo {opzione}"
     if s.tipo == "scegli":
         candidate = [c for g in partita.giocatori for z in (Zona.CAMPO, Zona.MANO, Zona.GRIMORIO, Zona.CIMITERO)
                      for c in g[z] if c.id in s.dati["carte"]]

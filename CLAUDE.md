@@ -1198,3 +1198,20 @@ contro un'avversaria AI, con un giudice che risponde sulle regole e comandi scri
   `_attiva` pagano con `pagamento_senza_la_factory` (altre fonti, e una tenuta per pagare {1} dell'animazione) e, se
   non basta, aspettano; tranne le creature e le magie su una creatura di lui. AI contro AI alla pari (400 partite,
   senza ricerca): serve contro l'umano. Test: `tests/test_factory_per_difendersi.py`.
+
+## Mazzo Acqua Alta (2026-12-28)
+- Marco: «caricami le carte mancanti nel nostro arena e anche il mazzo». Undici carte senza regole, ora attive (anche in
+  `carte_base.json`): Dandân e Pirate Ship (`speciali.terra_per_attaccare` in `puo_attaccare`; `terra_per_vivere`: innesco
+  di stato in `azioni._senza_la_loro_terra`, una volta sola, si sacrifica anche se l'Isola torna), Lord of Atlantis
+  (effetto statico «tribu»: «Other X get +1/+1 and have ...», vale anche per altri signori scritti così), Merfolk
+  Assassin (bersaglio «creatura_con_islandwalk»), Phantasmal Terrain (`Carta.tipo_scelto` sull'aura; la terra usa lo
+  stesso `palude` di Evil Presence con `tipo_base`; due aure: vale l'ultima entrata), Magical Hack
+  (`Carta.cambia_tipo_terra` cambia tipo e testo, `testo_prima` li rimette quando la carta cambia zona, anche da una
+  magia; bersaglio «testo_con_terra» = solo dove c'è un tipo di terra scritto), War Barge (abilità «passaterra»,
+  `Carta.barche`: se la barca lascia il campo nel turno la creatura è distrutta, `_barca_affonda`), Fishliver Oil,
+  Energy Flux (`metti_inneschi`), Flood, Acid Rain (legge il tipo dal suo testo, come ora Tsunami: Hack in risposta vale).
+- Scelte che non sono una carta (tipo di terra, «Island → Plains»): Scelta "scegli" con chiavi «tipo_island:<id>» e
+  «hack_island_plains:<id>», nel tavolo pulsanti; per l'AI `avversaria.opzione_automatica`.
+- AI (fondo di `avversaria.py`): `terra_che_gli_serve` (un'Isola dall'altra parte per Dandân e islandwalk) guida Terrain e
+  Hack, `barca_da_usare` e `creatura_per_l_olio` preparano l'Assassin, Dandân non si lancia senza Isole.
+- Test: `tests/test_acqua_alta.py`.

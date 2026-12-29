@@ -30,7 +30,11 @@ import pickle
 import sys
 import time
 from collections import Counter
-from concurrent.futures import FIRST_COMPLETED, BrokenExecutor, ProcessPoolExecutor, wait
+from concurrent.futures import FIRST_COMPLETED, BrokenExecutor, wait
+try:
+    from concurrent.futures import ProcessPoolExecutor
+except ImportError:  # nel browser (iPad, Pyodide) non ci sono processi: si rivede tutto a fine partita
+    ProcessPoolExecutor = None
 
 from app import allenatore, partite_vere
 from app.engine.stato import PAREGGIO, Partita
@@ -117,7 +121,7 @@ def giudizio(verdetto: allenatore.Verdetto | None, partita: Partita, umano: str)
 # ------------------------------------------------------------------------------------- il ripasso in parallelo
 
 _esecutore: ProcessPoolExecutor | None = None
-_parallelo = os.environ.get("OSA_MAESTRO_PARALLELO", "1") != "0"
+_parallelo = ProcessPoolExecutor is not None and os.environ.get("OSA_MAESTRO_PARALLELO", "1") != "0"
 
 
 def _abbassa_priorita() -> None:

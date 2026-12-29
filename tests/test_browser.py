@@ -9,6 +9,7 @@ RADICE = Path(__file__).resolve().parent.parent
 
 PROVA = r"""
 import json, sys
+sys.modules["_multiprocessing"] = None  # come in Pyodide: il modulo non c'è (2026-12-29: il gioco non partiva sull'iPad)
 from app import browser
 browser.avvia()
 def c(m, u, b=None):

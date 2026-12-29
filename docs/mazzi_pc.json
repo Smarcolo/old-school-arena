@@ -1,0 +1,44 @@
+{
+ "aggiornato": "2026-12-29T20:33:45+00:00",
+ "mazzi": [
+  {
+   "nome": "Acqua Alta",
+   "mazzo": {
+    "Dandân": 4,
+    "Lord of Atlantis": 4,
+    "Merfolk of the Pearl Trident": 4,
+    "Merfolk Assassin": 4,
+    "Old Man of the Sea": 2,
+    "Pirate Ship": 1,
+    "Phantasmal Terrain": 4,
+    "Magical Hack": 2,
+    "War Barge": 2,
+    "Fishliver Oil": 1,
+    "Psionic Blast": 3,
+    "Counterspell": 2,
+    "Chaos Orb": 1,
+    "Ancestral Recall": 1,
+    "Time Walk": 1,
+    "Timetwister": 1,
+    "Black Lotus": 1,
+    "Mox Sapphire": 1,
+    "Sol Ring": 1,
+    "Island": 16,
+    "Mishra's Factory": 2,
+    "Library of Alexandria": 1,
+    "Strip Mine": 1
+   },
+   "sideboard": {
+    "Blue Elemental Blast": 4,
+    "Control Magic": 3,
+    "Energy Flux": 2,
+    "Flood": 2,
+    "Acid Rain": 2,
+    "Magical Hack": 1,
+    "Psionic Blast": 1
+   },
+   "origine": "",
+   "info": {}
+  }
+ ]
+}

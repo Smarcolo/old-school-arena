@@ -1215,3 +1215,11 @@ contro un'avversaria AI, con un giudice che risponde sulle regole e comandi scri
 - AI (fondo di `avversaria.py`): `terra_che_gli_serve` (un'Isola dall'altra parte per Dandân e islandwalk) guida Terrain e
   Hack, `barca_da_usare` e `creatura_per_l_olio` preparano l'Assassin, Dandân non si lancia senza Isole.
 - Test: `tests/test_acqua_alta.py`.
+
+## iPad che non partiva (2026.12.29-1)
+- Marco: «Non va…» (foto dell'iPad: «Non sono riuscito ad avviare il programma»). Dalla versione unita (2026.12.14-12)
+  `app/maestro.py` importava `ProcessPoolExecutor`, che in Pyodide non c'è (`_multiprocessing`): il gioco non partiva. Ora
+  l'import è facoltativo e senza processi il Maestro rivede tutto a fine partita. `tests/test_browser.py` toglie
+  `_multiprocessing` come Pyodide. I test sul PC non bastano: a ogni consegna aprire `docs/` in un browser vero.
+- «caricami anche il mazzo»: `docs/mazzi_pc.json` con il solo «Acqua Alta» (l'archivio è pubblico: gli altri mazzi del
+  negozio non ci sono, Marco non li ha chiesti). Il gioco lo importa all'avvio.

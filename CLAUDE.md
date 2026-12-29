@@ -1221,5 +1221,6 @@ contro un'avversaria AI, con un giudice che risponde sulle regole e comandi scri
   `app/maestro.py` importava `ProcessPoolExecutor`, che in Pyodide non c'è (`_multiprocessing`): il gioco non partiva. Ora
   l'import è facoltativo e senza processi il Maestro rivede tutto a fine partita. `tests/test_browser.py` toglie
   `_multiprocessing` come Pyodide. I test sul PC non bastano: a ogni consegna aprire `docs/` in un browser vero.
-- «caricami anche il mazzo»: `docs/mazzi_pc.json` con il solo «Acqua Alta» (l'archivio è pubblico: gli altri mazzi del
-  negozio non ci sono, Marco non li ha chiesti). Il gioco lo importa all'avvio.
+- «caricami anche il mazzo»: `docs/mazzi_pc.json` con tutti i 30 mazzi del negozio (letti da `data/carte.sqlite` il
+  2026-12-29, compresi gli 8 di TCDecks; Marco ha detto sì sapendo che l'archivio è pubblico). Il gioco li importa
+  all'avvio. Non si aggiorna da solo: i mazzi creati o cambiati dopo vanno ripubblicati.

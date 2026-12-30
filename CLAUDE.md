@@ -1238,3 +1238,11 @@ contro un'avversaria AI, con un giudice che risponde sulle regole e comandi scri
   (`ai/esperienza.py`): sul PC `main._studia_da_sola` in un thread; nel browser `app.js` `studiaLaPartita` chiama
   `/analisi` una volta per partita dopo l'animazione, con l'avviso «L'avversaria studia la partita…» (la pagina resta
   ferma qualche secondo: lì `_analizza` ha un limite di 20 s invece di 90).
+
+## iPad fermo su «Preparo il tavolo… (2/3)» (2026.12.30-2)
+- Marco: «Bloccato qui». In quel passo `ipad/ponte.js` leggeva IndexedDB e scaricava i file senza limiti di tempo: Safari
+  a volte non risponde all'apertura di IndexedDB (WebKit 226547, si sblocca ricaricando). Causa probabile, non vista sul
+  suo iPad. Ora tutto ha un limite (`conLimite`, `scarica`); la prima volta il gioco si ricarica da solo (`ricarica`,
+  sessionStorage `osa-ricaricata`), la seconda chiede: «Riprova» o «Gioca senza i dati salvati» (`senzaDati`: cartella
+  `/dati_provvisori`, nessuna scrittura). MAI andare avanti in `/dati` vuota: il primo salvataggio cancellerebbe i dati
+  veri. Le scritte di attesa dicono il passo preciso (programma / mazzi e partite salvate).

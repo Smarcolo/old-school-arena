@@ -17,7 +17,8 @@ attesa.innerHTML = `<div><h2>Old School Arena</h2><p id="attesa-testo">Preparo i
 const stileAttesa = document.createElement("style");
 stileAttesa.textContent = `#attesa-ponte{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;
   background:#1d1a16;color:#f2e8d5;font:16px/1.5 Georgia,serif;text-align:center;padding:24px}
-  #attesa-ponte h2{margin:0 0 12px;font-size:28px}#attesa-ponte .attesa-nota{opacity:.7;font-size:14px}`;
+  #attesa-ponte h2{margin:0 0 12px;font-size:28px}#attesa-ponte .attesa-nota{opacity:.7;font-size:14px}
+  #attesa-ponte button{font:inherit;padding:10px 18px;margin:6px;border:0;border-radius:8px;background:#c9a24a;color:#1d1a16}`;
 document.head.appendChild(stileAttesa);
 const mostraAttesa = () => document.body && !attesa.isConnected && document.body.appendChild(attesa);
 const scriviAttesa = (testo) => { document.getElementById("attesa-testo")?.replaceChildren(testo); };
@@ -34,9 +35,83 @@ function mostraPensiero(si) {
 
 // --- Salvataggio dei dati nel browser -----------------------------------------------------------------
 let coda = Promise.resolve();
+let senzaDati = false;  // «Gioca senza i dati salvati»: niente letture né scritture, quelli veri restano come sono
 function salvaDati() {
-  coda = coda.then(() => new Promise((ok) => py.FS.syncfs(false, (err) => { if (err) console.warn("salvataggio", err); ok(); })));
+  if (senzaDati) return coda;
+  coda = coda.then(() => conLimite(new Promise((ok) => py.FS.syncfs(false, (err) => { if (err) console.warn("salvataggio", err); ok(); })),
+    10, "il salvataggio").catch((e) => console.warn(e.message)));  // Safari a volte non risponde: il gioco non aspetta per sempre
   return coda;
+}
+
+// --- Niente attese infinite --------------------------------------------------------------------------------
+// Safari a volte lascia in sospeso l'apertura di IndexedDB (WebKit 226547: si sblocca ricaricando) o uno scaricamento.
+class TempoScaduto extends Error {}
+function conLimite(promessa, secondi, cosa) {
+  let sveglia;
+  return Promise.race([promessa, new Promise((_, ko) => {
+    sveglia = setTimeout(() => ko(new TempoScaduto(`${cosa}: nessuna risposta in ${secondi} secondi`)), secondi * 1000); })])
+    .finally(() => clearTimeout(sveglia));
+}
+
+async function scarica(indirizzo, tipo, secondi, tentativi) {
+  for (let i = 1; ; i++) {
+    const stop = new AbortController();
+    try {
+      return await conLimite((async () => {
+        const r = await fetchVero(indirizzo, { cache: "no-cache", signal: stop.signal });
+        if (!r.ok) throw new Error(`${indirizzo}: errore ${r.status}`);
+        return r[tipo]();
+      })(), secondi, `scaricamento di ${indirizzo}`);
+    } catch (e) {
+      stop.abort();
+      if (i >= tentativi) throw e;
+    }
+  }
+}
+
+// La prima volta che qualcosa resta appeso si ricarica da soli; la seconda si chiede (mai un giro senza fine).
+const RICARICATA = "osa-ricaricata";
+const giaRicaricata = () => { try { return sessionStorage.getItem(RICARICATA) === "1"; } catch { return true; } };
+const segnaRicaricata = (si) => { try { si ? sessionStorage.setItem(RICARICATA, "1") : sessionStorage.removeItem(RICARICATA); } catch { /* niente */ } };
+function ricarica() {
+  segnaRicaricata(true);
+  scriviAttesa("Safari non risponde: ricarico il gioco…");
+  setTimeout(() => location.reload(), 300);
+  return new Promise(() => {});  // la pagina sta per sparire
+}
+
+function pulsantiAttesa(...voci) {
+  attesa.querySelector(".attesa-pulsanti")?.remove();
+  const riga = document.createElement("p");
+  riga.className = "attesa-pulsanti";
+  for (const [testo, azione] of voci) {
+    const b = document.createElement("button");
+    b.type = "button"; b.textContent = testo; b.onclick = azione;
+    riga.append(b, " ");
+  }
+  attesa.firstElementChild.append(riga);
+}
+const riprova = ["Riprova", () => location.reload()];
+
+/** Legge mazzi, carte e partite salvate nel browser. Restituisce la cartella dei dati da usare. */
+async function leggiDati() {
+  py.FS.mkdirTree("/dati");
+  py.FS.mount(py.FS.filesystems.IDBFS, {}, "/dati");
+  try {
+    await conLimite(new Promise((ok) => py.FS.syncfs(true, (err) => { if (err) console.warn("lettura dati", err); ok(); })),
+      giaRicaricata() ? 30 : 12, "lettura dei dati salvati");
+    return "/dati";
+  } catch (e) {
+    console.warn(e.message);
+    if (!giaRicaricata()) return ricarica();
+  }
+  // Mai andare avanti in /dati vuota: il primo salvataggio cancellerebbe i dati veri.
+  scriviAttesa("Safari non riesce a leggere mazzi e partite salvati. Chiudi del tutto il gioco e Safari, poi riapri.");
+  await new Promise((ok) => pulsantiAttesa(riprova, ["Gioca senza i dati salvati", ok]));
+  attesa.querySelector(".attesa-pulsanti")?.remove();
+  senzaDati = true;
+  py.FS.mkdirTree("/dati_provvisori");  // se la lettura vecchia arriva in ritardo scrive in /dati, non qui
+  return "/dati_provvisori";
 }
 
 // --- Carte da Scryfall (dal browser Scryfall si raggiunge; dal Python no) -------------------------------
@@ -47,9 +122,7 @@ async function importaCarte() {
   const carte = [];
   while (url) {
     scriviAttesa(`Scarico le carte da Scryfall (una volta sola)… ${carte.length}`);
-    const r = await fetchVero(url);
-    if (!r.ok) throw new Error(`Scryfall ha risposto ${r.status}`);
-    const pagina = await r.json();
+    const pagina = JSON.parse(await scarica(url, "text", 25, 2));
     for (const c of pagina.data) {
       carte.push({ name: c.name, set: c.set, type_line: c.type_line, mana_cost: c.mana_cost, power: c.power,
         toughness: c.toughness, oracle_text: c.oracle_text, image_uris: c.image_uris && { normal: c.image_uris.normal },
@@ -68,28 +141,25 @@ async function importaCarte() {
 async function avvia() {
   const script = document.createElement("script");
   script.src = PYODIDE + "pyodide.js";
-  await new Promise((ok, ko) => { script.onload = ok; script.onerror = () => ko(new Error("pyodide.js non trovato")); document.head.appendChild(script); });
-  py = await loadPyodide({ indexURL: new URL(PYODIDE, location.href).href });
-  scriviAttesa("Preparo il tavolo… (2/3)");
-  await py.loadPackage("sqlite3");
-  const codice = await (await fetchVero("app.zip", { cache: "no-cache" })).arrayBuffer();
-  py.unpackArchive(codice, "zip", { extractDir: "/progetto" });
-  py.FS.mkdirTree("/dati");
-  py.FS.mount(py.FS.filesystems.IDBFS, {}, "/dati");
-  await new Promise((ok) => py.FS.syncfs(true, (err) => { if (err) console.warn("lettura dati", err); ok(); }));
-  try {  // ultimi tornei TCDecks preparati su GitHub (dal browser TCDecks non si raggiunge): li legge app/cards/tcdecks.py
-    const r = await fetchVero("tornei_tcdecks.json", { cache: "no-cache" });
-    if (r.ok) py.FS.writeFile("/dati/tornei_tcdecks.json", await r.text());
-  } catch (e) { console.warn("elenco tornei non disponibile", e); }
-  try {  // mazzi salvati sul PC (app/cards/condivisione.py): li importa browser.avvia
-    const r = await fetchVero("mazzi_pc.json", { cache: "no-cache" });
-    if (r.ok) py.FS.writeFile("/dati/mazzi_pc.json", await r.text());
-  } catch (e) { console.warn("mazzi del PC non disponibili", e); }
+  await conLimite(new Promise((ok, ko) => { script.onload = ok; script.onerror = () => ko(new Error("pyodide.js non trovato")); document.head.appendChild(script); }),
+    30, "caricamento di Python");
+  py = await conLimite(loadPyodide({ indexURL: new URL(PYODIDE, location.href).href }), 90, "avvio di Python");
+  scriviAttesa("Scarico il programma… (2/3)");
+  await conLimite(py.loadPackage("sqlite3"), 40, "caricamento di sqlite3");
+  py.unpackArchive(await scarica("app.zip", "arrayBuffer", 20, 2), "zip", { extractDir: "/progetto" });
+  scriviAttesa("Leggo i mazzi e le partite salvate… (2/3)");
+  const dati = await leggiDati();
+  // Facoltativi: gli ultimi tornei TCDecks preparati su GitHub (li legge app/cards/tcdecks.py) e i mazzi del PC
+  // (app/cards/condivisione.py: li importa browser.avvia). Se non arrivano si gioca lo stesso.
+  await Promise.all(["tornei_tcdecks.json", "mazzi_pc.json"].map(async (nome) => {
+    try { py.FS.writeFile(`${dati}/${nome}`, await scarica(nome, "text", 10, 1)); }
+    catch (e) { console.warn(`${nome} non disponibile`, e); }
+  }));
   scriviAttesa("Preparo il tavolo… (3/3)");
   await py.runPythonAsync(`
 import os, sys
 sys.path.insert(0, "/progetto")
-os.environ["OSA_DATI"] = "/dati"
+os.environ["OSA_DATI"] = "${dati}"
 from app import browser
 browser.avvia()`);
   await salvaDati();
@@ -98,10 +168,13 @@ browser.avvia()`);
   if (browser.serve_import()) {
     try { await importaCarte(); } catch (e) { console.warn("import Scryfall non riuscito", e); }
   }
+  segnaRicaricata(false);
   attesa.remove();
 }
-const pronto = avvia().catch((e) => {
-  scriviAttesa(`Non sono riuscito ad avviare il programma: ${e.message}. Ricarica la pagina.`);
+const pronto = avvia().catch(async (e) => {
+  if (e instanceof TempoScaduto && !giaRicaricata()) await ricarica();
+  scriviAttesa(`Non sono riuscito ad avviare il programma: ${e.message}. Controlla la connessione e riprova.`);
+  pulsantiAttesa(riprova);
   throw e;
 });
 

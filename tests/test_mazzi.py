@@ -88,8 +88,10 @@ def test_pagina_mazzi():
 
 
 def test_dojo_nel_gioco():
-    """Le lezioni del Dojo (2026-11-15) dentro il gioco: pulsante nel tavolo e pagina con ritorno al tavolo."""
-    assert 'href="dojo.html"' in client.get("/index.html").text
+    """La pagina del Dojo resta raggiungibile, ma dal 2026-12-30 il tavolo non ha più il link (Marco: «elimina dojo»)."""
+    tavolo = client.get("/index.html").text
+    assert 'href="dojo.html"' not in tavolo and "apri-miyagi" not in tavolo and "apri-registro" not in tavolo
+    assert 'id="salvati"' not in tavolo
     dojo = client.get("/dojo.html")
     assert dojo.status_code == 200 and "Il Dojo Old School" in dojo.text and 'href="index.html"' in dojo.text
 

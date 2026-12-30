@@ -523,7 +523,6 @@ function disegnaBarraCombattimento() {
         ? `Partita ${inc.numero} finita pari (non conta). Incontro ${inc.vittorie["Tu"]}-${inc.vittorie["Avversaria"]}.`
         : `Partita ${inc.numero} vinta da ${partita.vincitore}. Incontro ${inc.vittorie["Tu"]}-${inc.vittorie["Avversaria"]}.`;
     barra.replaceChildren(el("span", { textContent: fine }),
-      bottone("🥋 Dove ho sbagliato?", () => apriMaestro("analisi")),
       ...(inc.prossima_possibile ? [bottone("Consiglio sideboard", mostraConsiglio), bottone("Sideboard", apriSideboard),
         bottone(`Partita ${inc.numero + 1}`, prossimaPartita)] : []),
       ...(inc.torneo && inc.vincitore ? [bottone("Torna al torneo", () => { location.href = `torneo.html?id=${inc.torneo}`; })] : []));
@@ -1279,11 +1278,7 @@ function disegna() {
   disegnaGiocataAvversaria();
   mostraFinePartita();
   if (inc && partita.vincitore) preparaMaestro(partita.id, inc.numero, inc.prossima_possibile);
-  if (inc && partita.vincitore && $("fine-partita").hidden  // il Maestro rivede la partita dopo l'animazione
-      && maestroMostratoPer !== `${partita.id}:${inc.numero}`) {
-    maestroMostratoPer = `${partita.id}:${inc.numero}`;
-    mostraMaestro(inc.numero, true);
-  }
+  if (inc && partita.vincitore && $("fine-partita").hidden) studiaLaPartita(partita.id, inc.numero);
   if (inc && inc.prossima_possibile && $("fine-partita").hidden && $("maestro").hidden  // il consiglio arriva dopo l'animazione
       && consiglioMostratoPer !== `${partita.id}:${inc.numero}`) {
     consiglioMostratoPer = `${partita.id}:${inc.numero}`;  // a fine partita il consiglio compare da solo, una volta
@@ -1291,7 +1286,6 @@ function disegna() {
   }
   disegnaCimitero();
   disegnaPopupScelta();
-  $("eventi").replaceChildren(...partita.eventi.slice().reverse().map((t) => el("li", { textContent: t })));
   posizionaMenu();  // le carte sono state ridisegnate: il menu aperto torna accanto alla sua
   posizionaVicine();
 }
@@ -2125,40 +2119,23 @@ async function caricaMazzi() {
 }
 caricaMazzi();
 
-// Incontri e tornei salvati (il server li salva dopo ogni mossa e li ricarica all'avvio)
-async function caricaSalvati() {
-  const salvati = await api("/api/salvataggi");
-  $("riquadro-salvati").hidden = !salvati.length;
-  $("salvati").replaceChildren(...salvati.map((s) => {
-    const o = el("option", { value: s.id,
-      textContent: `${s.tipo === "torneo" ? "🏆 " : ""}${s.descrizione} · ${s.aggiornato.replace("T", " ").slice(0, 16)}` });
-    o.dataset.tipo = s.tipo;
-    return o;
-  }));
-}
-caricaSalvati();
-
-$("riprendi").onclick = () => {
-  const scelta = $("salvati").selectedOptions[0];
-  if (!scelta) return;
-  location.href = scelta.dataset.tipo === "torneo" ? `torneo.html?id=${scelta.value}` : `index.html?incontro=${scelta.value}`;
-};
-
-$("elimina-salvato").onclick = async () => {
-  const scelta = $("salvati").selectedOptions[0];
-  if (!scelta || !confirm(`Eliminare «${scelta.textContent}»?`)) return;
-  try {
-    await api(`/api/salvataggi/${scelta.value}`, { method: "DELETE" });
-  } catch (e) {
-    avvisa("Errore: " + e.message);
-  }
-  caricaSalvati();
-};
-
 // Apertura di un incontro esistente (es. dal torneo): index.html?incontro=<id>
 (async () => {
-  const id = new URLSearchParams(location.search).get("incontro");
-  if (!id) return;
+  let id = new URLSearchParams(location.search).get("incontro");
+  if (!id) {
+    // Senza indirizzo si riapre da solo l'ultimo incontro non finito (il server li salva dopo ogni mossa): niente
+    // menu dei salvataggi (Marco, 2026-12-30: «anche questo eliminalo»).
+    try {
+      const ultimo = (await api("/api/salvataggi")).find((s) => s.tipo !== "torneo");
+      if (!ultimo || partita) return;
+      const vista = await api(`/api/partite/${ultimo.id}`);
+      if (vista.incontro.vincitore || partita) return;
+      id = ultimo.id;
+      history.replaceState(null, "", `index.html?incontro=${id}`);
+    } catch {
+      return;
+    }
+  }
   try {
     partita = await api(`/api/partite/${id}`);
     const contro = `${partita.incontro.torneo ? "Incontro del torneo" : "Incontro"} contro ${partita.incontro.mazzo_avversaria}`;
@@ -2311,147 +2288,6 @@ document.addEventListener("click", (e) => {
 });
 
 
-// Giudice e registro in pannelli che si aprono solo quando servono
-function apriPannello(id) {
-  for (const altro of ["pannello-registro", "pannello-maestro"]) if (altro !== id) $(altro).hidden = true;
-  $(id).hidden = !$(id).hidden;
-}
-// «Dove ho sbagliato?»: a fine partita il Dojo rigioca le tue decisioni e ti dice dove potevi fare meglio
-async function analisiDojo() {
-  $("situazione-maestro").textContent = "Il Maestro sta rigiocando le tue decisioni… (qualche secondo, sull'iPad anche un minuto)";
-  $("opzioni-maestro").replaceChildren();
-  try {
-    const r = await api(`/api/partite/${partita.id}/analisi`, { method: "POST" });
-    const n = r.errori.length;
-    $("situazione-maestro").textContent = r.messaggio || (n
-      ? `Ho rigiocato ${r.decisioni} tue decisioni: in ${n} c'era una mossa chiaramente migliore. Il Dojo se lo ricorderà.`
-      : `Ho rigiocato ${r.decisioni} tue decisioni: nessun errore chiaro. Bravo, Marco-san.`)
-      + (r.non_analizzate ? ` (${r.non_analizzate} decisioni non analizzate per mancanza di tempo)` : "");
-    $("opzioni-maestro").replaceChildren(...r.errori.map((e) => {
-      const voce = el("li", { className: "opzione-maestro" });
-      voce.append(el("strong", { textContent: `Turno ${e.turno} (${e.fase}): hai fatto «${e.fatto}»` }),
-        el("div", { textContent: `Era meglio: ${e.meglio} (+${e.perdita} punti nelle prove).` }));
-      if (e.mano && e.mano.length) voce.append(el("div", { className: "dettaglio", textContent: "Avevi in mano: " + e.mano.join(", ") }));
-      if (e.lezione) voce.append(el("div", { className: "lezione", textContent: "📜 " + e.lezione }));
-      return voce;
-    }));
-    if (r.momenti && r.momenti.length) {
-      const svolta = r.svolta != null ? r.momenti[r.svolta] : null;
-      if (svolta) $("opzioni-maestro").prepend(el("li", { className: "opzione-maestro migliore" },
-        el("strong", { textContent: `⚡ La svolta: turno ${svolta.turno}` }),
-        el("div", { textContent: `Hai fatto «${svolta.fatto}»; con «${svolta.meglio}» vincevi ${svolta.vinte_meglio} prove su ${svolta.prove} (con la tua ${svolta.vinte_fatto}).` })));
-      $("opzioni-maestro").prepend(el("li", { className: "opzione-maestro" },
-        bottone("▶ Rivedi la partita mossa per mossa", () => rivediPartita(r, r.svolta ?? 0))));
-    }
-  } catch (e) {
-    $("situazione-maestro").textContent = `Il Maestro non risponde: ${e.message}`;
-  }
-}
-
-// «Rivedi la partita»: le tue decisioni una per una, con il tavolo di quel momento, la tua mossa e quella che il
-// Maestro ha trovato migliore rigiocandole (punti e prove vinte). Avanti/indietro con i pulsanti.
-function rivediPartita(r, i) {
-  const m = r.momenti[i], tot = r.momenti.length;
-  const chips = (nomi) => nomi.length ? nomi.map((n) => {
-    const c = el("span", { className: "chip-carta", textContent: n });
-    c.dataset.carta = n.replace(/ \(.*\)$/, "");  // anteprima dell'immagine (comune.js)
-    return c;
-  }) : [el("span", { className: "dettaglio", textContent: "niente" })];
-  const riga = (titolo, nomi) => el("div", { className: "riga-replay" }, el("span", { className: "etichetta", textContent: titolo }), ...chips(nomi));
-  const giudizio = !m.meglio ? ["✅ La tua era la mossa migliore.", "bene"]
-    : m.errore ? [`❌ Meglio: ${m.meglio} (${m.punti_meglio} contro ${m.punti_fatto} punti).`, "male"]
-    : [`🟡 Quasi uguale: ${m.meglio} rendeva appena di più (${m.punti_meglio} contro ${m.punti_fatto}).`, "medio"];
-  const prove = `Nelle ${m.prove} prove: con la tua mossa vincevi ${m.vinte_fatto} volte, perdevi ${m.perse_fatto}`
-    + (m.meglio ? `; con quella migliore vincevi ${m.vinte_meglio}.` : ".");
-  $("situazione-maestro").textContent = `Rivedi la partita · momento ${i + 1} di ${tot} · turno ${m.turno} (${m.fase})`
-    + (i === r.svolta ? " · ⚡ la svolta" : "");
-  const box = el("li", { className: "opzione-maestro replay" },
-    el("div", { textContent: `❤ Tu ${m.vita[0]} · Avversaria ${m.vita[1]} (in mano ${m.mano_avversaria} carte)` }),
-    riga("Avversaria", m.campo_avversaria), riga("Il tuo campo", m.campo), riga("La tua mano", m.mano),
-    el("div", { className: "fatto-replay" }, el("strong", { textContent: `Hai fatto: «${m.fatto}»` })),
-    el("div", { className: `giudizio-replay ${giudizio[1]}`, textContent: giudizio[0] }),
-    el("div", { className: "dettaglio", textContent: prove }));
-  if (m.lezione) box.append(el("div", { className: "lezione", textContent: "📜 " + m.lezione }));
-  const nav = el("div", { className: "nav-replay" },
-    bottone("◀ Prima", () => rivediPartita(r, i - 1)), bottone("Dopo ▶", () => rivediPartita(r, i + 1)),
-    bottone("Errori", () => rivediPartita(r, r.momenti.findIndex((x, k) => k > i && x.errore) >= 0
-      ? r.momenti.findIndex((x, k) => k > i && x.errore) : r.momenti.findIndex((x) => x.errore))));
-  nav.children[0].disabled = i === 0;
-  nav.children[1].disabled = i === tot - 1;
-  nav.children[2].disabled = !r.momenti.some((x) => x.errore);
-  nav.children[2].textContent = "Prossimo errore ⏭";
-  $("opzioni-maestro").replaceChildren(box, el("li", { className: "opzione-maestro" }, nav));
-}
-
-// Il Maestro Miyagi: un solo pannello con le schede «Adesso» (le mosse provate), «Dove ho sbagliato» (analisi e
-// replay), «La tua strada» (errori ricorrenti e cosa abbiamo imparato insieme) e i kata (pagina dojo.html).
-function apriMaestro(scheda) {
-  $("pannello-registro").hidden = true;
-  $("pannello-maestro").hidden = false;
-  document.querySelectorAll("#schede-maestro button").forEach((b) => b.classList.toggle("attiva", b.dataset.scheda === scheda));
-  $("opzioni-maestro").replaceChildren();
-  if (scheda === "analisi") return analisiDojo();
-  if (scheda === "strada") return laTuaStrada();
-  return mosseDiAdesso();
-}
-document.querySelectorAll("#schede-maestro button").forEach((b) => (b.onclick = () => apriMaestro(b.dataset.scheda)));
-$("apri-miyagi").onclick = () => {
-  if (!partita || inAttesa) return;
-  apriMaestro(partita.vincitore ? "analisi" : "adesso");
-};
-
-async function laTuaStrada() {
-  $("situazione-maestro").textContent = "La tua strada nel Dojo…";
-  try {
-    const r = await api("/api/dojo");
-    const voci = [];
-    const voce = (titolo, righe) => voci.push(el("li", { className: "opzione-maestro" }, el("strong", { textContent: titolo }),
-      ...righe.map((t) => el("div", { textContent: t }))));
-    $("situazione-maestro").textContent = r.totale_partite
-      ? `Partite analizzate: ${r.totale_partite}.` + (r.errori_per_partita_prime_10 != null
-        ? ` Errori a partita: ${r.errori_per_partita_prime_10} nelle prime 10, ${r.errori_per_partita_ultime_10} nelle ultime 10.` : "")
-      : "Ancora nessuna partita analizzata: a fine partita apri «Dove ho sbagliato».";
-    if (r.errori_ricorrenti.length) voce("I tuoi errori ricorrenti", r.errori_ricorrenti.map((e) =>
-      `${e.chiave}: ${e.volte} volte` + (e.esempio && e.esempio.fatto ? ` (l'ultima: «${e.esempio.fatto}», meglio «${e.esempio.meglio}»)` : "")));
-    const imp = r.imparate || { buone: [], cattive: [] };
-    const riga = (v) => `«${v.mossa}»: ${v.punti > 0 ? "+" : ""}${v.punti} punti in media (${v.volte} volte)`;
-    if (imp.buone.length) voce("🧠 Imparato insieme: rende di più", imp.buone.map(riga));
-    if (imp.cattive.length) voce("🧠 Imparato insieme: rende di meno", imp.cattive.map(riga));
-    if (r.carte_di_marco.length) voce("Le carte che giochi di più (anche l'avversaria lo sa)", [r.carte_di_marco.map(([n, k]) => `${n} (${k})`).join(", ")]);
-    if (r.partite.length) voce("Le ultime partite", r.partite.slice(0, 8).map((p) =>
-      `${p.quando} · ${p.esito}${p.avversaria ? " contro " + p.avversaria : ""} · ${p.errori.length} errori su ${p.decisioni} decisioni`));
-    $("opzioni-maestro").replaceChildren(...voci);
-  } catch (e) {
-    $("situazione-maestro").textContent = `Il Maestro non risponde: ${e.message}`;
-  }
-}
-
-async function mosseDiAdesso() {
-  const pannello = $("pannello-maestro");
-  $("situazione-maestro").textContent = "Sto provando le mosse possibili…";
-  $("opzioni-maestro").replaceChildren();
-  try {
-    const r = await api(`/api/partite/${partita.id}/allenatore`);
-    $("situazione-maestro").textContent = r.situazione
-      + (r.regola && r.regola.perche ? ` La regola dell'esperta: ${r.regola.mossa} — ${r.regola.perche}` : "");
-    $("opzioni-maestro").replaceChildren(...r.opzioni.map((o, i) => {
-      const voce = el("li", { className: "opzione-maestro" + (i === 0 ? " migliore" : "") });
-      voce.append(el("strong", { textContent: (i === 0 ? "★ " : "") + o.mossa }));
-      if (o.punteggio != null) voce.append(el("span", { className: "punteggio", textContent: ` ${o.punteggio}/100` }));
-      if (o.esito) voce.append(el("div", { textContent: o.esito }));
-      if (o.risposte && o.risposte.length) voce.append(el("div", { textContent: "Nei turni dopo, l'avversaria gioca spesso: " + o.risposte.join(", ") }));
-      if (o.perche) voce.append(el("div", { textContent: o.perche }));
-      if (o.comando === "passa") voce.append(el("div", { className: "lezione", textContent: "«Passa» vuol dire rimandare: nelle prove la mossa giusta si fa comunque più tardi, quindi un punteggio vicino al migliore è normale." }));
-      if (o.lezione) voce.append(el("div", { className: "lezione", textContent: "📜 " + o.lezione }));
-      if (o.ricordo) voce.append(el("div", { className: "lezione ricordo", textContent: o.ricordo }));
-      if (o.esperienza) voce.append(el("div", { className: "lezione ricordo", textContent: o.esperienza }));
-      if (o.comando) voce.append(bottone("Fai questa mossa", () => { pannello.hidden = true; invia(o.comando); }));
-      return voce;
-    }));
-  } catch (e) {
-    $("situazione-maestro").textContent = `Il Maestro non risponde: ${e.message}`;
-  }
-}
 // iPhone in verticale: durante la partita l'intestazione si chiude in «☰ Menu» (lo stile la mostra intera solo con
 // body.menu-aperto); un comando del menu lo richiude.
 $("apri-menu").onclick = () => {
@@ -2464,8 +2300,6 @@ document.querySelector("header").addEventListener("click", (e) => {
     $("apri-menu").setAttribute("aria-expanded", "false");
   }
 });
-$("apri-registro").onclick = () => apriPannello("pannello-registro");
-document.querySelectorAll("[data-chiudi]").forEach((b) => (b.onclick = () => { $(b.dataset.chiudi).hidden = true; }));
 
 // Quando l'avversaria mette qualcosa in pila la carta compare in primo piano: «Lascia risolvere» oppure
 // «Rispondi» (si chiude il riquadro e si gioca un istantaneo, illuminato in verde).
@@ -2762,6 +2596,27 @@ function preparaMaestro(id, numero, conSideboard) {
     const c = maestroInArrivo.get(chiave).then(() => api(`/api/partite/${id}/consiglio-sideboard`));
     c.catch(() => consiglioInArrivo.delete(chiave));  // un errore: lo richiederà mostraConsiglio
     consiglioInArrivo.set(chiave, c);
+  }
+}
+// L'AI impara da ogni partita senza che serva aprire niente (2026-12-30, Marco: «elimina dojo, registro, Miyagi; metti
+// solo il modo perché da ogni partita l'AI continui a imparare»). Sul PC lo studio parte da solo nel server
+// (main._studia_da_sola, in un thread); nel browser non ci sono thread, quindi lo chiede il tavolo, una volta per
+// partita, dopo l'animazione di fine partita (blocca la pagina qualche secondo: si avvisa prima).
+const partiteStudiate = new Set();
+async function studiaLaPartita(id, numero) {
+  const chiave = `${id}:${numero}`;
+  if (!window.PONTE || partiteStudiate.has(chiave)) return;
+  partiteStudiate.add(chiave);
+  $("pensiero").textContent = "L'avversaria studia la partita per giocare meglio…";
+  $("pensiero").hidden = false;
+  await new Promise((r) => setTimeout(r, 60));  // la scritta compare prima che il Python occupi la pagina
+  try {
+    await api(`/api/partite/${id}/analisi`, { method: "POST" });
+  } catch {
+    // non è grave: impara dalla prossima
+  } finally {
+    $("pensiero").hidden = true;
+    $("pensiero").textContent = "L'avversaria sta pensando…";
   }
 }
 let maestroGiro = 0;  // ogni apertura ha il suo numero: chiudendo, il giro vecchio smette di chiamare il server

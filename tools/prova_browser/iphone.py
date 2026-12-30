@@ -57,5 +57,5 @@ with sync_playwright() as pw:
             page.wait_for_timeout(300)
             page.screenshot(path=str(OUT / f"{nome}_menu.png"))
         print(disp, "pedine dopo il tocco:", pedine, "| menu visibile:", visibile,
-              "| Registro visibile:", page.locator("#apri-registro").is_visible(), "| errori JS:", errori)
+              "| Mazzi visibile:", page.locator("a[href='mazzi.html']").is_visible(), "| errori JS:", errori)
         b.close()

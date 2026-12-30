@@ -739,7 +739,10 @@ def _analizza(inc: Incontro, numero: int) -> dict:
     esito = ("in corso" if not finita else "finita" if numero != inc.numero
              else "vinta" if p.vincitore == UMANO else "persa" if p.vincitore == AI else "pari")
     # a partita finita il Maestro e l'avversaria imparano dalle alternative rigiocate (app/ai/esperienza.py)
-    risultato = maestro.analizza_partita(voci, UMANO, impara=finita)
+    import sys
+    # nel browser lo studio blocca la pagina (niente thread): più corto, le decisioni importanti vengono prima
+    tempo = {"limite_totale": 20.0} if sys.platform == "emscripten" else {}
+    risultato = maestro.analizza_partita(voci, UMANO, impara=finita, **tempo)
     info = {"incontro": inc.id, "partita": numero, "esito": esito,
             "mazzo": getattr(inc, "mazzo_umano", ""), "avversaria": inc.avversaria}
     if finita:

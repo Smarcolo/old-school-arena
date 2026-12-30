@@ -1224,3 +1224,17 @@ contro un'avversaria AI, con un giudice che risponde sulle regole e comandi scri
 - «caricami anche il mazzo»: `docs/mazzi_pc.json` con tutti i 30 mazzi del negozio (letti da `data/carte.sqlite` il
   2026-12-29, compresi gli 8 di TCDecks; Marco ha detto sì sapendo che l'archivio è pubblico). Il gioco li importa
   all'avvio. Non si aggiorna da solo: i mazzi creati o cambiati dopo vanno ripubblicati.
+
+## Tavolo più semplice, l'AI impara da sola (2026.12.30-1)
+- Marco: «elimina dojo, registro, Miyagi. metti solo il modo perché da ogni partita l'AI continui a imparare e a giocare
+  sempre meglio» e, per il menu dei salvataggi («🏆 Top 8 dei tuoi mazzi ▾»), «anche questo eliminalo». Tolti dal tavolo:
+  link Dojo, pulsanti Registro e Maestro Miyagi con i loro pannelli, «🥋 Dove ho sbagliato?» a fine partita, il Maestro
+  del tai chi a fine partita (`mostraMaestro` non si chiama più; il codice e `#maestro` restano, nascosti) e il menu
+  dei salvataggi con Riprendi/✕. Senza `?incontro=` il tavolo riapre da solo l'ultimo incontro salvato non finito
+  (`/api/salvataggi`, il primo che non è un torneo); il torneo si riapre dal link «Torneo». `dojo.html` e gli endpoint
+  restano, ma il tavolo non ci porta più.
+- L'apprendimento resta tutto e automatico: `memoria.registra_partita` (sideboard), il ripasso del Maestro in sottofondo
+  (`maestro.avvia` + `preparaMaestro`, silenzioso: lezioni per `ai/lezioni.py`) e lo studio dell'esperienza
+  (`ai/esperienza.py`): sul PC `main._studia_da_sola` in un thread; nel browser `app.js` `studiaLaPartita` chiama
+  `/analisi` una volta per partita dopo l'animazione, con l'avviso «L'avversaria studia la partita…» (la pagina resta
+  ferma qualche secondo: lì `_analizza` ha un limite di 20 s invece di 90).

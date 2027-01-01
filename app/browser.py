@@ -189,3 +189,20 @@ def indirizzi_immagini() -> str:
     """{nome in minuscolo: immagine Scryfall con la cornice del 1993} per le carte del database."""
     righe = _main.conn_carte.execute("SELECT nome, immagine_url FROM carte WHERE immagine_url != ''")
     return json.dumps({nome.lower(): url for nome, url in righe})
+
+
+# --- Lo studio delle partite in un Worker (app/studio.py, ipad/studio.js) ----------------------------------------
+
+def studi_in_attesa() -> str:
+    from app import studio
+    return json.dumps(studio.in_attesa())
+
+
+def applica_studio(nome: str, risultato: str) -> None:
+    from app import studio
+    studio.applica(nome, risultato)
+
+
+def togli_studio(nome: str) -> None:
+    from app import studio
+    studio.togli(nome)

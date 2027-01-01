@@ -1261,3 +1261,14 @@ contro un'avversaria AI, con un giudice che risponde sulle regole e comandi scri
   «blocca» messi dal combattimento; `combattimento.esce_dal_combattimento`.
 - Aladdin: `Carta.artefatti_presi`, più artefatti, numerati con gli altri effetti in `_controllo_delle_aure`.
 - Test: `tests/test_occhio_per_occhio.py`; scenario «fork». Studio: 42% su 576 partite AI contro AI (Acqua Alta 46%).
+
+## iPad: lo studio in un Worker (2027.01.01-2)
+- Marco: «su iPad il gioco si incanta un po' tra un match e l'altro». A partita finita la pagina rivedeva TUTTE le mosse
+  (`/maestro`, chiamato finché non finiva, prima del consiglio di sideboard) e poi studiava fino a 20 s (`/analisi`): nel
+  browser Python ferma la pagina. Ora con `window.PONTE` `preparaMaestro` chiede solo il consiglio, e `studiaLaPartita`
+  chiama `/studio?numero=N` (`app/studio.py` `prepara`: un file in `DATI/studio`, resta lì se si chiude il gioco, massimo 3)
+  e `ponte.js` `studiaInDisparte`, che fa lavorare un Web Worker (`ipad/studio.js`) con un Python suo: `studio.studia` non
+  scrive niente e ritorna lezioni, errori, esperienza e analisi; `studio.applica` le scrive nella pagina. Finito, il Worker
+  si chiude (memoria). Se non riesce, quella partita non si studia. Il PC resta com'era (thread e processi).
+- Misura nel browser (Chromium, partita di 12 turni): pagina ferma 6 s prima, 0 dopo. Non provato su un iPad vero.
+  Test: `tests/test_studio_in_disparte.py`.

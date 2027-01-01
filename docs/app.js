@@ -2610,6 +2610,14 @@ const maestroInArrivo = new Map();  // «id:numero» -> Promise del resoconto fi
 const consiglioInArrivo = new Map();  // «id:numero» -> Promise del consiglio di sideboard
 function preparaMaestro(id, numero, conSideboard) {
   const chiave = `${id}:${numero}`;
+  if (window.PONTE) {  // iPad: il ripasso lo fa il Worker (studiaLaPartita), qui fermerebbe la pagina; solo il consiglio
+    if (conSideboard && !consiglioInArrivo.has(chiave)) {
+      const c = api(`/api/partite/${id}/consiglio-sideboard`);
+      c.catch(() => consiglioInArrivo.delete(chiave));
+      consiglioInArrivo.set(chiave, c);
+    }
+    return;
+  }
   if (!maestroInArrivo.has(chiave)) {
     maestroInArrivo.set(chiave, (async () => {
       let r = null;
@@ -2627,23 +2635,18 @@ function preparaMaestro(id, numero, conSideboard) {
 }
 // L'AI impara da ogni partita senza che serva aprire niente (2026-12-30, Marco: «elimina dojo, registro, Miyagi; metti
 // solo il modo perché da ogni partita l'AI continui a imparare»). Sul PC lo studio parte da solo nel server
-// (main._studia_da_sola, in un thread); nel browser non ci sono thread, quindi lo chiede il tavolo, una volta per
-// partita, dopo l'animazione di fine partita (blocca la pagina qualche secondo: si avvisa prima).
+// (main._studia_da_sola, in un thread); nel browser il tavolo mette da parte la partita (un attimo) e la studia un
+// Web Worker mentre si va avanti (2027-01-01, Marco: «si incanta tra un match e l'altro»; ponte.js, app/studio.py).
 const partiteStudiate = new Set();
 async function studiaLaPartita(id, numero) {
   const chiave = `${id}:${numero}`;
   if (!window.PONTE || partiteStudiate.has(chiave)) return;
   partiteStudiate.add(chiave);
-  $("pensiero").textContent = "L'avversaria studia la partita per giocare meglio…";
-  $("pensiero").hidden = false;
-  await new Promise((r) => setTimeout(r, 60));  // la scritta compare prima che il Python occupi la pagina
   try {
-    await api(`/api/partite/${id}/analisi`, { method: "POST" });
+    await api(`/api/partite/${id}/studio?numero=${numero}`, { method: "POST" });
+    window.studiaInDisparte();
   } catch {
     // non è grave: impara dalla prossima
-  } finally {
-    $("pensiero").hidden = true;
-    $("pensiero").textContent = "L'avversaria sta pensando…";
   }
 }
 let maestroGiro = 0;  // ogni apertura ha il suo numero: chiudendo, il giro vecchio smette di chiamare il server

@@ -92,15 +92,19 @@ def impara(partita: Partita, nome: str, opzioni: list, punteggi: dict[int, float
     validi = {i: v for i, v in punteggi.items() if i < len(opzioni)}
     if len(validi) < 2:
         return
-    from app import dojo
     media = sum(validi.values()) / len(validi)
+    applica([(k, v - media) for i, v in validi.items() for k in sorted(set(chiavi(partita, nome, opzioni[i])))])
+
+
+def applica(coppie: list[tuple[str, float]]) -> None:
+    """Somma all'esperienza le coppie (chiave, punti rispetto alla media). Nel browser le calcola un Worker (app/studio.py)."""
+    from app import dojo
     with dojo.blocco:
         dati = _dati()
-        for i, v in validi.items():
-            for k in set(chiavi(partita, nome, opzioni[i])):
-                n, m = dati.get(k, [0, 0.0])
-                n = min(n + 1, 200)  # media mobile: le partite recenti contano un po' di più
-                dati[k] = [n, round(m + (v - media - m) / n, 2)]
+        for k, differenza in coppie:
+            n, m = dati.get(k, [0, 0.0])
+            n = min(n + 1, 200)  # media mobile: le partite recenti contano un po' di più
+            dati[k] = [n, round(m + (differenza - m) / n, 2)]
 
 
 def valore(k: str) -> tuple[int, float]:

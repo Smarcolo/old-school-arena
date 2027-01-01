@@ -84,7 +84,8 @@ def _pagine(destinazione: Path) -> None:
             (destinazione / p.name).write_text(html, encoding="utf-8")
         elif p.suffix in {".js", ".css", ".svg"}:  # svg: le pedine disegnate
             shutil.copy(p, destinazione / p.name)
-    shutil.copy(RADICE / "ipad" / "ponte.js", destinazione / "ponte.js")
+    for nome in ("ponte.js", "studio.js"):  # studio.js: il Worker che studia le partite
+        shutil.copy(RADICE / "ipad" / nome, destinazione / nome)
     (destinazione / "manifest.json").write_text(json.dumps(
         {"name": "Old School Arena", "short_name": "Old School", "start_url": "index.html",
          "display": "standalone", "background_color": "#1d1a16", "theme_color": "#1d1a16"}), encoding="utf-8")

@@ -170,6 +170,8 @@ browser.avvia()`);
   }
   segnaRicaricata(false);
   attesa.remove();
+  cartellaDati = dati;
+  setTimeout(studiaInDisparte, 20000);  // partite rimaste da studiare dall'ultima volta: con calma, a gioco avviato
 }
 const pronto = avvia().catch(async (e) => {
   if (e instanceof TempoScaduto && !giaRicaricata()) await ricarica();
@@ -177,6 +179,45 @@ const pronto = avvia().catch(async (e) => {
   pulsantiAttesa(riprova);
   throw e;
 });
+
+// --- Lo studio delle partite, in disparte ------------------------------------------------------------------
+// L'avversaria impara da ogni partita rigiocandola: in questa pagina fermerebbe il tavolo per minuti, quindi lo fa un
+// Web Worker (studio.js) con un Python suo. Una partita alla volta; finita, il Worker si chiude e libera la memoria.
+let cartellaDati = "/dati";
+let studioInCorso = false;
+const LIMITE_STUDIO = 8 * 60;  // secondi
+async function studiaInDisparte() {
+  if (studioInCorso || !window.Worker || !py) return;
+  studioInCorso = true;
+  const browser = py.globals.get("browser");
+  try {
+    for (let nome; (nome = JSON.parse(browser.studi_in_attesa())[0]);) {
+      const memorie = {};
+      for (const f of ["dojo.json", "memoria_lezioni.jsonl"]) {
+        try { memorie[f] = py.FS.readFile(`${cartellaDati}/${f}`); } catch { /* non c'è ancora */ }
+      }
+      const lavoratore = new Worker("studio.js");
+      try {
+        const r = await conLimite(new Promise((ok, ko) => {
+          lavoratore.onmessage = (e) => ok(e.data);
+          lavoratore.onerror = (e) => ko(new Error(e.message || "il Worker non parte"));
+          lavoratore.postMessage({ partita: py.FS.readFile(`${cartellaDati}/studio/${nome}`), memorie });
+        }), LIMITE_STUDIO, "lo studio della partita");
+        if (r.errore) throw new Error(r.errore);
+        browser.applica_studio(nome, r.risultato);
+      } catch (e) {
+        console.warn("studio non riuscito", nome, e);  // non si riprova: impara dalla prossima
+        browser.togli_studio(nome);
+      } finally {
+        lavoratore.terminate();
+      }
+      await salvaDati();
+    }
+  } finally {
+    studioInCorso = false;
+  }
+}
+window.studiaInDisparte = studiaInDisparte;
 
 // --- Le richieste della pagina --------------------------------------------------------------------------
 window.fetch = async function (risorsa, opzioni = {}) {

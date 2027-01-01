@@ -754,6 +754,21 @@ def _analizza(inc: Incontro, numero: int) -> dict:
     return risultato
 
 
+@app.post("/api/partite/{id_partita}/studio")
+def prepara_studio(id_partita: str, numero: int) -> dict:
+    """Solo nel browser (iPad): mette da parte la partita finita per lo studio in un Worker (app/studio.py)."""
+    from app import studio
+    inc = _incontro(id_partita)
+    esito = inc.esiti[numero - 1] if len(inc.esiti) >= numero else None
+    info = {"incontro": inc.id, "partita": numero,
+            "esito": "finita" if not esito else "vinta" if esito == UMANO else "persa" if esito == AI else "pari",
+            "mazzo": getattr(inc, "mazzo_umano", ""), "avversaria": inc.avversaria}
+    voci = [v for v in diario.get(inc.id, []) if v["partita"] == numero]
+    file = studio.prepara(f"{inc.id}-{numero}", voci, decisioni_dojo.pop((inc.id, numero), []), info)
+    diario[inc.id] = [v for v in diario.get(inc.id, []) if v["partita"] != numero]  # libera la memoria
+    return {"file": file}
+
+
 analisi_in_corso: dict[tuple[str, int], object] = {}
 studio_atteso: set[tuple[str, int]] = set()  # «Dove ho sbagliato?» aspetta lo studio: niente pause
 

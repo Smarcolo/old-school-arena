@@ -1241,6 +1241,7 @@ function disegna() {
   (partita.spazzate || []).forEach((l) => orbGiaVisti.add(l.chiave));
   (partita.riesumazioni || []).forEach((l) => orbGiaVisti.add(l.chiave));
   (partita.rukh_nati || []).forEach((l) => orbGiaVisti.add(l.chiave));
+  (partita.monete || []).forEach((l) => orbGiaVisti.add(l.chiave));
   const inc = partita.incontro;
   const annulla = $("annulla-mossa");
   annulla.hidden = !(inc && inc.annullabili);
@@ -1314,9 +1315,11 @@ async function invia(testo, opzioni = {}) {
     await animaSpazzate(r.partita);  // Armageddon: esplosione e via tutte le terre
     const riesumate = nuoveRiesumazioni(r.partita);  // prima di disegna, che le segna come già viste
     const rukh = nuoviRukh(r.partita);
+    const monete = nuoveMonete(r.partita);
     partita = r.partita;
     avvisa(r.messaggio);
     disegna();
+    await mostraMonete(monete);  // Mijae Djinn, Ydwen Efreet, Bottle of Suleiman, Mana Clash
     for (const l of rukh) await schiudiUovo(l);  // Rukh Egg: il drago esce dall'uovo e vola sulla sua carta
     for (const l of riesumate) await riesuma(l);  // Animate Dead: sul tavolo nuovo, la creatura risale dalla fossa
   } catch (e) {
@@ -1598,6 +1601,30 @@ const SVG_FIAMMA = `<svg viewBox="0 0 60 100" xmlns="http://www.w3.org/2000/svg"
   <path d="M34 0 C38 24 58 38 56 66 C55 88 42 99 29 99 C14 99 3 87 4 68 C5 52 16 46 18 30 C24 36 26 42 26 48 C34 36 36 18 34 0 Z" fill="#f2541b"/>
   <path d="M33 34 C36 50 47 56 46 73 C45 88 38 95 29 95 C19 95 13 87 14 74 C15 64 21 62 22 54 C26 58 27 61 27 65 C32 56 34 46 33 34 Z" fill="#ffb02e"/>
   <path d="M31 62 C33 70 38 73 37 81 C36 89 33 92 29 92 C24 92 21 88 22 81 C23 75 28 72 31 62 Z" fill="#fff3b8"/></svg>`;
+
+// Monete (Mijae Djinn, Ydwen Efreet, Bottle of Suleiman, Mana Clash): girano in mezzo al tavolo e si fermano sull'esito.
+// Con le animazioni ridotte si vede solo l'esito, senza giri.
+function nuoveMonete(nuova) {
+  const nuove = ((nuova && nuova.monete) || []).filter((l) => !orbGiaVisti.has(l.chiave));
+  nuove.forEach((l) => orbGiaVisti.add(l.chiave));
+  return nuove;
+}
+
+async function mostraMonete(monete) {
+  if (!monete.length) return;
+  const fonti = [...new Set(monete.map((m) => m.fonte))];
+  const riquadro = el("div", { id: "monete" }, ...fonti.map((fonte) => {
+    const sue = monete.filter((m) => m.fonte === fonte);
+    return el("div", { className: "lancio" }, el("b", { textContent: fonte }),
+      el("div", { className: "fila-monete" }, ...sue.map((m) => el("div", { className: "moneta-e-nome" },
+        el("div", { className: `moneta ${m.testa ? "testa" : "croce"}`, textContent: m.testa ? "T" : "C" }),
+        el("span", { textContent: `${m.chi}: ${m.testa ? "testa" : "croce"}` }),
+        ...(m.vale ? [el("span", { className: m.testa ? "vinto" : "perso", textContent: m.testa ? "vinto!" : "perso" })] : [])))));
+  }));
+  document.body.append(riquadro);
+  await new Promise((fatto) => { riquadro.onclick = fatto; setTimeout(fatto, 2400); });
+  riquadro.remove();
+}
 
 function nuoviRukh(nuova) {
   const nuovi = ((nuova && nuova.rukh_nati) || []).filter((l) => !orbGiaVisti.has(l.chiave));

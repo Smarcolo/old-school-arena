@@ -209,6 +209,16 @@ def _schiudi_le_uova(partita: Partita) -> None:
                                                    "ogni", "nasce_il_rukh"))
 
 
+def moneta(partita: Partita, chi: str, fonte: str, chiama: bool = True) -> bool:
+    """Lancio di una moneta col dado della partita (`partita.rng`): True = testa, cioè lancio vinto. L'evento «moneta» ha
+    l'esito, che il tavolo mostra."""
+    testa = partita.rng.random() < 0.5
+    esito = "testa" if testa else "croce"
+    vinto = f": {'vinto' if testa else 'perso'}" if chiama else ""
+    _log(partita, chi, "moneta", f"{fonte}: {chi} lancia la moneta, {esito}{vinto}", testa=testa, fonte=fonte, vale=chiama)
+    return testa
+
+
 def _risolvi_innesco(partita: Partita, oggetto: OggettoPila) -> None:
     inn, carta, chi = oggetto.innesco, oggetto.carta, oggetto.controllore
     quel_giocatore = oggetto.giocatore_del_turno or chi
@@ -225,6 +235,17 @@ def _risolvi_innesco(partita: Partita, oggetto: OggettoPila) -> None:
             modifica_vita(partita, chi, -inn.n, f"(danni da {carta.nome})", danno=True, fonte=carta)
         case "danno_quel_giocatore":
             danni_a_giocatore(partita, carta, quel_giocatore, inn.n)
+        case "danno_paludi":  # Karma
+            paludi = sum(1 for c in partita.giocatore(quel_giocatore)[Zona.CAMPO]
+                         if c.is_terra and "Swamp" in c.tipo_attuale.split())
+            danni_a_giocatore(partita, carta, quel_giocatore, paludi)
+        case "moneta_attacco" | "moneta_blocco":  # Mijae Djinn, Ydwen Efreet
+            from app.engine.combattimento import esce_dal_combattimento
+            if not moneta(partita, chi, carta.nome) and in_campo:
+                esce_dal_combattimento(partita, carta, libera_i_bloccati=inn.effetto == "moneta_blocco")
+                _log(partita, chi, "fuori_combattimento", f"{carta.nome} esce dal combattimento", carta=carta.id)
+                if inn.effetto == "moneta_attacco" and not carta.tappata:
+                    diventa_tappata(partita, carta)
         case "perdi_vita":
             modifica_vita(partita, chi, -inn.n, f"({carta.nome})")
         case "veleno":
@@ -793,6 +814,25 @@ def _risolvi_abilita(partita: Partita, oggetto: OggettoPila) -> None:
         _log(partita, chi, "risolve", f"{creatura.nome} prende {ab.forza:+d}/{ab.costituzione:+d} fino a fine turno")
     elif ab.tipo == "danno":
         infliggi_danno(partita, fonte, oggetto.bersagli[0], ab.danni)
+        if getattr(ab, "danni_a_te", 0):  # Brothers of Fire
+            danni_a_giocatore(partita, fonte, chi, ab.danni_a_te)
+    elif ab.tipo == "bottiglia":  # Bottle of Suleiman
+        if moneta(partita, chi, fonte.nome):
+            djinn = Carta("Djinn", "Artifact Creature — Djinn", "", 5, 5, "Flying", proprietario=chi, pedina=True)
+            _log(partita, chi, "pedina", f"{fonte.nome}: entra in campo un Djinn 5/5 con volare", carta=djinn.id)
+            _entra_in_campo(partita, chi, djinn)
+        else:
+            danni_a_giocatore(partita, fonte, chi, ab.danni)
+    elif ab.tipo == "ruba":  # Aladdin: «for as long as you control Aladdin»
+        trovato = partita.trova_in_campo(fonte.id)
+        artefatto = partita.risolvi_bersaglio(oggetto.bersagli[0])
+        padrone = partita.trova_in_campo(artefatto.id)[0]
+        if not trovato or trovato[0].nome != chi:
+            _log(partita, chi, "nulla", f"{fonte.nome} non è più in campo: nessun effetto")
+        elif padrone.nome != chi and speciali.indistruttibile(partita, padrone, artefatto):
+            _log(partita, chi, "nulla", f"{artefatto.nome} è protetto: nessuno può prenderne il controllo")
+        else:
+            fonte.artefatti_presi = (*(a for a in fonte.artefatti_presi if a[0] != artefatto.id), (artefatto.id, chi, 0))
     elif ab.tipo == "anima":
         if not partita.trova_in_campo(fonte.id):
             return
@@ -1061,6 +1101,25 @@ def risolvi_pila(partita: Partita) -> None:
     partita.passaggi = 0
 
 
+def _occhio(partita: Partita, giocatore: str, fonte: Carta | None, quantita: int) -> list[tuple[Carta, str]]:
+    """Eye for an Eye scelti contro `fonte`: si consumano adesso. Ritorna (la carta, chi controlla la fonte): dopo i danni a
+    `giocatore` (anche se prevenuti da Reverse Damage) ognuno ne fa altrettanti a quel giocatore."""
+    g = partita.giocatore(giocatore)
+    if fonte is None or quantita <= 0 or not (occhi := getattr(g, "occhi", None)):
+        return []
+    usati = [carta for id_fonte, carta in occhi if id_fonte == fonte.id]
+    g.occhi = [o for o in occhi if o[0] != fonte.id]
+    trovato = partita.trova_in_campo(fonte.id)
+    chi = trovato[0].nome if trovato else next((o.controllore for o in partita.pila if o.carta is fonte), None)
+    return [(carta, chi or fonte.proprietario or partita.avversario_di(giocatore).nome) for carta in usati]
+
+
+def _occhio_colpisce(partita: Partita, occhi: list[tuple[Carta, str]], quantita: int) -> None:
+    for carta, chi in occhi:
+        _log(partita, chi, "occhio", f"{carta.nome}: {quantita} danni anche a {chi}", carta=carta.id)
+        danni_a_giocatore(partita, carta, chi, quantita)
+
+
 def _inversione(partita: Partita, giocatore: str, fonte: Carta | None, quantita: int) -> bool:
     """Scudi scelti nel turno contro una fonte (una volta sola ciascuno): Reverse Damage previene e fa guadagnare
     altrettanta vita, Circle of Protection previene e basta. Ritorna True se i danni sono stati prevenuti."""
@@ -1103,7 +1162,11 @@ def fonti_da_scegliere(partita: Partita, giocatore: str) -> list[Carta]:
 def danni_a_giocatore(partita: Partita, fonte: Carta, giocatore: str, quantita: int) -> None:
     """Danni a un giocatore, con gli inneschi «Whenever NAME deals damage to an opponent» (Hypnotic Specter) e
     «... to a player» (Pit Scorpion: anche a chi la controlla). Reverse Damage li previene (niente inneschi)."""
-    if quantita <= 0 or _inversione(partita, giocatore, fonte, quantita):
+    if quantita <= 0:
+        return
+    occhi = _occhio(partita, giocatore, fonte, quantita)
+    if _inversione(partita, giocatore, fonte, quantita):
+        _occhio_colpisce(partita, occhi, quantita)
         return
     modifica_vita(partita, giocatore, -quantita, f"(danni da {fonte.nome})", danno=True)
     _legame_spirituale(partita, fonte, quantita)
@@ -1115,6 +1178,7 @@ def danni_a_giocatore(partita: Partita, fonte: Carta, giocatore: str, quantita: 
                 partita.pila.append(OggettoPila(fonte, trovato[0].nome, innesco=innesco, giocatore_del_turno=giocatore))
                 partita.passaggi = 0
                 _log(partita, trovato[0].nome, "innesco", f"Si innesca {fonte.nome}: {innesco.testo}", carta=fonte.id)
+    _occhio_colpisce(partita, occhi, quantita)
 
 
 def danni_a_creatura(partita: Partita, fonte: Carta, creatura: Carta, quantita: int) -> None:
@@ -1300,6 +1364,67 @@ def neutralizza(partita: Partita, oggetto: OggettoPila, da: str) -> None:
     _log(partita, oggetto.controllore, "neutralizzata", f"{oggetto.carta.nome} è neutralizzata da {da}")
 
 
+def riferimenti(partita: Partita) -> list[str]:
+    """Tutto ciò che si può bersagliare adesso: giocatori, carte in campo, pila, cimiteri."""
+    return ([f"giocatore:{g.nome}" for g in partita.giocatori] + [f"carta:{c.id}" for g in partita.giocatori for c in g[Zona.CAMPO]]
+            + [f"pila:{o.id}" for o in partita.pila] + [f"cimitero:{c.id}" for g in partita.giocatori for c in g[Zona.CIMITERO]])
+
+
+def copia_di_fork(partita: Partita, chi: str, originale: OggettoPila) -> None:
+    """Fork: una copia rossa della magia in cima alla pila, con la stessa X e gli stessi bersagli; chi la controlla può
+    sceglierne uno nuovo (le magie con più bersagli, come Fireball divisa, tengono quelli di prima). Non è una carta
+    (`OggettoPila.copia`): risolta o neutralizzata sparisce."""
+    from dataclasses import replace
+    from uuid import uuid4
+    carta = replace(originale.carta, id=uuid4().hex[:8], proprietario=chi, colore_fisso="R", danneggiata_da=set(),
+                    parole_extra=set())
+    copia = OggettoPila(carta, chi, list(originale.bersagli), x=originale.x, copia=True)
+    partita.pila.append(copia)
+    _log(partita, chi, "copia", f"Fork: {chi} copia {carta.nome}", carta=carta.id)
+    tipo = tipo_bersaglio(carta)
+    if not tipo or len(copia.bersagli) != 1:
+        return
+    legali = [r for r in riferimenti(partita) if r != f"pila:{copia.id}" and bersaglio_legale(partita, tipo, r, carta, chi)]
+    if chi not in partita.scelte_manuali:
+        from app.ai.avversaria import bersaglio_di_fork
+        copia.bersagli = [bersaglio_di_fork(partita, chi, copia, legali) or copia.bersagli[0]]
+        return
+    prima = copia.bersagli[0]
+    nuovi = [r for r in legali if r != prima]
+    if not nuovi:
+        return
+    opzioni = {}
+    if prima in legali:
+        opzioni[f"fork_uguale:{carta.id}"] = f"Stesso bersaglio ({descrivi_bersaglio(partita, prima)})"
+    for r in nuovi:
+        genere, valore = r.split(":", 1)
+        if genere == "giocatore":
+            i = partita.giocatori.index(partita.giocatore(valore))
+            opzioni[f"fork_giocatore_{i}:{carta.id}"] = valore
+        else:
+            bersaglio = partita.risolvi_bersaglio(r)
+            opzioni[bersaglio.carta.id if genere == "pila" else valore] = descrivi_bersaglio(partita, r)
+    partita.scelta = Scelta(chi, testo=f"Fork: scegli il bersaglio della copia di {carta.nome}", tipo="scegli",
+                            dati={"carte": opzioni, "fonte": "Fork", "azione": "fork_bersaglio", "seguito": None})
+
+
+def _nuovo_bersaglio_di_fork(partita: Partita, chi: str, azione: str, scelta: Carta) -> None:
+    copia = next((o for o in reversed(partita.pila) if o.copia and o.controllore == chi), None)
+    if copia is None or azione == "fork_uguale":
+        return
+    if azione.startswith("fork_giocatore_"):
+        rif = f"giocatore:{partita.giocatori[int(azione.rsplit('_', 1)[1])].nome}"
+    elif partita.trova_in_campo(scelta.id):
+        rif = f"carta:{scelta.id}"
+    elif partita.proprietario_cimitero(scelta):
+        rif = f"cimitero:{scelta.id}"
+    else:
+        rif = f"pila:{next(o.id for o in partita.pila if o.carta is scelta)}"
+    copia.bersagli = [rif]
+    _log(partita, chi, "copia", f"Fork: la copia di {copia.carta.nome} va su {descrivi_bersaglio(partita, rif)}",
+         carta=copia.carta.id)
+
+
 COSTO_COPIA_CHAIN = "{R}{R}"
 
 
@@ -1444,6 +1569,14 @@ def _applica_scelta(partita: Partita, giocatore: str, azione: str, carta: Carta,
         g.inversioni = [*getattr(g, "inversioni", []), carta.id]
         _log(partita, giocatore, "inversione", f"{fonte}: la prossima volta che {carta.nome} infliggerebbe danni a "
                                                f"{giocatore} in questo turno, {giocatore} guadagna quella vita")
+    elif azione == "occhio":  # Eye for an Eye: la carta vera serve come fonte dei danni (colore, Spirit Link...)
+        g = partita.giocatore(giocatore)
+        occhio = Carta("Eye for an Eye", "Instant", "{W}{W}", proprietario=giocatore)
+        g.occhi = [*getattr(g, "occhi", []), (carta.id, occhio)]
+        _log(partita, giocatore, "scelta", f"{fonte}: la prossima volta che {carta.nome} infligge danni a {giocatore} in "
+                                           "questo turno, altrettanti a chi la controlla")
+    elif azione.startswith("fork_"):
+        _nuovo_bersaglio_di_fork(partita, giocatore, azione, carta)
     elif azione == "circolo":  # Circle of Protection
         g = partita.giocatore(giocatore)
         g.circoli = [*getattr(g, "circoli", []), carta.id]
@@ -1660,6 +1793,7 @@ def _controllo_delle_aure(partita: Partita) -> bool:
     appena compaiono)."""
     cambiato = False
     effetti = []  # (chi prende il controllo, fonte, id del permanente)
+    _numera_gli_artefatti_presi(partita)
     for g in partita.giocatori:
         for c in g[Zona.CAMPO]:
             if c.attaccata_a and speciali.da_il_controllo(c):
@@ -1670,12 +1804,15 @@ def _controllo_delle_aure(partita: Partita) -> bool:
                     effetti.append((partita.giocatore(c.trattiene[1]), c, c.trattiene[0]))
                 else:
                     c.trattiene, c.controllo_dal = None, 0  # finita: non riprende se la condizione torna vera
-    ultimo = max((c.controllo_dal for _, c, _ in effetti), default=0)
+    di_aladdin = [(partita.giocatore(chi), c, i, n) for g in partita.giocatori for c in g[Zona.CAMPO]
+                  for i, chi, n in getattr(c, "artefatti_presi", ())]
+    ultimo = max([c.controllo_dal for _, c, _ in effetti] + [n for *_, n in di_aladdin], default=0)
     for _, c, _ in sorted((e for e in effetti if not e[1].controllo_dal), key=lambda e: e[1].entrata_nel_turno or 0):
         ultimo += 1
         c.controllo_dal = ultimo
     # id del permanente -> (chi lo controlla, fonte)
-    ultime = {i: (g, c) for g, c, i in sorted(effetti, key=lambda e: e[1].controllo_dal)}
+    numerati = [(c.controllo_dal, g, c, i) for g, c, i in effetti] + [(n, g, c, i) for g, c, i, n in di_aladdin]
+    ultime = {i: (g, c) for _, g, c, i in sorted(numerati, key=lambda e: e[0])}
     for id_carta, (g, aura) in ultime.items():
         if not (trovato := partita.trova_in_campo(id_carta)):
             continue
@@ -1690,6 +1827,26 @@ def _controllo_delle_aure(partita: Partita) -> bool:
                 _passa_di_mano(partita, c, g, partita.giocatore(c.proprietario or g.nome), None)
                 cambiato = True
     return cambiato
+
+
+def _numera_gli_artefatti_presi(partita: Partita) -> None:
+    """Aladdin: via gli effetti finiti (lui ha cambiato controllore o l'artefatto non è più in campo), e un numero
+    d'ordine a quelli nuovi, dopo tutti gli effetti di controllo già in corso."""
+    carte = [(g, c) for g in partita.giocatori for c in g[Zona.CAMPO]]
+    ultimo = max([c.controllo_dal for _, c in carte]
+                 + [n for _, c in carte for *_, n in getattr(c, "artefatti_presi", ())], default=0)
+    in_campo = {c.id for _, c in carte}
+    for g, c in carte:
+        presi = []
+        for id_artefatto, chi, n in getattr(c, "artefatti_presi", ()):
+            if chi != g.nome or id_artefatto not in in_campo:
+                continue
+            if not n:
+                ultimo += 1
+                n = ultimo
+            presi.append((id_artefatto, chi, n))
+        if presi or getattr(c, "artefatti_presi", ()):
+            c.artefatti_presi = tuple(presi)
 
 
 def _passa_di_mano(partita: Partita, carta: Carta, da, a, id_aura: str | None) -> None:
@@ -1816,7 +1973,10 @@ def modifica_vita(partita: Partita, giocatore: str, delta: int, motivo: str = ""
                   fonte: Carta | None = None) -> None:
     """danno=True per i danni veri (Ali from Cairo li ferma a 1 punto vita), False per perdite e guadagni di vita.
     `fonte`: la carta che fa i danni (Reverse Damage può prevenirli)."""
+    subiti = -delta
+    occhi = _occhio(partita, giocatore, fonte, subiti) if danno and delta < 0 else []
     if danno and delta < 0 and _inversione(partita, giocatore, fonte, -delta):
+        _occhio_colpisce(partita, occhi, subiti)
         return
     g = partita.giocatore(giocatore)
     if danno and delta < 0 and g.vita >= 1 and g.vita + delta < 1 and speciali.ali_protegge(partita, giocatore):
@@ -1824,6 +1984,7 @@ def modifica_vita(partita: Partita, giocatore: str, delta: int, motivo: str = ""
         motivo = (motivo + " (Ali from Cairo: resta a 1)").strip()
     g.vita += delta
     _log(partita, giocatore, "vita", f"{giocatore} {delta:+d} vita ({g.vita}) {motivo}".strip())
+    _occhio_colpisce(partita, occhi, subiti)
 
 
 def controlla_sconfitte(partita: Partita) -> None:
@@ -1896,6 +2057,7 @@ def passa_fase(partita: Partita) -> None:
     for giocatore in partita.giocatori:
         giocatore.inversioni = []  # Reverse Damage e Circle of Protection: valgono fino a fine turno
         giocatore.circoli = []
+        giocatore.occhi = []  # Eye for an Eye
         for c in giocatore[Zona.CAMPO]:
             c.azzera_stato_in_campo()
     _prossimo_turno(partita)

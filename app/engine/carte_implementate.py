@@ -107,6 +107,41 @@ def reverse_damage(partita, oggetto):
                           "Reverse Damage: scegli la fonte dei prossimi danni da trasformare in vita", etichette=etichette)
 
 
+@effetto("Eye for an Eye")
+def eye_for_an_eye(partita, oggetto):
+    """The next time a source of your choice would deal damage to you this turn, instead that source deals that much damage
+    to you and Eye for an Eye deals that much damage to that source's controller.
+    La fonte si sceglie alla risoluzione come per Reverse Damage; vedi `azioni._occhio`."""
+    chi = oggetto.controllore
+    fonti = _az().fonti_da_scegliere(partita, chi)
+    in_pila = {o.carta.id for o in partita.pila}
+    avversario = partita.avversario_di(chi)
+    etichette = {c.id: c.nome + (" (in pila)" if c.id in in_pila else " (tua)" if c not in avversario[Zona.CAMPO]
+                                 else f" ({avversario.nome})") for c in fonti}
+    _az().scegli_o_decidi(partita, chi, "Eye for an Eye", "occhio", fonti,
+                          "Eye for an Eye: scegli la fonte dei danni da restituire", etichette=etichette)
+
+
+@effetto("Mana Clash", bersaglio="avversario")
+def mana_clash(partita, oggetto):
+    """You and target opponent each flip a coin. Mana Clash deals 1 damage to each player whose coin comes up tails.
+    Repeat this process until both players' coins come up heads on the same flip."""
+    due = [oggetto.controllore, _bersaglio(partita, oggetto).nome]
+    while True:
+        teste = [_az().moneta(partita, chi, "Mana Clash", chiama=False) for chi in due]
+        for chi, testa in zip(due, teste):
+            if not testa:
+                _az().danni_a_giocatore(partita, oggetto.carta, chi, 1)
+        if all(teste):
+            return
+
+
+@effetto("Fork", bersaglio="istantaneo_o_stregoneria")
+def fork(partita, oggetto):
+    """Copy target instant or sorcery spell, except that the copy is red. You may choose new targets for the copy."""
+    _az().copia_di_fork(partita, oggetto.controllore, _bersaglio(partita, oggetto))
+
+
 @effetto("Psionic Blast", bersaglio="qualsiasi")
 def psionic_blast(partita, oggetto):
     """Psionic Blast deals 4 damage to any target and 2 damage to you."""
@@ -585,6 +620,8 @@ SEGUITI = {"balance": continua_balance, "recall": continua_recall, "sylvan": con
 def all_hallows_eve(partita, oggetto):
     """«Exile All Hallow's Eve with two scream counters on it.» Il resto lo fa il suo innesco nel mantenimento di chi
     la possiede (azioni._inneschi_dalle_rimosse / _urlo)."""
+    if oggetto.copia:  # copia di Fork: non è una carta, rimossa dal gioco smette di esistere
+        return
     oggetto.carta.urla = 2
     _az()._log(partita, oggetto.controllore, "segnalino", f"{oggetto.carta.nome} è rimossa dal gioco con 2 segnalini "
                                                          "urlo", carta=oggetto.carta.id)
@@ -597,3 +634,11 @@ def giant_growth(partita, oggetto):
     creatura = _bersaglio(partita, oggetto)
     creatura.bonus_forza += 3
     creatura.bonus_costituzione += 3
+
+
+@effetto("Righteousness", bersaglio="creatura_bloccante")
+def righteousness(partita, oggetto):
+    """Target blocking creature gets +7/+7 until end of turn."""
+    creatura = _bersaglio(partita, oggetto)
+    creatura.bonus_forza += 7
+    creatura.bonus_costituzione += 7

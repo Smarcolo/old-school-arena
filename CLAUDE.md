@@ -1246,3 +1246,18 @@ contro un'avversaria AI, con un giudice che risponde sulle regole e comandi scri
   sessionStorage `osa-ricaricata`), la seconda chiede: «Riprova» o «Gioca senza i dati salvati» (`senzaDati`: cartella
   `/dati_provvisori`, nessuna scrittura). MAI andare avanti in `/dati` vuota: il primo salvataggio cancellerebbe i dati
   veri. Le scritte di attesa dicono il passo preciso (programma / mazzi e partite salvate).
+
+## Mazzo Occhio per Occhio (2027.01.01-1)
+- Marco: un mazzo bianco-rosso «con carte che si usano poco», da provare nel gioco. Dodici carte senza regole, ora attive
+  (anche in `carte_base.json`): Fork, Eye for an Eye, Righteousness, Mana Clash, Aladdin, Mijae Djinn, Ydwen Efreet, King
+  Suleiman, Witch Hunter, Brothers of Fire, Bottle of Suleiman, Karma. Justice NON si può usare: è di Ice Age.
+- Fork: `azioni.copia_di_fork` mette in pila un `OggettoPila(copia=True)` con una Carta nuova (`colore_fisso` = "R"); il
+  bersaglio nuovo è una Scelta "scegli" (carte da toccare, pulsanti per giocatori e «Stesso bersaglio»); con più bersagli
+  (Fireball divisa) restano quelli di prima. Regia `fork_sulla_tua_magia`: con un Fork lanciabile in mano la tua magia in
+  cima alla pila non si risolve da sola. AI: `politiche.fork`, `avversaria.bersaglio_di_fork`.
+- Eye for an Eye: `Giocatore.occhi`, usato da `_occhio` / `_occhio_colpisce` in `danni_a_giocatore` e `modifica_vita`;
+  vale anche se Reverse Damage previene gli stessi danni, e con Ali from Cairo restituisce tutti i danni.
+- Monete: `azioni.moneta` (evento «moneta», `partita.rng`) → vista `monete` → `app.js` `mostraMonete`. Inneschi «attacca» e
+  «blocca» messi dal combattimento; `combattimento.esce_dal_combattimento`.
+- Aladdin: `Carta.artefatti_presi`, più artefatti, numerati con gli altri effetti in `_controllo_delle_aure`.
+- Test: `tests/test_occhio_per_occhio.py`; scenario «fork». Studio: 42% su 576 partite AI contro AI (Acqua Alta 46%).

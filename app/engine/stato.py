@@ -102,6 +102,8 @@ class Carta:
     anche_artefatto: bool = False  # Ashnod's Transmogrant: «becomes an artifact in addition to its other types»
     trattiene: tuple | None = None  # Old Man of the Sea: (id della creatura presa, chi l'ha presa), finché resta tappato
     colori_pedina: str = ""  # colori di una pedina, che non ha un costo da cui leggerli (il Bird di Rukh Egg: "R")
+    artefatti_presi: tuple = ()  # Aladdin: (id dell'artefatto, chi l'ha preso, ordine dell'effetto), finché lui resta suo
+    colore_fisso: str = ""  # copia di Fork: «the copy is red», qualunque sia il costo
     controllo_dal: int = 0  # ordine degli effetti di controllo (Control Magic, Steal Artifact, Old Man): vale l'ultimo
 
     @property
@@ -137,6 +139,8 @@ class Carta:
     def colori(self) -> set[str]:
         """Colori della carta, dai simboli colorati del costo (le terre e gli artefatti sono incolori); per una pedina
         quelli detti dalla carta che la crea."""
+        if self.colore_fisso:
+            return set(self.colore_fisso)
         return {c for c in "WUBRG" if f"{{{c}}}" in self.costo or c in self.colori_pedina}
 
     @property
@@ -186,6 +190,7 @@ class Carta:
         self.rianimata_da = None
         self.anche_artefatto = False
         self.trattiene = None
+        self.artefatti_presi = ()
         self.controllo_dal = 0
         if originale := getattr(self, "copia_da", None):  # Copy Artifact torna sé stesso (getattr: salvataggi vecchi)
             for campo, valore in originale.items():
@@ -275,6 +280,7 @@ class Giocatore:
     pescato_da_vuoto: bool = False  # ha dovuto pescare da un grimorio vuoto: perde al prossimo controllo
     veleno: int = 0  # segnalini veleno (Pit Scorpion, Marsh Viper): con 10 o più perde
     inversioni: list[str] = field(default_factory=list)  # Reverse Damage: id delle fonti scelte, fino a fine turno
+    occhi: list[tuple] = field(default_factory=list)  # Eye for an Eye: (id della fonte, la carta), fino a fine turno
     circoli: list[str] = field(default_factory=list)  # Circle of Protection: id delle fonti scelte, fino a fine turno
 
     def __getitem__(self, zona: Zona) -> list[Carta]:

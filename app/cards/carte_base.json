@@ -147,5 +147,20 @@
   {"nome": "Control Magic", "tipo": "Enchantment — Aura", "costo": "{2}{U}{U}", "testo": "Enchant creature\nYou control enchanted creature."},
   {"nome": "Energy Flux", "tipo": "Enchantment", "costo": "{2}{U}", "testo": "All artifacts have \"At the beginning of your upkeep, sacrifice this artifact unless you pay {2}.\""},
   {"nome": "Flood", "tipo": "Enchantment", "costo": "{U}", "testo": "{U}{U}: Tap target creature without flying."},
-  {"nome": "Acid Rain", "tipo": "Sorcery", "costo": "{3}{U}", "testo": "Destroy all Forests."}
+  {"nome": "Acid Rain", "tipo": "Sorcery", "costo": "{3}{U}", "testo": "Destroy all Forests."},
+  {"nome": "Aladdin", "tipo": "Creature — Human Rogue", "costo": "{2}{R}{R}", "forza": 1, "costituzione": 1, "testo": "{1}{R}{R}, {T}: Gain control of target artifact for as long as you control this creature."},
+  {"nome": "Mijae Djinn", "tipo": "Creature — Djinn", "costo": "{R}{R}{R}", "forza": 6, "costituzione": 3, "testo": "Whenever this creature attacks, flip a coin. If you lose the flip, remove this creature from combat and tap it."},
+  {"nome": "Ydwen Efreet", "tipo": "Creature — Efreet", "costo": "{R}{R}{R}", "forza": 3, "costituzione": 6, "testo": "Whenever this creature blocks, flip a coin. If you lose the flip, remove this creature from combat and it can't block this turn. Creatures it was blocking that had become blocked by only this creature this combat become unblocked."},
+  {"nome": "King Suleiman", "tipo": "Creature — Human Noble", "costo": "{1}{W}", "forza": 1, "costituzione": 1, "testo": "{T}: Destroy target Djinn or Efreet."},
+  {"nome": "Witch Hunter", "tipo": "Creature — Human Cleric", "costo": "{2}{W}{W}", "forza": 1, "costituzione": 1, "testo": "{T}: This creature deals 1 damage to target player or planeswalker.\n{1}{W}{W}, {T}: Return target creature an opponent controls to its owner's hand."},
+  {"nome": "Brothers of Fire", "tipo": "Creature — Human Shaman", "costo": "{1}{R}{R}", "forza": 2, "costituzione": 2, "testo": "{1}{R}{R}: This creature deals 1 damage to any target and 1 damage to you."},
+  {"nome": "Yotian Soldier", "tipo": "Artifact Creature — Soldier", "costo": "{3}", "forza": 1, "costituzione": 4, "testo": "Vigilance"},
+  {"nome": "Bottle of Suleiman", "tipo": "Artifact", "costo": "{4}", "testo": "{1}, Sacrifice this artifact: Flip a coin. If you win the flip, create a 5/5 colorless Djinn artifact creature token with flying. If you lose the flip, this artifact deals 5 damage to you."},
+  {"nome": "Fork", "tipo": "Instant", "costo": "{R}{R}", "testo": "Copy target instant or sorcery spell, except that the copy is red. You may choose new targets for the copy."},
+  {"nome": "Eye for an Eye", "tipo": "Instant", "costo": "{W}{W}", "testo": "The next time a source of your choice would deal damage to you this turn, instead that source deals that much damage to you and Eye for an Eye deals that much damage to that source's controller."},
+  {"nome": "Reverse Damage", "tipo": "Instant", "costo": "{1}{W}{W}", "testo": "The next time a source of your choice would deal damage to you this turn, prevent that damage. You gain life equal to the damage prevented this way."},
+  {"nome": "Righteousness", "tipo": "Instant", "costo": "{W}", "testo": "Target blocking creature gets +7/+7 until end of turn."},
+  {"nome": "Spirit Link", "tipo": "Enchantment — Aura", "costo": "{W}", "testo": "Enchant creature\nWhenever enchanted creature deals damage, you gain that much life."},
+  {"nome": "Mana Clash", "tipo": "Sorcery", "costo": "{R}", "testo": "You and target opponent each flip a coin. Mana Clash deals 1 damage to each player whose coin comes up tails. Repeat this process until both players' coins come up heads on the same flip."},
+  {"nome": "Karma", "tipo": "Enchantment", "costo": "{2}{W}{W}", "testo": "At the beginning of each player's upkeep, this enchantment deals damage to that player equal to the number of Swamps they control."}
 ]

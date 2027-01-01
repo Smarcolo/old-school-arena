@@ -808,6 +808,89 @@ POLITICHE["All Hallow's Eve"] = vigilia
 POLITICHE["Magical Hack"] = hack
 
 
+# --- Mazzo Occhio per occhio (2026-12-31): Fork, Eye for an Eye, Righteousness, Mana Clash ---------------------------
+
+DA_COPIARE = {"Ancestral Recall", "Time Walk", "Demonic Tutor", "Lightning Bolt", "Chain Lightning", "Fireball",
+              "Disintegrate", "Drain Life", "Psionic Blast", "Braingeyser", "Mind Twist", "Swords to Plowshares"}
+
+
+def protetta_da_ali(p: Partita, nome: str) -> bool:
+    from app.engine.speciali import ali_protegge
+    return ali_protegge(p, nome)
+
+
+def fork(p: Partita, nome: str, carta: Carta):
+    """Fork sulle magie che valgono una carta anche copiate, sue o avversarie; su una contromagia avversaria contro una sua
+    magia, per neutralizzarla."""
+    cima = p.pila[-1] if p.pila else None
+    if cima is None or cima.abilita or cima.innesco or cima.copia or cima.carta.is_permanente:
+        return None
+    rif = f"pila:{cima.id}"
+    if cima.carta.nome in ("Counterspell", "Mana Drain") and cima.controllore != nome:
+        return [rif], 0
+    if cima.carta.nome not in DA_COPIARE or ("X" in cima.carta.costo and cima.x < 3):
+        return None
+    if cima.carta.nome == "Mind Twist" and not p.avversario_di(nome)[Zona.MANO]:
+        return None
+    if cima.carta.nome == "Swords to Plowshares" and not any(
+            c.is_creatura and f"carta:{c.id}" not in cima.bersagli for c in p.avversario_di(nome)[Zona.CAMPO]):
+        return None
+    return [rif], 0
+
+
+def occhio(p: Partita, nome: str, carta: Carta):
+    """Eye for an Eye: su almeno 3 danni da una fonte avversaria se lei sopravvive, o se così l'avversario muore (almeno
+    pari); con Ali from Cairo sopravvive sempre."""
+    from app.ai.avversaria import danni_in_arrivo_da, danni_minacciati
+    comb = p.combattimento
+    if not p.pila and not (comb and comb.bloccanti_dichiarati and not comb.danni_inflitti):
+        return None
+    g = p.giocatore(nome)
+    coperte = {i for i, _ in getattr(g, "occhi", [])}
+    fonti = [o.carta for o in p.pila if o.controllore != nome] + list(p.avversario_di(nome)[Zona.CAMPO])
+    colpo = max((danni_in_arrivo_da(p, nome, c) for c in fonti if c.id not in coperte), default=0)
+    sopravvive = g.vita > danni_minacciati(p, nome) or protetta_da_ali(p, nome)
+    if (colpo >= 3 and sopravvive) or colpo >= p.avversario_di(nome).vita:
+        return [], 0
+    return None
+
+
+def rettitudine(p: Partita, nome: str, carta: Carta):
+    """Righteousness su un suo bloccante che da solo non ucciderebbe l'attaccante (o morirebbe) e con +7/+7 sì."""
+    comb = p.combattimento
+    if p.pila or not comb or not comb.bloccanti_dichiarati or comb.danni_inflitti or p.giocatore_attivo.nome == nome:
+        return None
+    scelte = []
+    for id_attaccante, bloccanti in comb.blocchi.items():
+        attaccante = p.trova_in_campo(id_attaccante)
+        miei = [t[1] for i in bloccanti if (t := p.trova_in_campo(i)) and t[0].nome == nome]
+        if not attaccante or not miei or attaccante[1].ha("first strike"):
+            continue
+        a = attaccante[1]
+        vita = a.costituzione_attuale - a.danni
+        forza = sum(b.forza_attuale for b in miei)
+        for b in miei:
+            muore = b.costituzione_attuale - b.danni <= a.forza_attuale
+            if (forza < vita or muore) and forza + 7 >= vita and bersaglio_legale(p, "creatura_bloccante", f"carta:{b.id}", carta):
+                scelte.append((valore_per_orb(a) + (valore_per_orb(b) if muore else 0), b.id))
+    valore, id_ = max(scelte, default=(0, ""))
+    return ([f"carta:{id_}"], 0) if valore >= 3 else None
+
+
+def scontro_di_mana(p: Partita, nome: str, carta: Carta):
+    """Mana Clash: in media fa gli stessi danni ai due. Con Ali from Cairo sempre, altrimenti per chiudere se è avanti."""
+    avv = p.avversario_di(nome)
+    if not _mia_principale(p, nome):
+        return None
+    vita = p.giocatore(nome).vita
+    if (protetta_da_ali(p, nome) and not protetta_da_ali(p, avv.nome)) or (avv.vita <= 4 and vita >= avv.vita + 5):
+        return [f"giocatore:{avv.nome}"], 0
+    return None
+
+
+POLITICHE.update({"Fork": fork, "Eye for an Eye": occhio, "Righteousness": rettitudine, "Mana Clash": scontro_di_mana})
+
+
 def scegli_magia(p: Partita, nome: str):
     """La prima magia della mano che una politica vuole lanciare adesso: (carta, bersagli, x) o None."""
     for carta in list(p.giocatore(nome)[Zona.MANO]):
@@ -958,6 +1041,24 @@ def _conviene_pagare_vita(p: Partita, nome: str, ab) -> bool:
             and len(g[Zona.GRIMORIO]) > 5)
 
 
+def _da_rimandare_in_mano(p: Partita, nome: str, fonte: Carta, ab) -> Carta | None:
+    """Witch Hunter: dopo i blocchi l'attaccante libero più forte; nella sua principale, prima di attaccare, la creatura
+    avversaria più cara (almeno 3 di mana) o una pedina, che così sparisce."""
+    from app.ai.avversaria import attaccanti_liberi
+    from app.engine.mana import valore
+    avv, comb = p.avversario_di(nome), p.combattimento
+    if p.pila:
+        return None
+    if comb and comb.bloccanti_dichiarati:
+        prede = [c for c in attaccanti_liberi(p, nome) if c.forza_attuale >= 3]
+    elif p.giocatore_attivo.nome == nome and p.fase == Fase.PRINCIPALE_1:
+        prede = [c for c in avv[Zona.CAMPO] if c.is_creatura and (c.pedina or valore(c.costo) >= 3)]
+    else:
+        return None
+    prede = [c for c in prede if bersaglio_legale(p, ab.bersaglio, f"carta:{c.id}", fonte, nome)]
+    return max(prede, key=lambda c: (c.pedina, c.forza_attuale, c.id)) if prede else None
+
+
 def scegli_abilita(p: Partita, nome: str):
     """Abilità di utilità (Chaos Orb è in avversaria.orb_da_lanciare): Strip Mine sulla propria terra prima di
     Balance (strip_per_balance), Scavenger Folk che blocca e si sacrifica (_sacrificio_artefatto), Royal Assassin
@@ -1010,7 +1111,8 @@ def scegli_abilita(p: Partita, nome: str):
                 tappate = [t for t in avv[Zona.CAMPO] if bersaglio_legale(p, ab.bersaglio, f"carta:{t.id}", c)]
                 if tappate:
                     return c, ab, [f"carta:{max(tappate, key=lambda t: (t.forza_attuale, valore_carta(t))).id}"]
-            if ab.tipo == "distruggi" and ab.bersaglio.startswith("creatura_con_"):  # Merfolk Assassin
+            if ab.tipo == "distruggi" and (ab.bersaglio.startswith("creatura_con_")  # Merfolk Assassin
+                                             or ab.bersaglio == "djinn_o_efreet"):  # King Suleiman
                 prede = [t for t in avv[Zona.CAMPO] if bersaglio_legale(p, ab.bersaglio, f"carta:{t.id}", c)]
                 if prede:
                     return c, ab, [f"carta:{max(prede, key=lambda t: (t.forza_attuale, valore_carta(t))).id}"]
@@ -1018,6 +1120,16 @@ def scegli_abilita(p: Partita, nome: str):
                 if getattr(ab, "costo_vita", 0) and not _conviene_pagare_vita(p, nome, ab):
                     continue
                 return c, ab, []
+            if ab.tipo == "ruba" and (_mia_principale(p, nome) or _fine_turno_avversario(p, nome)):  # Aladdin
+                from app.ai.avversaria import artefatto_da_rubare
+                if artefatto := artefatto_da_rubare(p, nome, c):
+                    return c, ab, [f"carta:{artefatto.id}"]
+            if ab.tipo == "bottiglia" and _fine_turno_avversario(p, nome):  # Bottle of Suleiman: il Djinn attacca subito
+                if p.giocatore(nome).vita > 8 or protetta_da_ali(p, nome):
+                    return c, ab, []
+            if ab.tipo == "rimbalza" and ab.bersaglio == "creatura_avversaria":  # Witch Hunter
+                if preda := _da_rimandare_in_mano(p, nome, c, ab):
+                    return c, ab, [f"carta:{preda.id}"]
             if ab.tipo == "turno_extra":  # Time Vault: un turno in più appena è stappato
                 return c, ab, []
             if ab.tipo == "pedina" and _fine_turno_avversario(p, nome):  # Serpent Generator: col mana avanzato

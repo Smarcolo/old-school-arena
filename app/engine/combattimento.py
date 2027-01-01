@@ -143,6 +143,7 @@ def dichiara_attaccanti(partita: Partita, giocatore: str, attaccanti: list[Carta
     nomi = ", ".join(c.nome for c in attaccanti) or "nessuna creatura"
     _log(partita, giocatore, "attacco", f"{giocatore} attacca con {nomi}")
     per_id = {c.id: c for c in attaccanti}
+    _inneschi_di_combattimento(partita, giocatore, attaccanti, "attacca")
     for banda in bande_id:
         _log(partita, giocatore, "banda", "In banda: " + " + ".join(per_id[i].nome for i in banda))
 
@@ -180,6 +181,37 @@ def dichiara_bloccanti(partita: Partita, giocatore: str, blocchi: list[tuple[Car
     comb.bloccanti_dichiarati = True
     partita.priorita = partita.attivo
     partita.passaggi = 0
+    _inneschi_di_combattimento(partita, giocatore, [b for b, _ in unici], "blocca")
+
+
+def _inneschi_di_combattimento(partita: Partita, giocatore: str, creature: list[Carta], momento: str) -> None:
+    """«Whenever NAME attacks / blocks, ...» (Mijae Djinn, Ydwen Efreet): in pila appena dichiarati."""
+    from app.engine.inneschi import analizza_inneschi
+    from app.engine.stato import OggettoPila
+    for c in creature:
+        for innesco in analizza_inneschi(c):
+            if innesco.momento == momento:
+                partita.pila.append(OggettoPila(c, giocatore, innesco=innesco, giocatore_del_turno=giocatore))
+                _log(partita, giocatore, "innesco", f"Si innesca {c.nome}: {innesco.testo}", carta=c.id)
+
+
+def esce_dal_combattimento(partita: Partita, carta: Carta, libera_i_bloccati: bool = False) -> None:
+    """Toglie una creatura dal combattimento. Un attaccante che stava bloccando resta «bloccato», tranne con
+    `libera_i_bloccati` (Ydwen Efreet) se era il suo unico bloccante: allora torna non bloccato."""
+    comb = partita.combattimento
+    if comb is None:
+        return
+    if carta.id in comb.attaccanti:
+        comb.attaccanti.remove(carta.id)
+        comb.blocchi.pop(carta.id, None)
+        for banda in comb.bande:
+            if carta.id in banda:
+                banda.remove(carta.id)
+    for attaccante, bloccanti in list(comb.blocchi.items()):
+        if carta.id in bloccanti:
+            bloccanti.remove(carta.id)
+            if libera_i_bloccati and not bloccanti:
+                del comb.blocchi[attaccante]
 
 
 def inizia_blocchi(partita: Partita) -> None:

@@ -118,6 +118,14 @@ def _tipi(controllore: str | None = None):
                                        and ("Artifact" in o.tipo_attuale or o.is_creatura or o.is_terra)),
         "assembly_worker": ("una creatura Assembly-Worker", lambda p, o, f: in_campo(p, o) and o.is_creatura
                             and "Assembly-Worker" in o.tipo_attuale),
+        "istantaneo_o_stregoneria": ("un istantaneo o una stregoneria in pila", lambda p, o, f: isinstance(o, OggettoPila)
+                                     and o.abilita is None and o.innesco is None and not o.carta.is_permanente),  # Fork
+        "creatura_bloccante": ("una creatura che blocca", lambda p, o, f: in_campo(p, o) and o.is_creatura
+                               and p.combattimento is not None and o.id in p.combattimento.bloccanti()),  # Righteousness
+        "djinn_o_efreet": ("un Djinn o un Efreet", lambda p, o, f: in_campo(p, o)
+                           and bool({"Djinn", "Efreet"} & set(o.tipo_attuale.split()))),  # King Suleiman
+        "creatura_avversaria": ("una creatura dell'avversario", lambda p, o, f: in_campo(p, o) and o.is_creatura
+                                and p.trova_in_campo(o.id)[0].nome != _controllore(p, f)),  # Witch Hunter
         "magia": ("una magia in pila", lambda p, o, f: isinstance(o, OggettoPila) and o.abilita is None and o.innesco is None),
         **{f"creatura_con_{t}walk": (f"una creatura con passa-{t}", _con_passaterra(t))
            for t in ("plains", "island", "swamp", "mountain", "forest")},  # Merfolk Assassin

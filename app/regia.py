@@ -80,6 +80,15 @@ def ha_abilita_del_mantenimento(partita: Partita, umano: str) -> bool:
                for c in partita.giocatore(umano)[Zona.CAMPO] for ab in analizza_abilita(c))
 
 
+def fork_sulla_tua_magia(partita: Partita, umano: str) -> bool:
+    """Hai in cima alla pila una tua magia da copiare e un Fork lanciabile: ci si ferma prima che si risolva."""
+    cima = partita.pila[-1]
+    if cima.copia or cima.carta.nome == "Fork":
+        return False
+    return any(c.nome == "Fork" and puo_lanciare(partita, umano, c, [f"pila:{cima.id}"]) is None
+               for c in partita.giocatore(umano)[Zona.MANO])
+
+
 def deve_fermarsi(partita: Partita, umano: str) -> bool:
     """Vedi sotto; in più: le scelte in sospeso dell'umano lo fermano sempre; quello che l'umano ha messo in pila
     si risolve senza chiedergli niente (se l'avversaria risponde, l'umano si ferma sulla sua risposta); un innesco
@@ -87,6 +96,8 @@ def deve_fermarsi(partita: Partita, umano: str) -> bool:
     if partita.scelta:
         return partita.scelta.giocatore == umano
     if partita.pila and partita.pila[-1].controllore == umano:
+        if fork_sulla_tua_magia(partita, umano):
+            return True
         return False  # le tue magie e abilità si risolvono da sole (salvo risposta dell'avversaria)
     if partita.pila and partita.pila[-1].innesco and not ha_istantanei(partita, umano):
         return False
@@ -197,6 +208,8 @@ def suggerimento(partita: Partita, umano: str) -> str:
         cima = partita.pila[-1]
         if cima.controllore != umano:
             return f"{cima.controllore} ha messo in pila {cima.descrizione}: puoi rispondere o passare."
+        if fork_sulla_tua_magia(partita, umano):
+            return f"{cima.descrizione} è in pila: puoi copiarla con Fork, oppure passa per farla risolvere."
         return f"{cima.descrizione} è in pila: passa per farla risolvere."
     comb = partita.combattimento
     if comb and comb.bloccanti_dichiarati and not comb.danni_inflitti and comb.attaccanti:

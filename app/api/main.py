@@ -354,6 +354,8 @@ def vista(p: Partita) -> dict:
         # Rukh Egg schiuso: animazione del drago (tanti eventi: con «Fine turno» segue tutto il turno dell'avversaria)
         "rukh_nati": [{"chiave": e.quando, "carta": e.dati["carta"]}
                       for e in p.registro.ultimi(200) if e.dati.get("schiuso")],
+        "monete": [{"chiave": e.quando, "chi": e.giocatore, "fonte": e.dati["fonte"], "testa": e.dati["testa"],
+                    "vale": e.dati["vale"]} for e in p.registro.ultimi(200) if e.tipo == "moneta"],
         # Animate Dead, All Hallow's Eve, Hell's Caretaker: le creature riesumate (animazione dopo il disegno)
         "riesumazioni": [{"chiave": e.quando, "fonte": e.dati.get("fonte"), "creature": e.dati["riesumate"]}
                          for e in p.registro.ultimi(60) if e.dati.get("riesumate")],

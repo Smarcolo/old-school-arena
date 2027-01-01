@@ -251,4 +251,10 @@ scenari["winter_orb"] = salva(incontro(
     "winter_orb", AI, [c("Plains", tappata=True), c("Plains", tappata=True), c("Island", tappata=True), c("Winter Orb"), c("Relic Barrier")],
     [c("Swamp")], fase=Fase.FINALE), avanza_ora=True)
 
+# 30. Mazzo «Occhio per Occhio» (2027-01-01): Lightning Bolt poi Fork (bersaglio nuovo toccandolo), monete di Mijae Djinn e
+# Bottle of Suleiman.
+scenari["fork"] = salva(incontro(
+    "fork", UMANO, [c("Mountain") for _ in range(7)] + [c("Mijae Djinn"), c("Bottle of Suleiman")],
+    [c("Grizzly Bears"), c("Plains")], mia_mano=["Lightning Bolt", "Fork"]))
+
 print(json.dumps(scenari))

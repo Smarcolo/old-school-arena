@@ -96,6 +96,13 @@ def _attiva(partita: Partita, nome: str, fonte: Carta, ab, bersagli: list[str] |
     return True
 
 
+def _si_puo_ferire(partita: Partita, nome: str, ab) -> bool:
+    """Brothers of Fire fa 1 danno anche a lei: non a 3 vite o meno, se non c'è Ali from Cairo."""
+    in_arrivo = sum(getattr(o.abilita, "danni_a_te", 0) for o in partita.pila if o.abilita and o.controllore == nome)
+    return (not getattr(ab, "danni_a_te", 0) or partita.giocatore(nome).vita - in_arrivo > 3
+            or politiche.protetta_da_ali(partita, nome))
+
+
 def _danni_oggetto(oggetto) -> int:
     """Danni che un oggetto in pila infliggerà al suo bersaglio (0 se non è un danno noto)."""
     if oggetto.abilita:
@@ -242,6 +249,33 @@ def bersaglio_copia_chain(partita: Partita, nome: str, carta: Carta) -> str | No
     if migliore := _creatura_uccidibile(partita, nome, DANNI_BOLT, carta):
         return f"carta:{migliore.id}"
     return f"giocatore:{partita.avversario_di(nome).nome}"
+
+
+def bersaglio_di_fork(partita: Partita, nome: str, copia, legali: list[str]) -> str | None:
+    """Il bersaglio della copia di Fork (None = quello di prima, se va ancora bene)."""
+    avv = partita.avversario_di(nome)
+    carta, io, lui = copia.carta, f"giocatore:{nome}", f"giocatore:{avv.nome}"
+    if carta.nome in BRUCIATURE or carta.nome in ("Fireball", "Disintegrate", "Drain Life", "Psionic Blast"):
+        danni = {"Psionic Blast": 4}.get(carta.nome, copia.x or DANNI_BOLT)
+        if danni < avv.vita:
+            # non la stessa creatura che muore già per la magia copiata
+            vittime = [c for c in avv[Zona.CAMPO] if c.is_creatura and f"carta:{c.id}" in legali and 0 < _vita(c) <= danni
+                       and c.forza_attuale >= 2 and not _danni_in_arrivo(partita, nome, c)]
+            if vittime:
+                return f"carta:{max(vittime, key=lambda c: (c.forza_attuale, c.id)).id}"
+        return lui if lui in legali else None
+    if carta.nome in ("Ancestral Recall", "Braingeyser"):
+        return io if io in legali else None
+    if all(r.startswith("giocatore:") for r in legali):
+        return lui if lui in legali else None
+    nemiche = [r for r in legali if (o := partita.risolvi_bersaglio(r)) is not None
+               and (r.startswith("pila:") and o.controllore != nome or r.startswith("carta:") and o in avv[Zona.CAMPO])]
+    if carta.nome in ("Giant Growth", "Righteousness"):
+        return next((r for r in legali if r not in nemiche), None)
+    altre = [r for r in nemiche if r not in copia.bersagli] or nemiche
+    if altre and altre[0].startswith("pila:"):
+        return altre[-1]  # la magia avversaria più in alto
+    return max(altre, key=lambda r: politiche.valore_per_orb(partita.risolvi_bersaglio(r)), default=None)
 
 
 def bolt_pagabili(partita: Partita, nome: str) -> int:
@@ -514,6 +548,10 @@ def permanente_utile(partita: Partita, nome: str, carta: Carta) -> bool:
     if speciali.ha_riga(carta, speciali.VERMI[0]):  # nessuno gioca terre: conviene se lei ne ha almeno quante lui
         return sum(1 for c in partita.giocatore(nome)[Zona.CAMPO] if c.is_terra) >= \
             sum(1 for c in partita.giocatore(avversario)[Zona.CAMPO] if c.is_terra)
+    if carta.nome == "Karma":  # fa male a chi ha Swamp
+        def paludi(chi):
+            return sum(1 for c in partita.giocatore(chi)[Zona.CAMPO] if c.is_terra and "Swamp" in c.tipo_attuale)
+        return paludi(avversario) > paludi(nome)
     if speciali._FLUSSO in carta.testo:  # Energy Flux: conviene se lui ha più artefatti
         def artefatti(chi):
             return sum(1 for c in partita.giocatore(chi)[Zona.CAMPO] if "Artifact" in c.tipo_attuale)
@@ -661,9 +699,11 @@ def scelta_automatica(partita: Partita, nome: str, azione: str, candidate: list[
         return min(candidate, key=valore_terra)
     if azione == "stappa_terra":  # Winter Orb
         return terra_da_stappare(partita, nome, candidate)
-    if azione in ("inversione", "circolo"):  # la fonte che sta per farle più danni (e non è già coperta)
+    if azione in ("inversione", "circolo", "occhio"):  # la fonte che sta per farle più danni (e non è già coperta)
         g = partita.giocatore(nome)
         coperte = set(getattr(g, "inversioni", [])) | set(getattr(g, "circoli", []))
+        if azione == "occhio":  # insieme a Reverse Damage sulla stessa fonte funziona: conta solo un altro Occhio
+            coperte = {i for i, _ in getattr(g, "occhi", [])}
         return max(candidate, key=lambda c: (c.id not in coperte, danni_in_arrivo_da(partita, nome, c)))
     if azione == "scarta_per_avversario":  # Psychic Purge: se la scarto per colpa sua, lei perde 5 vite
         purga = next((c for c in candidate if c.nome == "Psychic Purge"), None)
@@ -1205,7 +1245,7 @@ def agisci(partita: Partita, nome: str) -> None:
         return
 
     for fonte, ab in _abilita_pronte(partita, nome, "danno"):
-        if (ab.bersaglio in ("qualsiasi", "creatura") and (vittima := _creatura_uccidibile(partita, nome, ab.danni, fonte))
+        if (ab.bersaglio in ("qualsiasi", "creatura") and _si_puo_ferire(partita, nome, ab) and (vittima := _creatura_uccidibile(partita, nome, ab.danni, fonte))
                 and _attiva(partita, nome, fonte, ab, [f"carta:{vittima.id}"])):
             return
 
@@ -1308,7 +1348,9 @@ def agisci(partita: Partita, nome: str) -> None:
 
     if not partita.pila and partita.fase == Fase.FINALE and partita.giocatore_attivo.nome == avversario:
         for fonte, ab in _abilita_pronte(partita, nome, "danno"):
-            if (ab.tappa and ab.bersaglio in ("qualsiasi", "giocatore")
+            brucia = (ab.danni_a_te and _si_puo_ferire(partita, nome, ab)  # Brothers of Fire: se è avanti nella corsa
+                      and (g.vita > partita.avversario_di(nome).vita + 2 or politiche.protetta_da_ali(partita, nome)))
+            if ((ab.tappa or brucia) and ab.bersaglio in ("qualsiasi", "giocatore")
                     and _attiva(partita, nome, fonte, ab, [f"giocatore:{avversario}"])):
                 return
 
@@ -1529,7 +1571,7 @@ def scudo_da_alzare(partita: Partita, nome: str) -> tuple[Carta, object] | None:
 def karakas_da_usare(partita: Partita, nome: str) -> tuple[Carta, object, list[str]] | None:
     """Karakas: salva una sua creatura leggendaria che sta per andarsene (torna in mano), oppure rimanda in mano la
     creatura leggendaria avversaria che la sta attaccando."""
-    pronte = _abilita_pronte(partita, nome, "rimbalza")
+    pronte = [(c, a) for c, a in _abilita_pronte(partita, nome, "rimbalza") if a.bersaglio == "creatura_leggendaria"]
     if not pronte:
         return None
     karakas, ab = pronte[0]
@@ -1866,6 +1908,8 @@ def opzione_automatica(partita: Partita, nome: str, opzioni: dict[str, str]) -> 
     """Le Scelte che non sono una carta (tipo di terra di Phantasmal Terrain, parole di Magical Hack): la chiave
     migliore; None se le opzioni sono di un altro genere."""
     prima = next(iter(opzioni), "")
+    if prima.startswith("fork_"):  # nelle prove della ricerca: la copia di Fork dell'umano
+        return prima
     if prima.startswith("tipo_"):
         aura = partita.trova_in_campo(prima.split(":")[1])
         terra = partita.trova_in_campo(aura[1].attaccata_a or "") if aura else None

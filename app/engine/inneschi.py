@@ -8,6 +8,7 @@ Momento:  «At the beginning of your upkeep, ...»            (mantenimento di c
           «At the beginning of the end step, ...» / «your end step»
           «When NAME enters the battlefield, ...»
           «Whenever an opponent draws a card, ...»                (una volta per ogni carta pescata; Underworld Dreams)
+          «Whenever NAME attacks, ...» / «Whenever NAME blocks, ...» (Mijae Djinn, Ydwen Efreet: si tira una moneta)
           «Whenever NAME deals damage to a player, ...»          (anche a chi la controlla; Pit Scorpion, Marsh Viper)
           «Whenever a player casts a black spell, ...»           (Sol'kanar: momento «magia_<colore>»)
           «Whenever a land enters the battlefield, ...»          (Ankh of Mishra: «that land's controller»)
@@ -74,6 +75,10 @@ def _effetti(nome: str) -> list[tuple[re.Pattern, str]]:
         (re.compile(rf"^sacrifice {n}$", re.I), "sacrifica"),
         (re.compile(r"^destroy target nonartifact creature that player controls of their choice\. It can't be regenerated$", re.I), "abisso"),
         (re.compile(r"^target non-Wall creature an opponent controls gains forestwalk until your next upkeep$", re.I), "erhnam"),
+        (re.compile(rf"^{n} deals damage to that player equal to the number of Swamps they control$", re.I), "danno_paludi"),
+        (re.compile(rf"^flip a coin\. If you lose the flip, remove {n} from combat and tap it$", re.I), "moneta_attacco"),
+        (re.compile(rf"^flip a coin\. If you lose the flip, remove {n} from combat and it can't block this turn\. Creatures "
+                    r"it was blocking that had become blocked by only .+ this combat become unblocked$", re.I), "moneta_blocco"),
         (re.compile(r"^that player discards a card at random$", re.I), "scarta_caso"),
         (re.compile(r"^add ((?:\{C\})+)$", re.I), "aggiungi_incolore"),
         (re.compile(r"^create a 4/4 red Bird creature token with flying at the beginning of the next end step$", re.I),
@@ -135,6 +140,10 @@ def _analizza_inneschi(carta: Carta) -> list[Innesco]:
         if m := re.match(rf"^When {nome} dies, (.+)$", corpo, re.I):
             if e := _effetto(carta.nome, m.group(1)):
                 trovati.append(Innesco(riga, "muore", "tuo", *e))
+            continue
+        if m := re.match(rf"^Whenever {nome} (attacks|blocks), (.+)$", corpo, re.I):  # Mijae Djinn, Ydwen Efreet
+            if e := _effetto(carta.nome, m.group(2)):
+                trovati.append(Innesco(riga, "attacca" if m.group(1).lower() == "attacks" else "blocca", "tuo", *e))
             continue
         if m := re.match(r"^Whenever an opponent draws a card, (.+)$", corpo, re.I):
             if e := _effetto(carta.nome, m.group(1)):

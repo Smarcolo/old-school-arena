@@ -34,6 +34,11 @@
 - «Tap target creature without flying.» (Flood)                                         -> tappa
 - «Target creature gains islandwalk until end of turn. When NAME leaves the battlefield this turn, destroy that
   creature. A creature destroyed this way can't be regenerated.» (War Barge)             -> passaterra
+- «NAME deals 1 damage to any target and 1 damage to you.» (Brothers of Fire)            -> danno (danni_a_te)
+- «Destroy target Djinn or Efreet.» (King Suleiman)                                     -> distruggi
+- «Return target creature an opponent controls to its owner's hand.» (Witch Hunter)      -> rimbalza
+- «Gain control of target artifact for as long as you control NAME.» (Aladdin)           -> ruba
+- «Flip a coin. If you win the flip, create a 5/5 [...] Djinn [...]» (Bottle of Suleiman) -> bottiglia
 - Chaos Orb: lancio fisico sul tavolo, reso come «distruggi un permanente a scelta, poi Chaos Orb» -> chaos_orb
 
 Le abilità di mana («...: Add ...») stanno in mana.py e non usano la pila.
@@ -47,10 +52,11 @@ _PARTE = (r"(?:(?:\{[^}]+\})+|Sacrifice [^:,]+|Remove a \+1/\+1 counter from [^:
           r"|Remove a dream counter from [^:,]+|Pay \d+ life)")  # anche «{G}{G}»
 _RIGA = re.compile(rf"^(?P<costo>{_PARTE}(?:, {_PARTE})*):\s*(?P<effetto>.+)$")
 _POMPA = re.compile(r"^(?P<nome>.+) gets (?P<f>[+-]\d+)/(?P<c>[+-]\d+) until end of turn\.$")
-_DANNO = re.compile(r"^(?P<nome>.+) deals (?P<n>\d+) damage to (?P<bersaglio>any target|target creature|target player)\.$")
+_DANNO = re.compile(r"^(?P<nome>.+) deals (?P<n>\d+) damage to (?P<bersaglio>any target|target creature|target player)"
+                    r"(?: or planeswalker)?(?: and (?P<a_te>\d+) damage to you)?\.$")
 _RIGENERA = re.compile(r"^Regenerate (?P<nome>.+)\.$")
 _DISTRUGGI = re.compile(r"^Destroy target (?P<cosa>land|artifact|creature|tapped creature|artifact or enchantment"
-                        r"|creature with (?:plains|island|swamp|mountain|forest)walk)\.$")
+                        r"|creature with (?:plains|island|swamp|mountain|forest)walk|Djinn or Efreet)\.$")
 _VITA = re.compile(r"^You gain (?P<n>\d+) life\.$")
 _VITA_COSTITUZIONE = "You gain life equal to the sacrificed creature's toughness."
 _TRASMUTA = ("Put a +1/+1 counter on target nonartifact creature. That creature becomes an artifact in addition to its "
@@ -82,12 +88,16 @@ _SCARTA = re.compile(r"^Target player discards a card\.(?P<turno> Activate only 
 _MACINA = re.compile(r"^Target player (?:mills (?P<n>\w+) cards?|puts the top (?P<n2>\w+) cards? of (?:their|his or her) library into (?:their|his or her) graveyard)\.$")
 _BAZAR = re.compile(r"^Draw two cards, then discard three cards\.$")
 _RIMBALZA = re.compile(r"^Return target legendary creature to its owner's hand\.$")
+_RIMBALZA_SUA = "Return target creature an opponent controls to its owner's hand."  # Witch Hunter
+_RUBA = re.compile(r"^Gain control of target artifact for as long as you control (?P<nome>.+)\.$")  # Aladdin
+_BOTTIGLIA = re.compile(r"^Flip a coin\. If you win the flip, create a 5/5 colorless Djinn artifact creature token with "
+                        r"flying\. If you lose the flip, (?P<nome>.+) deals (?P<n>\d+) damage to you\.$")
 _PREVIENI = re.compile(r"^Prevent the next (?P<n>\d+) damage that would be dealt to (?P<nome>.+) this turn\.$")
 _SCAMBIA_VITA = re.compile(r"^Exchange life totals with target opponent\.(?P<mantenimento> Activate only during your upkeep\.)?$")
 _NUMERI = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5}
 _BERSAGLI = {"any target": "qualsiasi", "target creature": "creatura", "target player": "giocatore"}
 _DISTRUGGIBILI = {"land": "terra", "artifact": "artefatto", "creature": "creatura", "tapped creature": "creatura_tappata",
-                  "artifact or enchantment": "artefatto_o_incantesimo",
+                  "artifact or enchantment": "artefatto_o_incantesimo", "Djinn or Efreet": "djinn_o_efreet",
                   **{f"creature with {t}walk": f"creatura_con_{t}walk"
                      for t in ("plains", "island", "swamp", "mountain", "forest")}}
 _PASSATERRA = re.compile(r"^Target creature gains (?P<parola>(?:plains|island|swamp|mountain|forest)walk) until end of "
@@ -119,6 +129,7 @@ class AbilitaAttivata:
     solo_in_combattimento: bool = False  # «Activate only during combat.» (Jade Statue)
     fino_a_fine_combattimento: bool = False  # «until end of combat» (Jade Statue)
     costo_vita: int = 0  # «Pay N life» nel costo (Greed)
+    danni_a_te: int = 0  # «... and N damage to you» (Brothers of Fire)
     togli_sogno: bool = False  # «Remove a dream counter from NAME» (Rasputin Dreamweaver)
 
 
@@ -175,7 +186,8 @@ def _analizza_abilita(carta: Carta) -> list[AbilitaAttivata]:
         elif (r := _RIGENERA.match(effetto)) and _di_se_stessa(r["nome"], carta):
             trovate.append(AbilitaAttivata(**base, tipo="rigenera"))
         elif (d := _DANNO.match(effetto)) and _di_se_stessa(d["nome"], carta):
-            trovate.append(AbilitaAttivata(**base, tipo="danno", danni=int(d["n"]), bersaglio=_BERSAGLI[d["bersaglio"]]))
+            trovate.append(AbilitaAttivata(**base, tipo="danno", danni=int(d["n"]),
+                                           bersaglio=_BERSAGLI[d["bersaglio"]], danni_a_te=int(d["a_te"] or 0)))
         elif d := _DISTRUGGI.match(effetto):
             trovate.append(AbilitaAttivata(**base, tipo="distruggi", bersaglio=_DISTRUGGIBILI[d["cosa"]]))
         elif (pt := _PASSATERRA.match(effetto)) and _di_se_stessa(pt["nome"], carta):  # la parola in tipo_animato
@@ -196,6 +208,12 @@ def _analizza_abilita(carta: Carta) -> list[AbilitaAttivata]:
             trovate.append(AbilitaAttivata(**base, tipo="bazar"))
         elif _RIMBALZA.match(effetto):
             trovate.append(AbilitaAttivata(**base, tipo="rimbalza", bersaglio="creatura_leggendaria"))
+        elif effetto == _RIMBALZA_SUA:
+            trovate.append(AbilitaAttivata(**base, tipo="rimbalza", bersaglio="creatura_avversaria"))
+        elif (ru := _RUBA.match(effetto)) and _di_se_stessa(ru["nome"], carta):
+            trovate.append(AbilitaAttivata(**base, tipo="ruba", bersaglio="artefatto"))
+        elif (bo := _BOTTIGLIA.match(effetto)) and _di_se_stessa(bo["nome"], carta):
+            trovate.append(AbilitaAttivata(**base, tipo="bottiglia", danni=int(bo["n"])))
         elif (pv := _PREVIENI.match(effetto)) and _di_se_stessa(pv["nome"], carta):
             trovate.append(AbilitaAttivata(**base, tipo="previeni", quante=int(pv["n"])))
         elif effetto == _SINDBAD:

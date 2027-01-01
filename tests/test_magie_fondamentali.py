@@ -176,10 +176,21 @@ def test_fireball_diviso_tra_piu_bersagli(p):
 def test_fireball_due_bersagli_e_uno_sparisce(p):
     orso, lupo = cr("Orso", 2, 2), cr("Lupo", 3, 3)
     p.giocatore("B")[Zona.CAMPO].extend([orso, lupo])
-    azioni.lancia(p, "A", in_mano(p, "A", "Fireball"), [f"carta:{orso.id}", f"carta:{lupo.id}"], x=6)
+    azioni.lancia(p, "A", in_mano(p, "A", "Fireball"), [f"carta:{orso.id}", f"carta:{lupo.id}"], x=4)
     azioni.torna_in_mano(p, orso)
     risolvi(p)
-    assert lupo in p.giocatore("B")[Zona.CIMITERO]  # 3 danni: la parte dell'orso va persa, non si ridivide
+    assert lupo in p.giocatore("B")[Zona.CIMITERO]  # 4 danni, non 2: si divide alla risoluzione tra chi è rimasto
+
+
+def test_fireball_due_piu_due_costa_sei(p):
+    """Marco: «2+2 = 1 di evocazione, 2 danni, 1 cambio bersaglio e 2 danni a un altro: 6 in totale»."""
+    orso = cr("Orso", 2, 2)
+    p.giocatore("B")[Zona.CAMPO].append(orso)
+    in_mano(p, "A", "Fireball")
+    esegui(p, "A", analizza(f"gioca Fireball x=4 su avversaria e {orso.id}"))
+    assert sum(c.tappata for c in p.giocatore("A")[Zona.CAMPO]) == 6
+    risolvi(p)
+    assert p.giocatore("B").vita == 18 and orso in p.giocatore("B")[Zona.CIMITERO]
 
 
 def test_fireball_piu_bersagli_costa_di_piu(p):

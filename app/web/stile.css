@@ -1080,3 +1080,13 @@ body.tavolo #turno .azioni-turno { display: none; }
 @keyframes gira-moneta { from { transform: translateY(-120px) rotateX(1800deg); } to { transform: none; } }
 @keyframes compare-esito { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { #monete .moneta, #monete .moneta-e-nome span { animation: none; } }
+
+/* Fireball divisa: danni a testa sui bersagli toccati (🔥2), conto accanto alle carte */
+.carta .segno-tiro { white-space: nowrap; }
+.scheda-giocatore { position: relative; }
+.scheda-giocatore.selezionata { box-shadow: 0 0 0 4px var(--accento); }
+.scheda-giocatore .segno-tiro { position: absolute; right: 4px; top: 4px; font-size: 1.5rem; line-height: 1; pointer-events: none;
+  filter: drop-shadow(0 0 4px #000); }
+#azioni-vicine .danni-divisa { align-self: center; min-width: 4.2rem; text-align: center; white-space: nowrap; }
+.segno-tiro.segno-fuoco { background: #000c; color: #fff; border-radius: 999px; padding: .1em .35em; font-weight: bold; }
+.carta .segno-tiro.segno-fuoco { font-size: calc(var(--l) * .28); }

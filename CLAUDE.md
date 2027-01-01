@@ -1272,3 +1272,12 @@ contro un'avversaria AI, con un giudice che risponde sulle regole e comandi scri
   si chiude (memoria). Se non riesce, quella partita non si studia. Il PC resta com'era (thread e processi).
 - Misura nel browser (Chromium, partita di 12 turni): pagina ferma 6 s prima, 0 dopo. Non provato su un iPad vero.
   Test: `tests/test_studio_in_disparte.py`.
+
+## Fireball su più bersagli (2027.01.01-3)
+- Marco: «se faccio 2+2 paga 1 di evocazione, 2 danni, 1 cambio bersaglio e 2 danni a un altro: 6 in totale» e «verifica se
+  può fare 3, poi 1, poi 2»: NO, Oracle «X damage divided evenly, rounded down»: sempre danni uguali. Il motore faceva già
+  il conto giusto; era il tavolo a far toccare un solo bersaglio. Ora la vista manda `divisa_con` (mana che hai) per le
+  magie della mano con `max_bersagli` != 1 e `app.js` `iniziaDivisa` / `toccaDivisa` / `bottoniDivisa`: tocchi i bersagli
+  (di nuovo = si toglie), − e + per i danni A TESTA, conto scritto accanto alle carte, «Lancia (6 mana)». La X del comando
+  è il totale (danni × bersagli). La divisione si fa alla risoluzione tra i bersagli ancora validi (prima la parte di chi
+  spariva andava persa). Test in `tests/test_magie_fondamentali.py`; scenario «fireball».

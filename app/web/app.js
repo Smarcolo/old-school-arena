@@ -1,6 +1,7 @@
 let partita = null;
 const orbGiaVisti = new Set();  // lanci di Chaos Orb già animati (o già sul tavolo)
 let magiaInAttesa = null; // comando ("gioca X" o "attiva X") che aspetta il clic sul bersaglio
+let divisa = null; // Fireball: { nome, mana, scelti: [bersagli toccati], danni: quanti a testa }
 let sceltaCimitero = null; // Regrowth: id della carta scelta nel pop-up del cimitero, prima di «Conferma»
 let attaccantiScelti = new Set(); // id delle tue creature scelte per attaccare
 let bloccanteScelto = null; // id della tua creatura che sta per bloccare
@@ -89,6 +90,7 @@ function toccaScelta(id) {
 function chiediBersaglio(cmd, bersagli, nome, cosa = "") {
   if (!bersagli || !bersagli.length) return avvisa(`${nome}: in questo momento non c'è nessun bersaglio legale.`);
   magiaInAttesa = cmd;
+  divisa = null;
   bersagliValidi = new Set(bersagli);
   document.body.classList.add("mirino");
   avvisa(`${cosa || `Tocca il bersaglio di ${nome}`}: sono illuminati quelli possibili (Esc o «Annulla» per tornare indietro).`);
@@ -104,8 +106,61 @@ function giaArtefatto(rif) {
   return `${scelta.nome} è già un artefatto: ${fonte.nome} può bersagliare solo una creatura che non lo è.`;
 }
 
+// Fireball (Marco, 2027-01-01: «2+2: 1 di evocazione, 2 danni, 1 cambio bersaglio, 2 danni a un altro: 6 in totale»):
+// tocchi quanti bersagli vuoi (ritoccandoli si tolgono), scegli con − e + i danni A TESTA e vedi il conto. I danni sono
+// uguali per tutti: la carta dice «divided evenly». La X del comando è il totale (danni per bersagli).
+function iniziaDivisa(c) {
+  chiediBersaglio(`gioca ${c.nome}`, c.bersagli, c.nome, `${c.nome}: tocca uno o più bersagli`);
+  if (!magiaInAttesa) return;
+  divisa = { nome: c.nome, mana: c.divisa_con, scelti: [], danni: 1 };
+  disegna();
+}
+
+const costoDivisa = (danni, quanti) => 1 + danni * quanti + Math.max(0, quanti - 1);
+
+function toccaDivisa(rif) {
+  const d = divisa;
+  if (d.scelti.includes(rif)) d.scelti = d.scelti.filter((r) => r !== rif);
+  else {
+    const quanti = d.scelti.length + 1;
+    if (costoDivisa(1, quanti) > d.mana) return avvisa(`Con ${d.mana} mana non bastano per un altro bersaglio.`);
+    d.scelti.push(rif);
+    while (costoDivisa(d.danni, quanti) > d.mana) d.danni--;  // un bersaglio in più: meno danni a testa
+  }
+  disegna();
+}
+
+function testoDivisa() {
+  const { nome, scelti, danni, mana } = divisa, n = scelti.length;
+  if (!n) return `${nome}: tocca uno o più bersagli (hai ${mana} mana).`;
+  return `${nome}: 1 per lanciarla + ${Array(n).fill(danni).join("+")} ${danni * n === 1 ? "danno" : "danni"}`
+    + (n > 1 ? ` + ${n - 1} per ${n > 2 ? `i ${n - 1} bersagli` : "il bersaglio"} in più` : "") + ` = ${costoDivisa(danni, n)} mana su ${mana}.`;
+}
+
+function bottoniDivisa() {
+  const d = divisa, n = d.scelti.length;
+  const cambia = (di) => () => { d.danni += di; disegna(); };
+  return [
+    Object.assign(bottone("−", cambia(-1)), { disabled: !n || d.danni <= 1, title: "Un danno in meno a testa" }),
+    el("b", { className: "danni-divisa", textContent: `${d.danni} ${d.danni === 1 ? "danno" : "danni"}${n > 1 ? " a testa" : ""}` }),
+    Object.assign(bottone("+", cambia(1)), { disabled: !n || costoDivisa(d.danni + 1, n) > d.mana, title: "Un danno in più a testa" }),
+    Object.assign(bottone(n ? `Lancia (${costoDivisa(d.danni, n)} mana)` : "Lancia", lanciaDivisa), { disabled: !n }),
+    bottone("Annulla", annullaBersaglio)];
+}
+
+async function lanciaDivisa() {
+  const d = divisa, validi = bersagliValidi, magia = magiaInAttesa;
+  divisa = magiaInAttesa = bersagliValidi = null;
+  document.body.classList.remove("mirino");
+  const r = await invia(`${magia} x=${d.danni * d.scelti.length} su ${d.scelti.join(" e ")}`);
+  if (r) return;
+  [divisa, magiaInAttesa, bersagliValidi] = [d, magia, validi];  // «Indietro» nel pagamento: le scelte restano
+  disegna();
+}
+
 function scegliBersaglio(rif) {
   if (!eBersaglioValido(rif)) return avvisa(giaArtefatto(rif) || "Non è un bersaglio possibile: scegli tra quelli evidenziati, oppure «Annulla».");
+  if (divisa) return toccaDivisa(rif);
   const magia = magiaInAttesa;
   magiaInAttesa = null;
   bersagliValidi = null;
@@ -192,7 +247,7 @@ function cartaEl(c, azione) {
   const classi = ["carta", c.giocabile && "giocabile", inBanda && "in-banda", c.tappata && "tappata", c.appena_entrata && "appena-entrata", c.danni && "ferita",
     comb && comb.attaccanti.includes(c.id) && "attaccante", comb && comb.bloccanti.includes(c.id) && "bloccante",
     (attaccantiScelti.has(c.id) || inFondoScelte.has(c.id) || bloccanteScelto === c.id || blocchiScelti.some(([, b]) => b === c.id)
-      || sceltaCimitero === c.id) && "selezionata",
+      || sceltaCimitero === c.id || (divisa && divisa.scelti.includes(c.id))) && "selezionata",
     classeScelta(c.id)];
   const e = el("div", { className: classi.filter(Boolean).join(" ") }, faccia(c));
   e.dataset.carta = c.nome;
@@ -212,6 +267,7 @@ function cartaEl(c, azione) {
     c.trattiene && `tiene ${c.trattiene}`,  // Old Man of the Sea
     nota_combattimento].filter(Boolean);
   if (note.length) e.append(el("span", { className: "nota", textContent: note.join(" · ") }));
+  if (divisa && divisa.scelti.includes(c.id)) e.append(el("span", { className: "segno-tiro segno-fuoco", textContent: `🔥${divisa.danni}` }));
   const mire = sottoTiro(c.id);
   if (mire.length) {
     e.classList.add("sotto-tiro", mire.some((o) => o.controllore !== "Tu") ? "tiro-suo" : "tiro-mio");
@@ -604,7 +660,7 @@ function disegnaAzioniVicine(richiesta) {
   const annulla = partita.incontro && partita.incontro.annullabili && !partita.vincitore
     ? [el("button", { type: "button", className: "secondario", textContent: "↶ Annulla",
       title: "Torna a prima della tua ultima mossa (Ctrl+Z)", onclick: annullaMossa })] : [];
-  const testo = richiesta.filter((n) => n.tagName === "SPAN");
+  const testo = divisa ? [el("span", { textContent: testoDivisa() })] : richiesta.filter((n) => n.tagName === "SPAN");
   const bottoni = richiesta.filter((n) => n.tagName !== "SPAN");
   box.replaceChildren(...testo.map((t) => { t.className = "testo-vicino"; return t; }),
     el("div", { className: "azioni-turno" }, ...bottoni, ...pulsanti, ...annulla));
@@ -683,6 +739,8 @@ function suMano(c) {
   // Con un bersaglio da scegliere il motivo si dice subito: prima si illuminava il Sol Ring avversario, lo si toccava
   // e solo dopo arrivava «non hai abbastanza mana» (sembrava che Steal Artifact non funzionasse)
   if (c.bersaglio && c.motivo) return avvisa(`${c.nome} adesso non si può lanciare: ${c.motivo}.`);
+  if (c.divisa_con != null) return iniziaDivisa(c);
+  divisa = null;
   const x = chiediX(c);
   if (x === null) return;
   if (c.bersaglio && BERSAGLIO_OVVIO[c.nome]) return invia(`gioca ${c.nome}${x} su ${BERSAGLIO_OVVIO[c.nome]}`);
@@ -790,6 +848,7 @@ function orbDaTappare() {
 
 function azioniTurno() {
   const p = partita, comb = p.combattimento, mio = p.attivo === "Tu";
+  if (divisa) return bottoniDivisa();
   if (magiaInAttesa) return [bottone("Annulla", annullaBersaglio)];
   if (attaccantiScelti.size && (p.fase === "principale 1" || p.richiesta === "attaccanti"))
     return [bottone(`⚔ Attacca con ${attaccantiScelti.size}`, attaccaConScelte), bottone("Annulla attacco", () => { attaccantiScelti = new Set(); disegna(); })];
@@ -866,9 +925,11 @@ function disegnaGiocatore(sezione, g, umano) {
   const arg = umano ? "me" : "avversaria";
   // Scheda a destra: punti vita grandi, carte in mano, mana in riserva. È anche il bersaglio «giocatore».
   const scheda = el("div", {
-    className: "scheda-giocatore nome-giocatore" + (bersagliValidi ? (eBersaglioValido(arg) ? " bersaglio-valido" : " non-bersaglio") : ""),
+    className: "scheda-giocatore nome-giocatore" + (bersagliValidi ? (eBersaglioValido(arg) ? " bersaglio-valido" : " non-bersaglio") : "")
+      + (divisa && divisa.scelti.includes(arg) ? " selezionata" : ""),
     onclick: () => magiaInAttesa && scegliBersaglio(arg),
   },
+    ...(divisa && divisa.scelti.includes(arg) ? [el("span", { className: "segno-tiro segno-fuoco", textContent: `🔥${divisa.danni}` })] : []),
     el("span", { className: "nome", textContent: umano ? "Tu" : "Avversaria" }),
     vitaEl(g, umano),
     ...(g.veleno ? [el("span", { className: "veleno" + (g.veleno >= 7 ? " bassa" : ""),
@@ -2185,7 +2246,7 @@ $("nuova").onclick = async () => {
 };
 
 function annullaBersaglio() {
-  magiaInAttesa = null;
+  magiaInAttesa = divisa = null;
   bersagliValidi = null;
   sceltaCimitero = null;
   document.body.classList.remove("mirino");
@@ -2224,7 +2285,7 @@ $("annulla-mossa").onclick = annullaMossa;
 // Scelte a metà fatte su questo dispositivo (bersaglio, attaccanti, menu): da buttare quando la partita cambia
 // senza passare da qui (Annulla mossa, o una mossa fatta sull'altro dispositivo).
 function azzeraSceltaLocale() {
-  magiaInAttesa = null;
+  magiaInAttesa = divisa = null;
   bersagliValidi = null;
   sceltaCimitero = null;
   rispostaPer = null;

@@ -152,11 +152,11 @@ def psionic_blast(partita, oggetto):
 @effetto("Fireball", bersaglio="qualsiasi", max_bersagli=0, costo_per_bersaglio="{1}")
 def fireball(partita, oggetto):
     """X danni divisi in parti uguali (per difetto) tra i bersagli; costa {1} in più per ogni bersaglio oltre il
-    primo. La divisione si fa al lancio: se un bersaglio non è più valido, la sua parte va persa."""
-    parte = oggetto.x // len(oggetto.bersagli)
-    for rif in oggetto.bersagli:
-        if bersaglio_legale(partita, "qualsiasi", rif, oggetto.carta):
-            _az().infliggi_danno(partita, oggetto.carta, rif, parte)
+    primo. La divisione non si sceglie, quindi si fa alla risoluzione e solo tra i bersagli ancora validi
+    (ruling di Gatherer): se uno sparisce in risposta, la sua parte va agli altri."""
+    validi = [rif for rif in oggetto.bersagli if bersaglio_legale(partita, "qualsiasi", rif, oggetto.carta)]
+    for rif in validi:
+        _az().infliggi_danno(partita, oggetto.carta, rif, oggetto.x // len(validi))
 
 
 @effetto("Disintegrate", bersaglio="qualsiasi")

@@ -22,7 +22,7 @@ from app.engine.abilita import analizza_abilita
 from app.engine.azioni import descrivi_bersaglio
 from app.engine.stato import NOMI_COLORI, PAREGGIO, PAROLE_CHIAVE, PROTEZIONI_INGLESE, Fase, Partita
 from app.engine.effetti import bersaglio_legale, nome_tipo
-from app.engine.validazione import puo_attivare, puo_giocare_terra, puo_lanciare, puo_tappare, tipo_bersaglio
+from app.engine.validazione import fonti_di_mana, max_bersagli, puo_attivare, puo_giocare_terra, puo_lanciare, puo_tappare, tipo_bersaglio
 from app.engine.zone import Zona
 from app.judge.giudice import Giudice
 from app.ai import consigli
@@ -300,7 +300,12 @@ def vista(p: Partita) -> dict:
                  if g.nome == UMANO and z == Zona.MANO and not c.is_terra and not p.vincitore else None,
                  "puo_attaccare": g.nome == UMANO and z == Zona.CAMPO and _puo_attaccare_ora(p, c),
                  **_mana_della_carta(p, g, c, z),
-                 "x": "X" in c.costo, "pedina": c.pedina, "colori_pedina": c.colori_pedina,
+                 "x": "X" in c.costo,
+                 # Fireball: più bersagli, danni uguali per tutti; il tavolo fa il conto con il mana che hai
+                 "divisa_con": sum(f.quantita for f in fonti_di_mana(p, UMANO) if not f.solo_artefatti)
+                 + sum(n for k, n in g.riserva.items() if k != "A")
+                 if g.nome == UMANO and z == Zona.MANO and not c.is_terra and max_bersagli(c) != 1 else None,
+                 "pedina": c.pedina, "colori_pedina": c.colori_pedina,
                  "sogni": getattr(c, "sogni", 0), "scudi_danno": getattr(c, "scudi_danno", 0),  # Rasputin
                  "anche_artefatto": c.anche_artefatto,  # Ashnod's Transmogrant
                  "terra_e": c.tipo_base if c.palude and c.tipo_base else None,  # Phantasmal Terrain, Evil Presence

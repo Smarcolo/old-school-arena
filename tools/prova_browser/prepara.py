@@ -257,4 +257,9 @@ scenari["fork"] = salva(incontro(
     "fork", UMANO, [c("Mountain") for _ in range(7)] + [c("Mijae Djinn"), c("Bottle of Suleiman")],
     [c("Grizzly Bears"), c("Plains")], mia_mano=["Lightning Bolt", "Fork"]))
 
+# Fireball divisa: 2 danni all'avversaria e 2 all'orso = 6 mana su 7
+scenari["fireball"] = salva(incontro(
+    "fireball", UMANO, [c("Mountain") for _ in range(7)], [c("Grizzly Bears"), c("Grizzly Bears"), c("Plains")],
+    mia_mano=["Fireball"]))
+
 print(json.dumps(scenari))
